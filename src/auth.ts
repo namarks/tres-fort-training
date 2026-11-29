@@ -24,6 +24,36 @@ function jwks() {
   return appleJwks;
 }
 
+const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
+let googleJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+function googleKeys() {
+  if (!googleJwks) googleJwks = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+  return googleJwks;
+}
+
+/** The client IDs in GOOGLE_CLIENT_IDS, or an empty list when unset. */
+export function googleClientIds(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((id) => id.trim()).filter((id) => id.length > 0);
+}
+
+/**
+ * Verify a Google ID token (Sign in with Google on Android and the web);
+ * return its stable subject, email for display, and nonce.
+ */
+export async function verifyGoogleToken(
+  idToken: string,
+  audience: string[],
+): Promise<{ sub: string; email: string | null; nonce: string | null }> {
+  const { payload } = await jwtVerify(idToken, googleKeys(), {
+    issuer: GOOGLE_ISSUERS,
+    audience,
+  });
+  if (!payload.sub) throw new Error('google_token_missing_sub');
+  const email = typeof payload.email === 'string' ? payload.email : null;
+  const nonce = typeof payload.nonce === 'string' ? payload.nonce : null;
+  return { sub: payload.sub, email, nonce };
+}
+
 /**
  * Verify Apple's identity token; return the stable subject + email, plus the
  * audience it was issued to and its nonce (the web flow binds one).
@@ -50,7 +80,7 @@ export async function issueAppJwt(
     ttlSeconds?: number;
     authTimeSeconds?: number;
     appReview?: boolean;
-    /** Marks a web sign-in so its writes are attributed to the web. */
+    /** Marks a web or Android sign-in so its writes are attributed to it. */
     client?: AppClient;
     sessionId?: string;
   } = {},
@@ -63,7 +93,7 @@ export async function issueAppJwt(
       sub: userId,
       sid: options.sessionId ?? randomSecret(),
       ...(options.appReview ? { app_review: true } : {}),
-      ...(options.client === 'web' ? { client: 'web' } : {}),
+      ...(options.client === 'web' || options.client === 'android' ? { client: options.client } : {}),
       iat: nowSec,
       auth_time: authTimeSec,
       exp: Math.min(
@@ -92,8 +122,10 @@ function appJwtPrincipal(
         ? payload.iat
         : null;
   if (authTime === null || !Number.isFinite(authTime)) return null;
-  // Only a web sign-in carries a client claim; every other token is the app's.
-  return { userId: payload.sub, authTime, client: payload.client === 'web' ? 'web' : 'ios' };
+  // Web and Android sign-ins carry a client claim; every other token is the
+  // iOS app's.
+  const client: AppClient = payload.client === 'web' || payload.client === 'android' ? payload.client : 'ios';
+  return { userId: payload.sub, authTime, client };
 }
 
 /** Bearer-app-JWT middleware for /api/*. Sets `userId` on the context. */
@@ -213,7 +245,9 @@ export const requireAppJwt = createMiddleware<HonoEnv>(async (c, next) => {
   // Which client and app build the member uses, for the owner's Members page
   // (migration 0078). Throttled per isolate and best-effort: it never fails
   // the request. The build comes from the User-Agent every iOS build sends.
-  await recordAppUse(c.env.DB, c.get('userId'), principal.client === 'web' ? 'web' : 'ios',
-    c.req.header('User-Agent'));
+  // The Members page does not count the Android app yet (android-app P7).
+  if (principal.client !== 'android') {
+    await recordAppUse(c.env.DB, c.get('userId'), principal.client, c.req.header('User-Agent'));
+  }
   await next();
 });

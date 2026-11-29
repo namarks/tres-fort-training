@@ -40,8 +40,8 @@ describe('account export projection', () => {
     const exported = await exportUserData(fakeDb, userId);
 
     expect(batchCalls).toBe(1);
-    expect(batchSize).toBe(32);
-    expect(preparedSql).toHaveLength(32);
+    expect(batchSize).toBe(33);
+    expect(preparedSql).toHaveLength(33);
     expect(exported).toMatchObject({
       account: { id: userId },
       training: { plans: [], sessions: [], set_logs: [] },

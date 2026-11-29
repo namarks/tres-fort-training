@@ -55,6 +55,15 @@ build and test it; no Mac or self-hosted runner is involved.
     (P1 to P4), then plan changes on the phone and the run recorder (P5,
     P6), then the rest (P7).
 - [ ] **P1 — Sign in without Apple (Worker and web)**
+  - Built 2026-11-29 (Worker): migration 0079 `user_identities`,
+    `POST /auth/google`, `/auth/identities` (list, link Google or Apple,
+    unlink Google), the `android` client claim and audit actor, export and
+    deletion of identities, and Google accounts kept out of the owner
+    paths (`test/auth_google.test.ts`). Left: Google on the web gateway,
+    Sign in with Apple on Android through the gateway handoff,
+    `assetlinks.json`, and the owner's Google client IDs. Production needs
+    migration 0079 applied before the Worker deploy, each on the owner's
+    go-ahead.
   - One account can hold several sign-in identities. Apple stays in
     `users.apple_sub`, untouched; a migration adds `user_identities` for
     Google, and a Google-first account holds a reserved
@@ -161,8 +170,8 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@agent):** P1, Google sign-in on the Worker per [spec.md](spec.md),
-and P2's app shell in look C.
+**Now (@agent):** P1's web gateway Google sign-in and the Android Apple
+handoff, and P2's app shell in look C.
 **Then (@owner):** create the Google Cloud sign-in client IDs (spec.md,
 "Owner setup") before P1 can be used.
 

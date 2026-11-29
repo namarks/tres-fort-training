@@ -10,6 +10,12 @@ export interface Env {
    */
   APPLE_WEB_SERVICES_ID?: string;
   /**
+   * Comma-separated Google OAuth client IDs whose ID tokens /auth/google
+   * accepts (the web client ID the Android app passes to Credential Manager,
+   * and the web app's). Public configuration; unset disables Google sign-in.
+   */
+  GOOGLE_CLIENT_IDS?: string;
+  /**
    * The web app's public origin, such as https://app.tresfort.app
    * (non-secret). A connection started from a web sign-in (intervals.icu,
    * WHOOP) sends the browser back here instead of to the iPhone app's
@@ -142,7 +148,7 @@ export type HonoEnv = {
 };
 
 /** Actor recorded on audit rows and plan versions for a member's own REST writes. */
-export type AppClient = 'ios' | 'web';
+export type AppClient = 'ios' | 'web' | 'android';
 
 export interface User {
   id: string;

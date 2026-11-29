@@ -44,11 +44,16 @@ Keep Apple exactly where it is, and add other providers beside it.
    'tres-fort:account:' || users.id`, a new reserved prefix in the same
    family as the existing ones, so the `NOT NULL UNIQUE` column needs no
    rebuild. A helper `isAppleSubject(value)` (false for every reserved value)
-   guards the places that would otherwise treat it as Apple's: Apple token
-   revocation at deletion (already `manual_required` when no Apple token is
-   stored), and the Members page's test-member rule. Such an account can
-   never become the owner: owner claim, bootstrap and `OWNER_APPLE_SUB`
-   matching stay Apple-only.
+   tells a real Apple subject apart. Apple token revocation at deletion
+   already reports `manual_required` when no Apple token is stored. Such an
+   account can never become the owner: owner claim, bootstrap and
+   `OWNER_APPLE_SUB` matching stay Apple-only. Because linking Apple later
+   removes the placeholder, the same migration adds
+   `users.google_first INTEGER NOT NULL DEFAULT 0`, set to 1 for good when
+   a Google sign-in creates the account. The no-`OWNER_APPLE_SUB` fallback
+   (earliest account), the bootstrap check and the bootstrap insert's
+   empty-table guard skip `google_first` rows, and linking refuses the
+   configured `OWNER_APPLE_SUB`.
 4. **`POST /auth/google`** `{ idToken, nonce, invite_code? }` →
    `{ jwt, user, group_id? }`:
    - Verify the ID token against Google's published keys (cached like the
@@ -67,16 +72,21 @@ Keep Apple exactly where it is, and add other providers beside it.
      or `web`), so `AppClient` becomes `'ios' | 'web' | 'android'` and
      audits record `actor='android'`. No Google token is stored, so deletion
      has nothing to revoke at Google.
-5. **Linking while signed in.** `POST /api/me/identities/google`
+5. **Linking while signed in.** `POST /auth/identities/google`
    `{ idToken, nonce }` adds Google to the current account;
-   `POST /api/me/identities/apple` `{ identityToken, nonce }` replaces a
-   `tres-fort:account:` placeholder with the verified Apple subject. Both
-   refuse with `identity_in_use` (409) when the identity already belongs to
-   another account; there is no account merge. `GET /api/me/identities`
-   lists the account's sign-ins; `DELETE /api/me/identities/google` removes
-   Google only while another sign-in remains. Every change writes an
+   `POST /auth/identities/apple` `{ identityToken, nonce? }` replaces a
+   `tres-fort:account:` placeholder with the verified Apple subject (a token
+   issued to the web Services ID must carry its nonce). Both refuse with
+   `identity_in_use` (409) when the identity belongs to another account and
+   `provider_already_linked` (409) when the account already has one; there
+   is no account merge. `GET /auth/identities` lists the account's
+   sign-ins; `DELETE /auth/identities/google` removes Google only while
+   Apple remains (`last_sign_in`, 409, otherwise). Every change writes an
    `audit_log` row. Matching by email never happens: Hide My Email
-   addresses differ from a member's Google address.
+   addresses differ from a member's Google address. The routes sit beside
+   `/auth/google` so the provider verifiers are shared and injectable in
+   tests; the web gateway forwards them when the web's Settings gains
+   "Sign-in methods".
 6. **Sign in with Apple on Android.** There is no Apple SDK on Android. The
    app opens a Custom Tab on the web gateway's existing Apple redirect
    (Services ID `com.nmarkspdx.tresfort.web`) with a `platform=android`

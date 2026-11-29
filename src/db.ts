@@ -644,6 +644,196 @@ export async function findUserByAppleSub(
     .first<User>();
 }
 
+// ---- Sign-in identities beside Apple (migration 0079) -------------------
+//
+// Apple stays in users.apple_sub. Other providers (Google today) live in
+// user_identities. An account a Google sign-in created holds the reserved
+// placeholder ACCOUNT_APPLE_SUB_PREFIX + its id in apple_sub until the member
+// links Sign in with Apple. See docs/plans/android-app/spec.md.
+
+export const ACCOUNT_APPLE_SUB_PREFIX = 'tres-fort:account:';
+export type IdentityProvider = 'google';
+
+/** True when `apple_sub` is a real Apple subject, not a reserved value. */
+export function isAppleSubject(appleSub: string | null | undefined): boolean {
+  return typeof appleSub === 'string' && appleSub.length > 0 &&
+    appleSub !== BOOTSTRAP_APPLE_SUB && !appleSub.startsWith('tres-fort:');
+}
+
+export async function findUserByIdentity(
+  db: D1Database,
+  provider: IdentityProvider,
+  subject: string,
+): Promise<User | null> {
+  return db
+    .prepare(
+      `SELECT u.* FROM users u JOIN user_identities i ON i.user_id = u.id
+        WHERE i.provider = ?1 AND i.subject = ?2`,
+    )
+    .bind(provider, subject)
+    .first<User>();
+}
+
+/**
+ * Open sign-in for a new provider identity: create an account with no
+ * memberships and the identity in one transaction. A concurrent first
+ * sign-in of the same identity creates nothing more; both resolve to the
+ * one account.
+ */
+export async function createUserWithIdentity(
+  db: D1Database,
+  provider: IdentityProvider,
+  subject: string,
+  email: string | null,
+  displayName: string | null,
+): Promise<User | null> {
+  const id = uuid();
+  const createdAt = now();
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO users (id, apple_sub, email, display_name, created_at, google_first)
+         SELECT ?1, ?2, ?3, ?4, ?5, 1
+          WHERE NOT EXISTS (
+                  SELECT 1 FROM user_identities WHERE provider = ?6 AND subject = ?7
+                )`,
+      )
+      .bind(id, ACCOUNT_APPLE_SUB_PREFIX + id, email, displayName, createdAt, provider, subject),
+    db
+      .prepare(
+        `INSERT INTO user_identities (provider, subject, user_id, email, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?3)
+         ON CONFLICT DO NOTHING`,
+      )
+      .bind(provider, subject, id, email, createdAt),
+  ]);
+  return findUserByIdentity(db, provider, subject);
+}
+
+export interface AccountIdentity {
+  provider: 'apple' | IdentityProvider;
+  email: string | null;
+  created_at: number | null;
+}
+
+/** The sign-ins an account holds: Apple when linked, then the others. */
+export async function listUserIdentities(
+  db: D1Database,
+  userId: string,
+): Promise<AccountIdentity[]> {
+  const user = await db
+    .prepare('SELECT apple_sub, email, created_at FROM users WHERE id = ?1')
+    .bind(userId)
+    .first<{ apple_sub: string; email: string | null; created_at: number }>();
+  if (!user) return [];
+  const others = await db
+    .prepare('SELECT provider, email, created_at FROM user_identities WHERE user_id = ?1 ORDER BY created_at, provider')
+    .bind(userId)
+    .all<AccountIdentity>();
+  const apple: AccountIdentity[] = isAppleSubject(user.apple_sub)
+    ? [{ provider: 'apple', email: user.email, created_at: null }]
+    : [];
+  return [...apple, ...others.results];
+}
+
+export type LinkIdentityResult = 'linked' | 'already_linked' | 'identity_in_use' | 'provider_already_linked';
+
+/** Add a provider identity to a signed-in account; never moves or merges. */
+export async function linkUserIdentity(
+  db: D1Database,
+  userId: string,
+  provider: IdentityProvider,
+  subject: string,
+  email: string | null,
+  actor: AppClient,
+): Promise<LinkIdentityResult> {
+  const insert = await db
+    .prepare(
+      `INSERT INTO user_identities (provider, subject, user_id, email, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING`,
+    )
+    .bind(provider, subject, userId, email, now())
+    .run();
+  if ((insert.meta.changes ?? 0) > 0) {
+    await writeAudit(db, userId, 'link_identity', { provider }, 'linked', actor);
+    return 'linked';
+  }
+  const owner = await db
+    .prepare('SELECT user_id FROM user_identities WHERE provider = ?1 AND subject = ?2')
+    .bind(provider, subject)
+    .first<{ user_id: string }>();
+  if (owner?.user_id === userId) return 'already_linked';
+  if (owner) return 'identity_in_use';
+  return 'provider_already_linked';
+}
+
+export type LinkAppleResult = 'linked' | 'already_linked' | 'identity_in_use' | 'provider_already_linked';
+
+/**
+ * Replace a Google-first account's placeholder with a verified Apple subject.
+ * Refuses an Apple identity another account holds, the deleted owner's, and
+ * the configured owner's (OWNER_APPLE_SUB): a Google-first account never
+ * becomes the owner, and users.google_first keeps it out of the unpinned
+ * owner fallback after the placeholder is gone.
+ */
+export async function linkAppleSubject(
+  db: D1Database,
+  userId: string,
+  appleSub: string,
+  actor: AppClient,
+  ownerAppleSub: string | undefined,
+): Promise<LinkAppleResult> {
+  if (!isAppleSubject(appleSub) || appleSub === ownerAppleSub) return 'identity_in_use';
+  const update = await db
+    .prepare(
+      `UPDATE users SET apple_sub = ?2
+        WHERE id = ?1 AND apple_sub = ?3
+          AND NOT EXISTS (SELECT 1 FROM users WHERE apple_sub = ?2)
+          AND NOT EXISTS (
+                SELECT 1 FROM owner_deletion_tombstone
+                 WHERE singleton = 1 AND apple_sub_sha256 = ?4
+              )`,
+    )
+    .bind(userId, appleSub, ACCOUNT_APPLE_SUB_PREFIX + userId, await sha256Hex(appleSub))
+    .run();
+  if ((update.meta.changes ?? 0) > 0) {
+    await writeAudit(db, userId, 'link_identity', { provider: 'apple' }, 'linked', actor);
+    return 'linked';
+  }
+  const current = await db
+    .prepare('SELECT apple_sub FROM users WHERE id = ?1')
+    .bind(userId)
+    .first<{ apple_sub: string }>();
+  if (current?.apple_sub === appleSub) return 'already_linked';
+  if (current && isAppleSubject(current.apple_sub)) return 'provider_already_linked';
+  return 'identity_in_use';
+}
+
+/** Remove a provider identity while the account keeps Apple to sign in with. */
+export async function unlinkUserIdentity(
+  db: D1Database,
+  userId: string,
+  provider: IdentityProvider,
+  actor: AppClient,
+): Promise<'unlinked' | 'not_linked' | 'last_sign_in'> {
+  const user = await db
+    .prepare('SELECT apple_sub FROM users WHERE id = ?1')
+    .bind(userId)
+    .first<{ apple_sub: string }>();
+  const linked = await db
+    .prepare('SELECT 1 AS present FROM user_identities WHERE user_id = ?1 AND provider = ?2')
+    .bind(userId, provider)
+    .first();
+  if (!linked) return 'not_linked';
+  if (!user || !isAppleSubject(user.apple_sub)) return 'last_sign_in';
+  await db
+    .prepare('DELETE FROM user_identities WHERE user_id = ?1 AND provider = ?2')
+    .bind(userId, provider)
+    .run();
+  await writeAudit(db, userId, 'unlink_identity', { provider }, 'unlinked', actor);
+  return 'unlinked';
+}
+
 export async function upsertUser(
   db: D1Database,
   appleSub: string,
@@ -777,7 +967,9 @@ async function insertOwnerUnlessTombstoned(
         WHERE NOT EXISTS (
                 SELECT 1 FROM owner_deletion_tombstone WHERE singleton = 1
               )
-          AND (?6 = 0 OR NOT EXISTS (SELECT 1 FROM users WHERE apple_sub != ?7))
+          AND (?6 = 0 OR NOT EXISTS (
+                SELECT 1 FROM users WHERE apple_sub != ?7 AND google_first = 0
+              ))
        ON CONFLICT(apple_sub) DO NOTHING`,
     )
     .bind(
@@ -954,7 +1146,9 @@ export async function findOwnerRow(
   return await db
     .prepare(
       `SELECT u.* FROM users u
-        WHERE u.apple_sub != ?1 AND NOT EXISTS (
+        WHERE u.apple_sub != ?1
+          AND u.google_first = 0
+          AND NOT EXISTS (
                 SELECT 1 FROM owner_deletion_tombstone WHERE singleton = 1
               )
         ORDER BY u.created_at LIMIT 1`,
@@ -978,7 +1172,7 @@ export async function isBootstrapClaimEligible(db: D1Database): Promise<boolean>
     return false;
   }
   const rows = await db
-    .prepare('SELECT apple_sub FROM users WHERE apple_sub != ?1')
+    .prepare('SELECT apple_sub FROM users WHERE apple_sub != ?1 AND google_first = 0')
     .bind(APP_REVIEW_SUB)
     .all<{ apple_sub: string }>();
   if (rows.results.length === 0) return true;
@@ -1368,6 +1562,7 @@ export async function deleteUserAccount(
     db.prepare('DELETE FROM problem_reports WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM member_app_use WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM member_active_days WHERE user_id = ?1').bind(userId),
+    db.prepare('DELETE FROM user_identities WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activity_swims WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM external_activities WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM notes WHERE user_id = ?1').bind(userId),
@@ -2692,6 +2887,7 @@ export async function exportUserData(
         WHERE r.user_id=?1 ORDER BY r.created_at,r.id`).bind(userId),
     db.prepare('SELECT client,build,os_version,first_seen_at,last_seen_at FROM member_app_use WHERE user_id=?1 ORDER BY client,first_seen_at,build').bind(userId),
     db.prepare('SELECT day,client FROM member_active_days WHERE user_id=?1 ORDER BY day,client').bind(userId),
+    db.prepare('SELECT provider,email,created_at FROM user_identities WHERE user_id=?1 ORDER BY created_at,provider').bind(userId),
   ]);
   const rowsAt = (index: number): Record<string, unknown>[] =>
     projection[index]?.results ?? [];
@@ -2811,6 +3007,8 @@ export async function exportUserData(
       builds: rowsAt(30),
       active_days: rowsAt(31),
     },
+    // Sign-ins beside Apple (migration 0079), without the provider's subject.
+    sign_in_identities: rowsAt(32),
   };
 }
 
@@ -3415,7 +3613,7 @@ export interface PlanSnapshotRow {
 export interface PlanWriteAttribution {
   receiptID?: string;
   /** 'ios' and 'web' are the member's own edits from the app or the web app. */
-  actor: 'mcp' | 'ios' | 'web' | 'system';
+  actor: 'mcp' | AppClient | 'system';
   operation: string;
   args?: unknown;
   reason?: string | null;
@@ -3777,7 +3975,7 @@ export async function restorePlanSnapshot(
     plan_id: string;
     snapshot_version: number;
     expected_version: number;
-    actor: 'mcp' | 'ios' | 'web';
+    actor: 'mcp' | AppClient;
     reason?: string | null;
   },
 ): Promise<
@@ -13637,7 +13835,7 @@ export async function createPartnerWorkout(db: D1Database, userId: string, raw: 
 /** Save the member's reviewed prescription without requiring partner setup.
  * The workout UUID stays fixed across an uncertain response and scheduling. */
 export async function createPrescribedWorkout(
-  db: D1Database, userId: string, raw: unknown, actor: 'ios' | 'web' = 'ios',
+  db: D1Database, userId: string, raw: unknown, actor: AppClient = 'ios',
 ) {
   return createReviewedWorkout(db, userId, raw, {
     actor, operation: 'create_workout_prescription', changedError: 'workout_changed',
@@ -13649,7 +13847,7 @@ export async function createPrescribedWorkout(
 async function createReviewedWorkout<ChangedError extends 'partner_copy_changed' | 'workout_changed'>(
   db: D1Database, userId: string, raw: unknown,
   options: {
-    actor: 'ios' | 'web';
+    actor: AppClient;
     operation: 'create_partner_workout' | 'create_workout_prescription';
     changedError: ChangedError;
   },

@@ -333,6 +333,17 @@ owner; an OAuth access token maps to the user it was bound to at
   are required; see the private maintainer records. `src/intervals.ts` is
   dormant (returns `{ok:false, reason:'disabled'}`) when no credentials are
   set.
+- `/auth/google` — Sign in with Google for the Android app and the web
+  (migration 0079, `docs/plans/android-app/spec.md`). Apple stays in
+  `users.apple_sub`; other providers live in `user_identities`, and a
+  Google-first account holds the reserved `tres-fort:account:<id>` in
+  `apple_sub` until it links Apple. A Google-first account is never the
+  owner: `users.google_first` keeps it out of the owner fallback and
+  bootstrap checks even after it links Apple.
+  `/auth/identities` lists, links and unlinks sign-ins on the signed-in
+  account; nothing is matched by email. The app JWT's `client` claim is
+  `'web'` or `'android'` (absent for iOS) and becomes the audit `actor`.
+  Off until `GOOGLE_CLIENT_IDS` is set.
 - `POST /auth/dev` exists **only** when `DEV_AUTH_SECRET` is set (local + the
   vitest config) — never enabled in production.
 
