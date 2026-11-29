@@ -549,7 +549,8 @@ production web bundle or API version.
   Android through the same Services ID. Members who used Hide My Email cannot
   be matched by email, so linking happens while signed in.
 - People without an iPhone (owner reviewed 2026-11-16, decided to leave it
-  for now; no plan covers it). Today they can create an Apple Account on the
+  for now; since 2026-11-29 [Tres Fort on Android](../android-app/plan.md)
+  covers it, including Google sign-in on the web). Today they can create an Apple Account on the
   web, sign in here, plan and analyze, but the gateway refuses set logging,
   session lifecycle, uploads and Garmin, so training needs the iOS app or an
   AI coach, which the no-AI rule does not accept. Since 2026-11-21 they can

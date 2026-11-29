@@ -283,6 +283,13 @@ integration or social breadth.
   intervals.icu and WHOOP and manages AI coach access are in review.
   Running, Recovery and Records pages follow. Training stays on the iPhone.
 
+- [Tres Fort on Android](android-app/plan.md) — **gated**; an Android app
+  on Google Play with sign-in without an Apple ID, Today and the calendar,
+  lifting offline, Health Connect import, the run recorder and plan changes
+  on the phone (owner, 2026-11-29). Waits for the owner's pick of approach:
+  React Native with Expo sharing the Worker's TypeScript rules
+  (recommended), native Kotlin, or a phone-sized web app first.
+
 ### Member experience (`member-experience`)
 
 Give a member honest, private views of their own body and training trends
