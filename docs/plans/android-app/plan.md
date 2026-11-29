@@ -78,8 +78,12 @@ build and test it; no Mac or self-hosted runner is involved.
 - [ ] **P2 — Android app shell, sync and CI**
   - Design options first, through the HTML mock kit in
     `docs/DESIGN-SYSTEM.md` (navy and orange, orange only for the next
-    action and where you are); the owner picks one before screens are
-    built. Colors come from the same tokens as `BrandPalette`/`Theme`.
+    action and where you are). Decided by the owner on 2026-11-29: look C,
+    "Android frame, Tres Fort inside": Material navigation bar, top app
+    bars, pill buttons, back gesture and bottom sheets around the iPhone's
+    cards, navy Up next row, Bebas Neue names and section labels
+    (`design/mock-kit/android.mjs`). Colors come from the same tokens as
+    `BrandPalette`/`Theme`.
   - The app lives in `android/` (Gradle, Kotlin, Jetpack Compose, minimum
     Android 9 so Health Connect is available): an `app` module and the pure
     `core` module of ported rules. It signs in (P1), pulls
@@ -157,10 +161,10 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@agent):** P2's design options through the HTML mock kit for the
-owner to pick, and P1's sign-in spec (identity table and `/auth/google`).
-**Then (@owner):** pick a design option; create Google Cloud sign-in client
-IDs when P1 needs them.
+**Now (@agent):** P1, Google sign-in on the Worker per [spec.md](spec.md),
+and P2's app shell in look C.
+**Then (@owner):** create the Google Cloud sign-in client IDs (spec.md,
+"Owner setup") before P1 can be used.
 
 ## Notes / open questions
 

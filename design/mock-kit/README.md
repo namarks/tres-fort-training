@@ -71,7 +71,8 @@ carried over; B, Material 3 in navy and orange; C, Android's navigation and
 controls with Tres Fort's cards and type inside), plus sign-in. It writes
 `android-options.png`, `android-dark.png` and one PNG per screen. These are
 the options put to the owner for
-[android-app P2](../../docs/plans/android-app/plan.md); none is built.
+[android-app P2](../../docs/plans/android-app/plan.md); the owner chose C
+on 2026-11-29. None is built yet.
 
 ## Trying a palette
 
