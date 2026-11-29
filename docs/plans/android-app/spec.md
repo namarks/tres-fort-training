@@ -47,8 +47,13 @@ Keep Apple exactly where it is, and add other providers beside it.
    tells a real Apple subject apart. Apple token revocation at deletion
    already reports `manual_required` when no Apple token is stored. Such an
    account can never become the owner: owner claim, bootstrap and
-   `OWNER_APPLE_SUB` matching stay Apple-only, and the no-`OWNER_APPLE_SUB`
-   fallback and bootstrap check skip `tres-fort:account:` rows.
+   `OWNER_APPLE_SUB` matching stay Apple-only. Because linking Apple later
+   removes the placeholder, the same migration adds
+   `users.google_first INTEGER NOT NULL DEFAULT 0`, set to 1 for good when
+   a Google sign-in creates the account. The no-`OWNER_APPLE_SUB` fallback
+   (earliest account), the bootstrap check and the bootstrap insert's
+   empty-table guard skip `google_first` rows, and linking refuses the
+   configured `OWNER_APPLE_SUB`.
 4. **`POST /auth/google`** `{ idToken, nonce, invite_code? }` →
    `{ jwt, user, group_id? }`:
    - Verify the ID token against Google's published keys (cached like the

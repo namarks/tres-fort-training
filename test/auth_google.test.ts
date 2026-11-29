@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   ACCOUNT_APPLE_SUB_PREFIX,
   deleteUserAccount,
+  ensureOwnerUser,
   exportUserData,
   findOwnerRow,
   isAppleSubject,
@@ -135,6 +136,22 @@ describe('POST /auth/google', () => {
     await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' });
     expect(await findOwnerRow(env.DB, undefined)).toBeNull();
     expect(await isBootstrapClaimEligible(env.DB)).toBe(true);
+    // The static MCP bearer still seeds the bootstrap owner beside it.
+    const owner = await ensureOwnerUser(env.DB, undefined);
+    expect(owner?.apple_sub).toBe('mcp-owner');
+  });
+
+  it('keeps the owner when an earlier Google account links Apple', async () => {
+    const unpinned = routeEnv({ OWNER_APPLE_SUB: undefined });
+    const { routes } = routesWith({ tok: { sub: `g-${crypto.randomUUID()}` } });
+    await env.DB.prepare('DELETE FROM users').run();
+    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' }, undefined, unpinned);
+    const owner = (await ensureOwnerUser(env.DB, undefined))!;
+    const linked = await call(routes, 'POST', '/identities/apple',
+      { identityToken: `apple:apple-${crypto.randomUUID()}` }, signIn.json.jwt, unpinned);
+    expect(linked.status).toBe(200);
+    expect((await findOwnerRow(env.DB, undefined))!.id).toBe(owner.id);
+    expect(await isBootstrapClaimEligible(env.DB)).toBe(true);
   });
 });
 
@@ -189,6 +206,11 @@ describe('/auth/identities', () => {
     const inUse = await call(routes, 'POST', '/identities/apple', { identityToken: `apple:${existing.apple_sub}` }, jwt);
     expect(inUse.status).toBe(409);
     expect(inUse.json.error).toBe('identity_in_use');
+    // The configured owner's Apple identity is never linked to a Google account.
+    const ownerSub = await call(routes, 'POST', '/identities/apple',
+      { identityToken: 'apple:configured-owner-that-never-matches' }, jwt);
+    expect(ownerSub.status).toBe(409);
+    expect(ownerSub.json.error).toBe('identity_in_use');
 
     const appleSub = `apple-new-${crypto.randomUUID()}`;
     const webNoNonce = await call(routes, 'POST', '/identities/apple',

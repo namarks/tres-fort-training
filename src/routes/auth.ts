@@ -552,7 +552,9 @@ export function createAuthRoutes(
         (typeof body.nonce !== 'string' || body.nonce.length === 0 || claims.nonce !== body.nonce)) {
       return c.json({ error: 'apple_verification_failed' }, 401);
     }
-    const result = await linkAppleSubject(c.env.DB, c.get('userId'), claims.sub, c.get('appClient'));
+    const result = await linkAppleSubject(
+      c.env.DB, c.get('userId'), claims.sub, c.get('appClient'), c.env.OWNER_APPLE_SUB,
+    );
     return identityResult(c, result);
   });
 

@@ -13,6 +13,15 @@
 -- in the same family as the existing reserved values, until the member links
 -- Sign in with Apple. Account deletion removes these rows with the account,
 -- and the account export includes them.
+--
+-- users.google_first marks, for good, an account a Google sign-in created.
+-- Linking Apple later replaces the placeholder, so the placeholder alone
+-- cannot keep such an account out of the owner fallback (earliest account
+-- when OWNER_APPLE_SUB is unset) or the owner bootstrap checks; this flag
+-- does. A Google-first account is never the owner.
+ALTER TABLE users ADD COLUMN google_first INTEGER NOT NULL DEFAULT 0
+  CHECK (google_first IN (0, 1));
+
 CREATE TABLE IF NOT EXISTS user_identities (
   provider TEXT NOT NULL CHECK (provider IN ('google')),
   subject TEXT NOT NULL,

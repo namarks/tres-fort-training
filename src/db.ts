@@ -692,8 +692,8 @@ export async function createUserWithIdentity(
   await db.batch([
     db
       .prepare(
-        `INSERT INTO users (id, apple_sub, email, display_name, created_at)
-         SELECT ?1, ?2, ?3, ?4, ?5
+        `INSERT INTO users (id, apple_sub, email, display_name, created_at, google_first)
+         SELECT ?1, ?2, ?3, ?4, ?5, 1
           WHERE NOT EXISTS (
                   SELECT 1 FROM user_identities WHERE provider = ?6 AND subject = ?7
                 )`,
@@ -771,15 +771,19 @@ export type LinkAppleResult = 'linked' | 'already_linked' | 'identity_in_use' | 
 
 /**
  * Replace a Google-first account's placeholder with a verified Apple subject.
- * Refuses an Apple identity another account holds, and the deleted owner's.
+ * Refuses an Apple identity another account holds, the deleted owner's, and
+ * the configured owner's (OWNER_APPLE_SUB): a Google-first account never
+ * becomes the owner, and users.google_first keeps it out of the unpinned
+ * owner fallback after the placeholder is gone.
  */
 export async function linkAppleSubject(
   db: D1Database,
   userId: string,
   appleSub: string,
   actor: AppClient,
+  ownerAppleSub: string | undefined,
 ): Promise<LinkAppleResult> {
-  if (!isAppleSubject(appleSub)) return 'identity_in_use';
+  if (!isAppleSubject(appleSub) || appleSub === ownerAppleSub) return 'identity_in_use';
   const update = await db
     .prepare(
       `UPDATE users SET apple_sub = ?2
@@ -963,7 +967,9 @@ async function insertOwnerUnlessTombstoned(
         WHERE NOT EXISTS (
                 SELECT 1 FROM owner_deletion_tombstone WHERE singleton = 1
               )
-          AND (?6 = 0 OR NOT EXISTS (SELECT 1 FROM users WHERE apple_sub != ?7))
+          AND (?6 = 0 OR NOT EXISTS (
+                SELECT 1 FROM users WHERE apple_sub != ?7 AND google_first = 0
+              ))
        ON CONFLICT(apple_sub) DO NOTHING`,
     )
     .bind(
@@ -1141,13 +1147,13 @@ export async function findOwnerRow(
     .prepare(
       `SELECT u.* FROM users u
         WHERE u.apple_sub != ?1
-          AND substr(u.apple_sub, 1, length(?2)) != ?2
+          AND u.google_first = 0
           AND NOT EXISTS (
                 SELECT 1 FROM owner_deletion_tombstone WHERE singleton = 1
               )
         ORDER BY u.created_at LIMIT 1`,
     )
-    .bind(APP_REVIEW_SUB, ACCOUNT_APPLE_SUB_PREFIX)
+    .bind(APP_REVIEW_SUB)
     .first<User>();
 }
 
@@ -1166,8 +1172,8 @@ export async function isBootstrapClaimEligible(db: D1Database): Promise<boolean>
     return false;
   }
   const rows = await db
-    .prepare('SELECT apple_sub FROM users WHERE apple_sub != ?1 AND substr(apple_sub, 1, length(?2)) != ?2')
-    .bind(APP_REVIEW_SUB, ACCOUNT_APPLE_SUB_PREFIX)
+    .prepare('SELECT apple_sub FROM users WHERE apple_sub != ?1 AND google_first = 0')
+    .bind(APP_REVIEW_SUB)
     .all<{ apple_sub: string }>();
   if (rows.results.length === 0) return true;
   if (rows.results.length === 1) {
