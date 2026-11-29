@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import type { HonoEnv, PublicUser, User } from '../types';
 import {
   appleProviderConfig,
@@ -9,15 +10,23 @@ import {
 } from '../apple';
 import {
   APP_JWT_MAX_SESSION_SECONDS,
+  googleClientIds,
   issueAppJwt,
   requireAppJwt,
   verifyAppleToken,
+  verifyGoogleToken,
 } from '../auth';
 import {
   acknowledgeAppleGrantExchange,
   beginAppleGrantExchange,
   claimOrCreateOwner,
+  createUserWithIdentity,
   finishAppleGrantExchange,
+  findUserByIdentity,
+  linkAppleSubject,
+  linkUserIdentity,
+  listUserIdentities,
+  unlinkUserIdentity,
   findUserByAppleSub,
   isAccountDeletionInProgress,
   isBootstrapClaimEligible,
@@ -71,12 +80,19 @@ export interface AuthRouteDependencies {
     userId: string,
     reservationId: string,
   ) => Promise<boolean>;
+  verifyGoogleIdentityToken: (
+    idToken: string,
+    audience: string[],
+  ) => Promise<VerifiedGoogleIdentity>;
   issueAppJwt: typeof issueAppJwt;
   redeemInvite: typeof redeemInvite;
 }
 
+type VerifiedGoogleIdentity = { sub: string; email: string | null; nonce: string | null };
+
 const defaultDependencies: AuthRouteDependencies = {
   verifyAppleIdentityToken: verifyAppleToken,
+  verifyGoogleIdentityToken: verifyGoogleToken,
   exchangeAppleAuthorizationCode: exchangeAndVerifyAppleAuthorizationCode,
   beginAppleGrantExchange,
   acknowledgeAppleGrantExchange,
@@ -130,6 +146,18 @@ function publicUser(user: User): PublicUser {
 // NOT block sign-in — the user is signed in normally and can paste a
 // fresh code from the in-app Group tab. New clients send no code and
 // the redemption step is a no-op for them.
+async function identityResult(
+  c: Context<HonoEnv>,
+  result: 'linked' | 'already_linked' | 'identity_in_use' | 'provider_already_linked',
+): Promise<Response> {
+  if (result === 'identity_in_use') return c.json({ error: 'identity_in_use' }, 409);
+  if (result === 'provider_already_linked') return c.json({ error: 'provider_already_linked' }, 409);
+  return c.json({
+    linked: result === 'linked',
+    identities: await listUserIdentities(c.env.DB, c.get('userId')),
+  });
+}
+
 export function createAuthRoutes(
   overrides: Partial<AuthRouteDependencies> = {},
 ): Hono<HonoEnv> {
@@ -403,6 +431,136 @@ export function createAuthRoutes(
       }
     }
     return c.json({ jwt, user: publicUser(user) });
+  });
+
+  // POST /auth/google  { idToken, nonce, client?, fullName?, invite_code? }
+  //   -> { jwt, user, group_id? }
+  //
+  // Sign in with Google for the Android app (`client: 'android'`) and the web
+  // (`client: 'web'`). Design: docs/plans/android-app/spec.md. The token must
+  // be issued to one of GOOGLE_CLIENT_IDS and carry the caller's nonce. A
+  // known Google identity signs in to its account; a new one gets a new
+  // account with no memberships, like Apple's open sign-in. Accounts are
+  // never matched by email, and a Google account is never the owner: owner
+  // claim and bootstrap stay with Sign in with Apple. No Google token is
+  // stored, so deletion has nothing to revoke at Google.
+  routes.post('/google', async (c) => {
+    const audience = googleClientIds(c.env.GOOGLE_CLIENT_IDS);
+    if (audience.length === 0) {
+      return c.json({ error: 'google_sign_in_disabled' }, 404);
+    }
+    const body = await c.req
+      .json<{ idToken?: unknown; nonce?: unknown; client?: unknown; fullName?: unknown; invite_code?: unknown }>()
+      .catch(() => null);
+    if (!body || typeof body.idToken !== 'string' || body.idToken.length === 0) {
+      return c.json({ error: 'missing_idToken' }, 400);
+    }
+    if (body.client !== undefined && body.client !== 'android' && body.client !== 'web') {
+      return c.json({ error: 'invalid_client' }, 400);
+    }
+    const client = body.client === 'web' ? 'web' : 'android';
+    let claims: VerifiedGoogleIdentity;
+    try {
+      claims = await dependencies.verifyGoogleIdentityToken(body.idToken, audience);
+    } catch {
+      return c.json({ error: 'google_verification_failed' }, 401);
+    }
+    if (typeof body.nonce !== 'string' || body.nonce.length === 0 || claims.nonce !== body.nonce) {
+      return c.json({ error: 'google_verification_failed' }, 401);
+    }
+
+    let user = await findUserByIdentity(c.env.DB, 'google', claims.sub);
+    let created = false;
+    if (user && (await isAccountDeletionInProgress(c.env.DB, user.id))) {
+      return c.json({ error: 'account_deletion_in_progress' }, 409);
+    }
+    if (!user) {
+      const fullName = typeof body.fullName === 'string' && body.fullName.trim().length > 0
+        ? body.fullName.trim().slice(0, 100) : null;
+      user = await createUserWithIdentity(c.env.DB, 'google', claims.sub, claims.email, fullName);
+      if (!user) return c.json({ error: 'google_sign_in_failed' }, 503);
+      created = true;
+    }
+    if (await isAccountDeletionInProgress(c.env.DB, user.id)) {
+      return c.json({ error: 'account_deletion_in_progress' }, 409);
+    }
+
+    const jwt = await dependencies.issueAppJwt(user.id, c.env.APP_JWT_SECRET, { client });
+    const code = typeof body.invite_code === 'string' ? body.invite_code.trim() : '';
+    if (created && code) {
+      const r = await dependencies.redeemInvite(c.env.DB, code, user.id);
+      if ('ok' in r) {
+        return c.json({ jwt, user: publicUser(user), group_id: r.group_id });
+      }
+    }
+    return c.json({ jwt, user: publicUser(user) });
+  });
+
+  // Sign-ins on the signed-in account (docs/plans/android-app/spec.md):
+  //   GET    /auth/identities          -> { identities: [{ provider, email, created_at }] }
+  //   POST   /auth/identities/google   { idToken, nonce }
+  //   POST   /auth/identities/apple    { identityToken, nonce? }
+  //   DELETE /auth/identities/google
+  // Linking adds a verified identity to this account and never moves one
+  // from another account (409 identity_in_use) or matches by email.
+  routes.get('/identities', requireAppJwt, async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ identities: await listUserIdentities(c.env.DB, c.get('userId')) });
+  });
+
+  routes.post('/identities/google', requireAppJwt, async (c) => {
+    const audience = googleClientIds(c.env.GOOGLE_CLIENT_IDS);
+    if (audience.length === 0) return c.json({ error: 'google_sign_in_disabled' }, 404);
+    const body = await c.req.json<{ idToken?: unknown; nonce?: unknown }>().catch(() => null);
+    if (!body || typeof body.idToken !== 'string' || body.idToken.length === 0) {
+      return c.json({ error: 'missing_idToken' }, 400);
+    }
+    let claims: VerifiedGoogleIdentity;
+    try {
+      claims = await dependencies.verifyGoogleIdentityToken(body.idToken, audience);
+    } catch {
+      return c.json({ error: 'google_verification_failed' }, 401);
+    }
+    if (typeof body.nonce !== 'string' || body.nonce.length === 0 || claims.nonce !== body.nonce) {
+      return c.json({ error: 'google_verification_failed' }, 401);
+    }
+    const result = await linkUserIdentity(c.env.DB, c.get('userId'), 'google', claims.sub, claims.email, c.get('appClient'));
+    return identityResult(c, result);
+  });
+
+  routes.post('/identities/apple', requireAppJwt, async (c) => {
+    const body = await c.req.json<{ identityToken?: unknown; nonce?: unknown }>().catch(() => null);
+    if (!body || typeof body.identityToken !== 'string' || body.identityToken.length === 0) {
+      return c.json({ error: 'missing_identityToken' }, 400);
+    }
+    const webServicesId =
+      c.env.APPLE_WEB_SERVICES_ID && c.env.APPLE_WEB_SERVICES_ID !== c.env.APPLE_BUNDLE_ID
+        ? c.env.APPLE_WEB_SERVICES_ID
+        : null;
+    let claims: VerifiedAppleIdentity;
+    try {
+      claims = await dependencies.verifyAppleIdentityToken(
+        body.identityToken,
+        webServicesId ? [c.env.APPLE_BUNDLE_ID, webServicesId] : c.env.APPLE_BUNDLE_ID,
+      );
+    } catch {
+      return c.json({ error: 'apple_verification_failed' }, 401);
+    }
+    // A token issued to the web Services ID (the web, and Android through the
+    // web redirect) must carry the nonce that flow bound, as at sign-in.
+    if (webServicesId && claims.audience === webServicesId &&
+        (typeof body.nonce !== 'string' || body.nonce.length === 0 || claims.nonce !== body.nonce)) {
+      return c.json({ error: 'apple_verification_failed' }, 401);
+    }
+    const result = await linkAppleSubject(c.env.DB, c.get('userId'), claims.sub, c.get('appClient'));
+    return identityResult(c, result);
+  });
+
+  routes.delete('/identities/google', requireAppJwt, async (c) => {
+    const result = await unlinkUserIdentity(c.env.DB, c.get('userId'), 'google', c.get('appClient'));
+    if (result === 'not_linked') return c.json({ error: 'not_linked' }, 404);
+    if (result === 'last_sign_in') return c.json({ error: 'last_sign_in' }, 409);
+    return c.json({ identities: await listUserIdentities(c.env.DB, c.get('userId')) });
   });
 
   // POST /auth/renew -> { jwt }

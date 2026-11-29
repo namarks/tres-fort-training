@@ -54,6 +54,10 @@
     // grouped with the app's primary App ID so both yield the same Apple
     // subject (docs/plans/web-app). Non-sensitive.
     "APPLE_WEB_SERVICES_ID": "com.nmarkspdx.tresfort.web",
+    // GOOGLE_CLIENT_IDS (not set yet): comma-separated Google OAuth client
+    // IDs whose ID tokens POST /auth/google accepts, for the Android app and
+    // the web (docs/plans/android-app/spec.md). Public configuration; while
+    // unset, Google sign-in answers 404.
     // Where intervals.icu and WHOOP send the browser back after a connection
     // started on the web app (src/connectReturn.ts). Non-sensitive.
     "WEB_APP_ORIGIN": "https://app.tresfort.app",
