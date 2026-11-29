@@ -250,12 +250,29 @@ function redirectToAndroid(result: { code: string } | { problem: string }, cooki
  * link with a tap, which Android hands to the app. The code never appears in
  * the HTML itself, and the page loads nothing else.
  */
+/**
+ * The web design tokens the fallback page uses, light then dark, copied from
+ * web/src/styles.css (the gateway can't load the app's hashed stylesheet).
+ * web/test/gateway.test.ts fails if they drift from styles.css.
+ */
+export const FALLBACK_PAGE_TOKENS = {
+  light: { '--bg': '#f2f6fb', '--text': '#0f1d2f', '--muted': '#525f6f', '--signal-fill': '#ee694f', '--on-signal': '#091628' },
+  dark: { '--bg': '#0d1826', '--text': '#f2f5f9', '--muted': '#a8b6c8' },
+} as const;
+
+function tokenBlock(tokens: Record<string, string>): string {
+  return Object.entries(tokens).map(([name, value]) => `${name}:${value}`).join(';');
+}
+
 function androidSignedInPage(): Response {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>Très Fort</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;padding:48px 16px;text-align:center;background:#15273e;color:#fff}
-a{display:inline-block;margin-top:24px;padding:14px 24px;border-radius:12px;background:#ee694f;color:#091628;text-decoration:none;font-weight:600}</style>
+<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><title>Très Fort</title>
+<style>:root{${tokenBlock(FALLBACK_PAGE_TOKENS.light)}}
+@media (prefers-color-scheme: dark){:root{${tokenBlock(FALLBACK_PAGE_TOKENS.dark)}}}
+body{font-family:system-ui,sans-serif;margin:0;padding:48px 16px;text-align:center;background:var(--bg);color:var(--text)}
+p{color:var(--muted)}
+a{display:inline-block;margin-top:24px;padding:14px 24px;border-radius:12px;background:var(--signal-fill);color:var(--on-signal);text-decoration:none;font-weight:600}</style>
 </head><body><h1>Très Fort</h1><p id="m">Return to the Très Fort app to finish signing in.</p>
 <a id="open" href="${ANDROID_SIGNED_IN_PATH}">Open Très Fort</a>
 <script>document.getElementById('open').href=location.pathname+location.search;</script>

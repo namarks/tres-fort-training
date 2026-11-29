@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { ANDROID_SIGNED_IN_PATH, GOOGLE_SIGNIN_COOKIE, handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
+import { ANDROID_SIGNED_IN_PATH, FALLBACK_PAGE_TOKENS, GOOGLE_SIGNIN_COOKIE, handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
 
 const ORIGIN = 'https://app.tresfort.app';
 
@@ -362,6 +363,20 @@ describe('Sign in with Apple for the Android app', () => {
     const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
     expect(page.headers.get('content-security-policy')).toContain(`'sha256-${hash}'`);
     expect(page.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('colors the fallback page with the web design tokens, light and dark', async () => {
+    const css = readFileSync(decodeURIComponent(new URL('../src/styles.css', import.meta.url).pathname), 'utf8');
+    const block = (start: number) => css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
+    const darkStart = css.indexOf('@media (prefers-color-scheme: dark)');
+    const light = block(css.indexOf(':root'));
+    const dark = block(css.indexOf(':root', darkStart));
+    for (const [name, value] of Object.entries(FALLBACK_PAGE_TOKENS.light)) expect(light).toContain(`${name}: ${value};`);
+    for (const [name, value] of Object.entries(FALLBACK_PAGE_TOKENS.dark)) expect(dark).toContain(`${name}: ${value};`);
+    const { env } = makeEnv();
+    const html = await (await handle(new Request(`${ORIGIN}${ANDROID_SIGNED_IN_PATH}`), env)).text();
+    expect(html).not.toMatch(/(background|color):#/);
+    expect(html).toContain('prefers-color-scheme: dark');
   });
 });
 
