@@ -1,6 +1,6 @@
 # Tres Fort on Android
 
-Slug: android-app · Status: gated · Updated: 2026-11-29 · Theme: platform
+Slug: android-app · Status: active · Updated: 2026-11-29 · Theme: platform
 
 ## Goal
 
@@ -18,52 +18,42 @@ app"). Before then no plan covered Android or sign-in without Apple; the
 2026-11-16 review in [Plan on the web](../web-app/plan.md) sized the options
 and the owner left it for later.
 
-## Approach (pending the owner's pick, P0)
+## Approach (owner, 2026-11-29): native Kotlin with Jetpack Compose
 
-Three ways to build it were put to the owner. The phases below assume the
-recommended one; P0 records the choice and the phases change if another is
-picked.
+The owner picked a native app in Kotlin with Jetpack Compose, Android's own
+toolkit: the best fit for Health Connect, a foreground run recorder, a
+Bluetooth heart-rate strap and a later Wear OS app. Also considered: React
+Native with Expo, which would have imported the Worker's TypeScript rule
+modules directly as the web does, and a phone-sized web app first, which
+cannot read Health Connect or record a run in the background.
 
-1. **React Native with Expo, in TypeScript (recommended).** The Worker and
-   the web app already share pure TypeScript rule modules: the calendar
-   projection, program weeks and per-week targets, block layers, run steps,
-   sports, training load, workout summaries and exercise groups
-   (`src/calendarProjection.ts`, `src/programTargets.ts`,
-   `src/programLayers.ts`, `src/runSteps.ts`, `src/sports.ts`, ...; the web
-   imports them from `../../src`). An Expo app imports the same files, so
-   Android adds no third copy of the rules that iOS must already keep in
-   byte-for-byte parity, and the existing Vitest suites stay the contract.
-   Parts that must keep running with the screen off (the run recorder's
-   location service, the heart-rate strap, the rest timer notification) are
-   written as Kotlin Expo modules, so recording never depends on JavaScript
-   staying awake. Health Connect, Bluetooth and speech have maintained
-   libraries; anything they miss is a small Kotlin module.
-2. **Native Kotlin with Jetpack Compose.** Android's own toolkit and the best
-   fit for Health Connect, background recording and a later Wear OS app,
-   but it needs a third port of the rule modules above, checked against the
-   shared JSON fixtures in `ios/TresFortTests/Fixtures/`, and every later
-   rule change lands in Swift, TypeScript and Kotlin.
-3. **A phone-sized web app first.** Logging lifting, entering activities,
-   uploading `.fit` files and connecting sources from a phone browser, with
-   no store review. A browser cannot read Health Connect, record a run in the
-   background or use a heart-rate strap reliably, so a native app still
-   follows. This reverses the web plan's "the web is not for training"
-   scope (owner, 2026-11-01).
+The cost of native is a third copy of the pure rules that iOS already keeps
+in parity with the Worker: the calendar projection, program weeks and
+per-week targets, block layers, run steps, sports, training load, workout
+summaries and exercise groups (`src/calendarProjection.ts`,
+`src/programTargets.ts`, `src/programLayers.ts`, `src/runSteps.ts`,
+`src/sports.ts`, ...). To keep three copies honest:
 
-Either native option builds on Linux, so cloud sessions and GitHub's hosted
-Linux runners can build and unit test it; no Mac or self-hosted runner is
-involved.
+- The Kotlin ports live in a pure JVM Gradle module (`core`, no Android
+  dependency), so they run as plain unit tests on Linux.
+- They are tested against the same JSON contract fixtures as Swift
+  (`ios/TresFortTests/Fixtures/*.json`, read in place, not copied). Where a
+  rule is only pinned by a Vitest suite today, the PR that ports it first
+  adds a JSON fixture that the TypeScript, Swift and Kotlin tests all read.
+- A rule change is not done until all three copies pass the shared
+  fixtures; `AGENTS.md` names Kotlin beside Swift once the first port lands.
+
+The app builds on Linux, so cloud sessions and GitHub's hosted Linux runners
+build and test it; no Mac or self-hosted runner is involved.
 
 ## Phases
 
-- [ ] **P0 — Approach and first-release scope**
-  - The owner picks the approach above and confirms the first release:
-    sign-in, Today and the calendar, lifting, Health Connect import and
-    hand-entered activities (P1 to P4), then the run recorder and phone plan
-    editing (P5, P6), then the rest (P7).
-  - The owner sets up a Google Play developer account and decides whether
-    it is a personal or an organization account (see notes); Google Cloud
-    sign-in client IDs are created during P1.
+- [x] **P0 — Approach and first-release scope**
+  - Decided by the owner on 2026-11-29: native Kotlin with Jetpack Compose.
+  - First release as proposed, open to the owner: sign-in, Today and the
+    calendar, lifting, Health Connect import and hand-entered activities
+    (P1 to P4), then plan changes on the phone and the run recorder (P5,
+    P6), then the rest (P7).
 - [ ] **P1 — Sign in without Apple (Worker and web)**
   - One account can hold several sign-in identities: a migration adds an
     identity table (provider, subject, user) backfilled from
@@ -91,12 +81,15 @@ involved.
     `docs/DESIGN-SYSTEM.md` (navy and orange, orange only for the next
     action and where you are); the owner picks one before screens are
     built. Colors come from the same tokens as `BrandPalette`/`Theme`.
-  - The app lives in `android/` (Expo project; the generated native project
-    is not committed). It signs in (P1), pulls `GET /api/state?since=&sets_since=`
-    into an account-scoped local store, and shows Today and the calendar
-    read-only, computed by the shared TypeScript rules.
+  - The app lives in `android/` (Gradle, Kotlin, Jetpack Compose, minimum
+    Android 9 so Health Connect is available): an `app` module and the pure
+    `core` module of ported rules. It signs in (P1), pulls
+    `GET /api/state?since=&sets_since=` into an account-scoped local store,
+    and shows Today and the calendar read-only. The calendar projection,
+    program weeks and targets and block layers are ported first, with the
+    shared fixtures.
   - A new CI check, `Android build + tests`, runs on a hosted Linux runner:
-    typecheck, unit tests (including the shared rule fixtures) and a debug
+    lint, unit tests (including the shared rule fixtures) and a debug
     build. An emulator smoke journey joins the nightly release check.
 - [ ] **P3 — Lifting on Android**
   - Start or resume a workout, the set-by-set runner with rest timer (a
@@ -123,7 +116,8 @@ involved.
     and slot editing, the weekly schedule and the run step editor, matching
     the iPhone's Plan tab. Deep plan design stays on the web.
 - [ ] **P6 — Run recorder**
-  - A foreground location service records GPS with auto-pause, a Bluetooth
+  - A foreground location service (Kotlin, independent of the screen)
+    records GPS with auto-pause, a Bluetooth
     heart-rate strap (standard heart-rate service), planned steps with
     spoken cues and 3-2-1 beeps, laps per step, splits, heart-rate
     recovery and barometer climb where the phone has one. The run uploads
@@ -135,6 +129,8 @@ involved.
     iOS), approving an AI coach connection from the phone, reminders,
     a home screen widget, problem reports and account deletion.
 - [ ] **P8 — Google Play release**
+  - The owner sets up a Google Play developer account, personal or
+    organization (see notes).
   - Internal testing, then a closed test, then production, each upload on
     the owner's own written go-ahead. Store listing, Data safety answers,
     the Health Connect permissions declaration, foreground service
@@ -142,16 +138,16 @@ involved.
 
 ## Execution frontier
 
-- P0
+- P1
+- P2
 
 ## Dependencies
 
-Within this plan, P1 and P2 follow P0 and can run side by side; P3 to P6
+Within this plan, P1 and P2 can run side by side; P3 to P6
 need P2's sign-in, sync and local store.
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
-| P0 | gated_by | external:owner-android-approach | The owner picks how the app is built and what the first release holds. |
 | P1 | coordinates_with | plan:web-app | The web gateway gains Google sign-in and a linked-sign-ins setting. |
 | P4 | coordinates_with | plan:sport-activities | Health Connect sports map onto the same sport names and loads. |
 | P6 | coordinates_with | plan:run-recorder | Same upload, laps and recovery format as the iPhone recorder. |
@@ -162,9 +158,10 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@owner):** Pick the approach (P0) and confirm the first-release scope.
-Then P1 (sign-in) and P2 (shell, sync, CI, design options) can start in
-parallel.
+**Now (@agent):** P2's design options through the HTML mock kit for the
+owner to pick, and P1's sign-in spec (identity table and `/auth/google`).
+**Then (@owner):** pick a design option; create Google Cloud sign-in client
+IDs when P1 needs them.
 
 ## Notes / open questions
 
