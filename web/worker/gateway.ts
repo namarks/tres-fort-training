@@ -1,13 +1,16 @@
 /**
  * Same-origin gateway for the Tres Fort web app (docs/plans/web-app).
  *
- * The page never sees an app JWT. Sign in with Apple finishes here, the JWT
- * lives in an HttpOnly cookie, and `/api/*` is forwarded to the API Worker
- * over a service binding with the bearer added. Nothing here depends on the
- * sign-in provider beyond the two `/auth/apple/*` routes, so another provider
- * later only adds routes. `/maps/token` hands a signed-in page the site's
- * MapKit JS token for the route map.
+ * The page never sees an app JWT. Sign in with Apple and Sign in with Google
+ * finish here, the JWT lives in an HttpOnly cookie, and `/api/*` is
+ * forwarded to the API Worker over a service binding with the bearer added.
+ * Nothing here depends on the sign-in provider beyond the `/auth/apple/*`
+ * and `/auth/google/*` routes. The Android app signs in with Apple through
+ * the same Apple redirect, finishing with a one-time code sent to the app
+ * instead of a cookie (docs/plans/android-app/spec.md). `/maps/token` hands
+ * a signed-in page the site's MapKit JS token for the route map.
  */
+import { assetLinksResponse } from '../../src/assetLinks';
 
 export interface Fetchable {
   fetch(request: Request): Promise<Response>;
@@ -20,6 +23,16 @@ export interface GatewayEnv {
   API: Fetchable;
   /** Sign in with Apple Services ID (client_id for the web). */
   APPLE_WEB_SERVICES_ID: string;
+  /**
+   * Google OAuth web client ID (public). Unset hides Sign in with Google; the
+   * API must also list it in GOOGLE_CLIENT_IDS.
+   */
+  GOOGLE_WEB_CLIENT_ID?: string;
+  /**
+   * SHA-256 fingerprints of the Android app's signing certificates, for
+   * /.well-known/assetlinks.json (src/assetLinks.ts). Unset serves no file.
+   */
+  ANDROID_CERT_SHA256?: string;
   /** The public origin, e.g. https://app.tresfort.app. */
   WEB_ORIGIN: string;
   /** Local development only: enables /auth/dev through the API's dev sign-in. */
@@ -34,10 +47,16 @@ export interface GatewayEnv {
 
 export const SESSION_COOKIE = '__Host-tf_session';
 export const SIGNIN_COOKIE = '__Host-tf_siwa';
+export const GOOGLE_SIGNIN_COOKIE = '__Host-tf_gsi';
+/** Where an Android Apple sign-in ends: an App Link the app claims. */
+export const ANDROID_SIGNED_IN_PATH = '/android/signed-in';
+const ANDROID_MARK = 'android';
+const PKCE_S256_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 /** Matches the API's app JWT lifetime (APP_JWT_TTL_SECONDS). */
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 60;
 const SIGNIN_MAX_AGE = 60 * 10;
 const APPLE_AUTHORIZE = 'https://appleid.apple.com/auth/authorize';
+const GOOGLE_AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth';
 const API_ORIGIN = 'https://api.tres-fort.internal';
 /** Header the page sends on every API call; a cross-site form cannot set it. */
 export const WEB_HEADER = 'x-tres-fort-web';
@@ -126,8 +145,16 @@ export async function handle(request: Request, env: GatewayEnv): Promise<Respons
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (path === '/auth/apple/start' && request.method === 'GET') return startAppleSignIn(env, safeReturnPath(url.searchParams.get('return')));
+  if (path === '/auth/apple/start' && request.method === 'GET') {
+    if (url.searchParams.get('platform') === ANDROID_MARK) return startAndroidAppleSignIn(env, url.searchParams.get('code_challenge'));
+    return startAppleSignIn(env, safeReturnPath(url.searchParams.get('return')));
+  }
   if (path === '/auth/apple/callback' && request.method === 'POST') return finishAppleSignIn(request, env);
+  if (path === '/auth/providers' && request.method === 'GET') return json({ apple: true, google: !!env.GOOGLE_WEB_CLIENT_ID }, 200);
+  if (path === '/auth/google/start' && request.method === 'GET' && env.GOOGLE_WEB_CLIENT_ID) {
+    return startGoogleSignIn(env, env.GOOGLE_WEB_CLIENT_ID, safeReturnPath(url.searchParams.get('return')));
+  }
+  if (path === '/auth/google/callback' && request.method === 'POST' && env.GOOGLE_WEB_CLIENT_ID) return finishGoogleSignIn(request, env);
   if (path === '/auth/signout' && request.method === 'POST') return signOut(request, env);
   if (path === '/auth/dev' && request.method === 'POST' && env.DEV_AUTH_SECRET) return devSignIn(request, env);
   if (path.startsWith('/auth/')) return json({ error: 'not_found' }, 404);
@@ -137,6 +164,10 @@ export async function handle(request: Request, env: GatewayEnv): Promise<Respons
   if (connect && request.method === 'POST') return forwardToApi(request, env, url, `/auth/${connect[1]}/${connect[2]}`);
   if (path.startsWith('/connect/')) return json({ error: 'not_found' }, 404);
   if (path === '/api' || path.startsWith('/api/')) return forwardToApi(request, env, url);
+  if (path === '/.well-known/assetlinks.json' && request.method === 'GET') {
+    return assetLinksResponse(env.ANDROID_CERT_SHA256) ?? json({ error: 'not_found' }, 404);
+  }
+  if (path === ANDROID_SIGNED_IN_PATH && request.method === 'GET') return androidSignedInPage();
   return env.ASSETS.fetch(request);
 }
 
@@ -176,6 +207,71 @@ function startAppleSignIn(env: GatewayEnv, returnPath: string | null): Response 
   return new Response(null, { status: 302, headers });
 }
 
+/**
+ * Sign in with Apple for the Android app, which has no Apple SDK. The app
+ * opens this in a Custom Tab with the S256 challenge of a PKCE verifier only
+ * it holds. The callback then asks the API for a one-time code bound to that
+ * challenge, never a session, and sends it to the app's App Link.
+ */
+function startAndroidAppleSignIn(env: GatewayEnv, challenge: string | null): Response {
+  if (challenge === null || !PKCE_S256_CHALLENGE.test(challenge)) return json({ error: 'invalid_code_challenge' }, 400);
+  const state = randomToken();
+  const nonce = randomToken();
+  const authorize = new URL(APPLE_AUTHORIZE);
+  authorize.search = new URLSearchParams({
+    client_id: env.APPLE_WEB_SERVICES_ID,
+    redirect_uri: callbackUrl(env),
+    response_type: 'code id_token',
+    response_mode: 'form_post',
+    scope: 'name email',
+    state,
+    nonce,
+  }).toString();
+  const headers = new Headers({ location: authorize.toString(), 'cache-control': 'no-store' });
+  headers.append('set-cookie', cookie(SIGNIN_COOKIE, `${state}.${nonce}.${ANDROID_MARK}.${challenge}`, SIGNIN_MAX_AGE, 'None'));
+  return new Response(null, { status: 302, headers });
+}
+
+/** Back to the Android app, with a handoff code or what went wrong. */
+function redirectToAndroid(result: { code: string } | { problem: string }, cookies: string[]): Response {
+  const params: Record<string, string> = 'code' in result ? { code: result.code } : { error: result.problem };
+  const headers = new Headers({
+    location: `${ANDROID_SIGNED_IN_PATH}?${new URLSearchParams(params).toString()}`,
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+  });
+  for (const value of cookies) headers.append('set-cookie', value);
+  return new Response(null, { status: 303, headers });
+}
+
+/**
+ * Shown only when Android did not hand the App Link to the app (the app is
+ * missing, or the browser kept the redirect). The button repeats the same
+ * link with a tap, which Android hands to the app. The code never appears in
+ * the HTML itself, and the page loads nothing else.
+ */
+function androidSignedInPage(): Response {
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Très Fort</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;padding:48px 16px;text-align:center;background:#15273e;color:#fff}
+a{display:inline-block;margin-top:24px;padding:14px 24px;border-radius:12px;background:#ee694f;color:#091628;text-decoration:none;font-weight:600}</style>
+</head><body><h1>Très Fort</h1><p id="m">Return to the Très Fort app to finish signing in.</p>
+<a id="open" href="${ANDROID_SIGNED_IN_PATH}">Open Très Fort</a>
+<script>document.getElementById('open').href=location.pathname+location.search;</script>
+</body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      // The hash is of the one inline script above; change them together.
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-3kZIYTR3JXRqRxeV1Ww+ghprwiURL2T2RGPuloWVDsk='",
+    },
+  });
+}
+
 function fullNameFrom(rawUser: unknown): string | undefined {
   if (typeof rawUser !== 'string') return undefined;
   try {
@@ -192,41 +288,125 @@ function fullNameFrom(rawUser: unknown): string | undefined {
 async function finishAppleSignIn(request: Request, env: GatewayEnv): Promise<Response> {
   const pending = readCookie(request, SIGNIN_COOKIE);
   const clearPending = cookie(SIGNIN_COOKIE, '', 0, 'None');
-  const [expectedState, nonce, encodedReturn] = (pending ?? '').split('.');
+  const parts = (pending ?? '').split('.');
+  const [expectedState, nonce] = parts;
+  // An Android attempt ends at the app with a one-time code, never a cookie.
+  const androidChallenge = parts.length === 4 && parts[2] === ANDROID_MARK && PKCE_S256_CHALLENGE.test(parts[3]!)
+    ? parts[3]! : null;
   // Back to the allowed destination that started this sign-in, if any.
+  const encodedReturn = androidChallenge ? undefined : parts[2];
   const returnPath = safeReturnPath(encodedReturn ? base64UrlDecode(encodedReturn) : null);
-  const redirectHome = (problem: string | null, cookies: string[]) => redirectAfterSignIn(returnPath, problem, cookies);
+  const finish = (problem: string | null, cookies: string[]) => androidChallenge && problem
+    ? redirectToAndroid({ problem }, cookies)
+    : redirectAfterSignIn(returnPath, problem, cookies);
   let form: FormData;
   try {
     form = await request.formData();
   } catch {
-    return redirectHome('failed', [clearPending]);
+    return finish('failed', [clearPending]);
   }
   const state = form.get('state');
   if (!expectedState || !nonce || typeof state !== 'string' || !sameText(state, expectedState)) {
-    return redirectHome('failed', [clearPending]);
+    return finish('failed', [clearPending]);
   }
-  if (form.get('error')) return redirectHome('cancelled', [clearPending]);
+  if (form.get('error')) return finish('cancelled', [clearPending]);
   const identityToken = form.get('id_token');
   if (typeof identityToken !== 'string' || identityToken.length === 0) {
-    return redirectHome('failed', [clearPending]);
+    return finish('failed', [clearPending]);
   }
 
   const fullName = fullNameFrom(form.get('user'));
   const apiResponse = await env.API.fetch(new Request(`${API_ORIGIN}/auth/apple`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ identityToken, nonce, ...(fullName ? { fullName } : {}) }),
+    body: JSON.stringify({
+      identityToken,
+      nonce,
+      ...(fullName ? { fullName } : {}),
+      ...(androidChallenge ? { handoff_challenge: androidChallenge } : {}),
+    }),
   }));
   if (!apiResponse.ok) {
     const reason = apiResponse.status === 410 || apiResponse.status === 409 ? 'unavailable' : 'failed';
-    return redirectHome(reason, [clearPending]);
+    return finish(reason, [clearPending]);
+  }
+  const body = (await apiResponse.json().catch(() => null)) as { jwt?: unknown; handoff_code?: unknown } | null;
+  if (androidChallenge) {
+    if (!body || typeof body.handoff_code !== 'string' || body.handoff_code.length === 0) {
+      return finish('failed', [clearPending]);
+    }
+    return redirectToAndroid({ code: body.handoff_code }, [clearPending]);
+  }
+  if (!body || typeof body.jwt !== 'string' || body.jwt.length === 0) {
+    return finish('failed', [clearPending]);
+  }
+  return finish(null, [clearPending, cookie(SESSION_COOKIE, body.jwt, SESSION_MAX_AGE, 'Lax')]);
+}
+
+// ---- Sign in with Google ----------------------------------------------------
+
+function googleCallbackUrl(env: GatewayEnv): string {
+  return `${env.WEB_ORIGIN}/auth/google/callback`;
+}
+
+/**
+ * Google's OpenID Connect redirect, posting an ID token back like Apple
+ * does. The same short-lived state and nonce cookie guards the return; the
+ * API verifies the token, its audience and the nonce (`POST /auth/google`).
+ */
+function startGoogleSignIn(env: GatewayEnv, clientId: string, returnPath: string | null): Response {
+  const state = randomToken();
+  const nonce = randomToken();
+  const authorize = new URL(GOOGLE_AUTHORIZE);
+  authorize.search = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: googleCallbackUrl(env),
+    response_type: 'id_token',
+    response_mode: 'form_post',
+    scope: 'openid email profile',
+    prompt: 'select_account',
+    state,
+    nonce,
+  }).toString();
+  const headers = new Headers({ location: authorize.toString(), 'cache-control': 'no-store' });
+  const pending = returnPath ? `${state}.${nonce}.${base64UrlEncode(returnPath)}` : `${state}.${nonce}`;
+  headers.append('set-cookie', cookie(GOOGLE_SIGNIN_COOKIE, pending, SIGNIN_MAX_AGE, 'None'));
+  return new Response(null, { status: 302, headers });
+}
+
+async function finishGoogleSignIn(request: Request, env: GatewayEnv): Promise<Response> {
+  const pending = readCookie(request, GOOGLE_SIGNIN_COOKIE);
+  const clearPending = cookie(GOOGLE_SIGNIN_COOKIE, '', 0, 'None');
+  const [expectedState, nonce, encodedReturn] = (pending ?? '').split('.');
+  const returnPath = safeReturnPath(encodedReturn ? base64UrlDecode(encodedReturn) : null);
+  const finish = (problem: string | null, cookies: string[]) => redirectAfterSignIn(returnPath, problem, cookies);
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return finish('failed', [clearPending]);
+  }
+  const state = form.get('state');
+  if (!expectedState || !nonce || typeof state !== 'string' || !sameText(state, expectedState)) {
+    return finish('failed', [clearPending]);
+  }
+  if (form.get('error')) return finish('cancelled', [clearPending]);
+  const idToken = form.get('id_token');
+  if (typeof idToken !== 'string' || idToken.length === 0) return finish('failed', [clearPending]);
+
+  const apiResponse = await env.API.fetch(new Request(`${API_ORIGIN}/auth/google`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ idToken, nonce, client: 'web' }),
+  }));
+  if (!apiResponse.ok) {
+    // 404: Google sign-in is off at the API; 409: the account is being deleted.
+    const reason = apiResponse.status === 404 || apiResponse.status === 409 ? 'unavailable' : 'failed';
+    return finish(reason, [clearPending]);
   }
   const body = (await apiResponse.json().catch(() => null)) as { jwt?: unknown } | null;
-  if (!body || typeof body.jwt !== 'string' || body.jwt.length === 0) {
-    return redirectHome('failed', [clearPending]);
-  }
-  return redirectHome(null, [clearPending, cookie(SESSION_COOKIE, body.jwt, SESSION_MAX_AGE, 'Lax')]);
+  if (!body || typeof body.jwt !== 'string' || body.jwt.length === 0) return finish('failed', [clearPending]);
+  return finish(null, [clearPending, cookie(SESSION_COOKIE, body.jwt, SESSION_MAX_AGE, 'Lax')]);
 }
 
 async function devSignIn(request: Request, env: GatewayEnv): Promise<Response> {

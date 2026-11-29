@@ -20,6 +20,7 @@ import {
   acknowledgeAppleGrantExchange,
   beginAppleGrantExchange,
   claimOrCreateOwner,
+  createAuthHandoff,
   createUserWithIdentity,
   finishAppleGrantExchange,
   findUserByIdentity,
@@ -32,9 +33,11 @@ import {
   isBootstrapClaimEligible,
   isDeletedOwnerAppleSub,
   isOwnerDeletionTombstoned,
+  isPkceS256Challenge,
   markAppleGrantExchangeUncertain,
   redeemInvite,
   revokeAppSession,
+  takeAuthHandoff,
   upsertUserUnlessDeletedOwner,
 } from '../db';
 
@@ -174,10 +177,17 @@ export function createAuthRoutes(
       fullName?: string;
       invite_code?: string;
       nonce?: unknown;
+      handoff_challenge?: unknown;
     }>();
     if (!body.identityToken) {
       return c.json({ error: 'missing_identityToken' }, 400);
     }
+    // Sign in with Apple on Android: the web gateway asks for a one-time
+    // handoff code bound to the app's PKCE challenge instead of a session.
+    if (body.handoff_challenge !== undefined && !isPkceS256Challenge(body.handoff_challenge)) {
+      return c.json({ error: 'invalid_handoff_challenge' }, 400);
+    }
+    const handoffChallenge = body.handoff_challenge as string | undefined;
     const webServicesId =
       c.env.APPLE_WEB_SERVICES_ID &&
       c.env.APPLE_WEB_SERVICES_ID !== c.env.APPLE_BUNDLE_ID
@@ -195,6 +205,10 @@ export function createAuthRoutes(
       return c.json({ error: 'apple_verification_failed' }, 401);
     }
     const isWebSignIn = !!webServicesId && claims.audience === webServicesId;
+    // Only the web redirect (Services ID, with its nonce) carries a handoff.
+    if (handoffChallenge && !isWebSignIn) {
+      return c.json({ error: 'invalid_handoff_challenge' }, 400);
+    }
     if (isWebSignIn) {
       if (
         typeof body.nonce !== 'string' ||
@@ -409,6 +423,13 @@ export function createAuthRoutes(
       }
     }
 
+    if (handoffChallenge) {
+      // No session yet: the Android app exchanges this code with its PKCE
+      // verifier at POST /auth/handoff within 60 seconds.
+      const handoffCode = await createAuthHandoff(c.env.DB, user.id, handoffChallenge, 'android');
+      return c.json({ handoff_code: handoffCode });
+    }
+
     // A web sign-in's token says so, so its plan edits are audited as the web.
     const jwt = await dependencies.issueAppJwt(
       user.id,
@@ -431,6 +452,27 @@ export function createAuthRoutes(
       }
     }
     return c.json({ jwt, user: publicUser(user) });
+  });
+
+  // POST /auth/handoff  { code, code_verifier } -> { jwt, user }
+  //
+  // Finishes Sign in with Apple on Android (docs/plans/android-app/spec.md).
+  // The code came back to the app through the gateway's App Link redirect;
+  // it is single-use, lives 60 seconds and needs the PKCE verifier whose
+  // S256 challenge the app sent when it started. The session is the
+  // Android app's, so its writes are audited as `android`.
+  routes.post('/handoff', async (c) => {
+    const body = await c.req.json<{ code?: unknown; code_verifier?: unknown }>().catch(() => null);
+    if (!body || typeof body.code !== 'string' || typeof body.code_verifier !== 'string') {
+      return c.json({ error: 'handoff_failed' }, 400);
+    }
+    const handoff = await takeAuthHandoff(c.env.DB, body.code, body.code_verifier);
+    if (!handoff) return c.json({ error: 'handoff_failed' }, 400);
+    if (await isAccountDeletionInProgress(c.env.DB, handoff.user.id)) {
+      return c.json({ error: 'account_deletion_in_progress' }, 409);
+    }
+    const jwt = await dependencies.issueAppJwt(handoff.user.id, c.env.APP_JWT_SECRET, { client: handoff.client });
+    return c.json({ jwt, user: publicUser(handoff.user) });
   });
 
   // POST /auth/google  { idToken, nonce, client?, fullName?, invite_code? }

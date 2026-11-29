@@ -58,6 +58,10 @@
     // IDs whose ID tokens POST /auth/google accepts, for the Android app and
     // the web (docs/plans/android-app/spec.md). Public configuration; while
     // unset, Google sign-in answers 404.
+    // ANDROID_CERT_SHA256 (not set yet): comma-separated SHA-256 fingerprints
+    // of the Android app's signing certificates, served in
+    // /.well-known/assetlinks.json so /join/* invites open the Android app.
+    // Public; unset serves no file.
     // Where intervals.icu and WHOOP send the browser back after a connection
     // started on the web app (src/connectReturn.ts). Non-sensitive.
     "WEB_APP_ORIGIN": "https://app.tresfort.app",

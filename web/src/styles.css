@@ -108,6 +108,13 @@ p { margin: 0 0 0.75rem; }
   font-weight: 600; font-size: 1rem; text-decoration: none;
 }
 .apple-button:hover { opacity: 0.88; }
+.google-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  width: 100%; min-height: 48px; margin-top: 0.75rem;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  font-weight: 600; font-size: 1rem; text-decoration: none;
+}
+.google-button:hover { border-color: var(--muted); }
 
 /* ---- shell ------------------------------------------------------------ */
 .topbar {

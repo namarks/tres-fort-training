@@ -343,7 +343,11 @@ owner; an OAuth access token maps to the user it was bound to at
   `/auth/identities` lists, links and unlinks sign-ins on the signed-in
   account; nothing is matched by email. The app JWT's `client` claim is
   `'web'` or `'android'` (absent for iOS) and becomes the audit `actor`.
-  Off until `GOOGLE_CLIENT_IDS` is set.
+  Off until `GOOGLE_CLIENT_IDS` is set. Android signs in with Apple through
+  the web gateway's Apple redirect: `/auth/apple` with `handoff_challenge`
+  returns a single-use PKCE-bound code (migration 0080) that the app
+  exchanges at `POST /auth/handoff`. `/.well-known/assetlinks.json`
+  (`src/assetLinks.ts`) is served once `ANDROID_CERT_SHA256` is set.
 - `POST /auth/dev` exists **only** when `DEV_AUTH_SECRET` is set (local + the
   vitest config) — never enabled in production.
 

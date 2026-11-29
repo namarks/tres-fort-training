@@ -17,13 +17,18 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/auth/*", "/maps/*", "/connect/*"]
+    "run_worker_first": ["/api/*", "/auth/*", "/maps/*", "/connect/*", "/android/*", "/.well-known/*"]
   },
   "services": [
     { "binding": "API", "service": "tres-fort" }
   ],
   // MAPKIT_TOKEN (Apple Maps under recorded routes) is set with
   // `wrangler secret put MAPKIT_TOKEN --config wrangler.jsonc`; see README.md.
+  // GOOGLE_WEB_CLIENT_ID (not set yet): the Google OAuth web client ID that
+  // shows "Continue with Google"; the API's GOOGLE_CLIENT_IDS must list it.
+  // ANDROID_CERT_SHA256 (not set yet): the Android app's signing certificate
+  // fingerprints for /.well-known/assetlinks.json, so the Apple sign-in
+  // handoff opens the app. Both are public (docs/plans/android-app/spec.md).
   "vars": {
     "APPLE_WEB_SERVICES_ID": "com.nmarkspdx.tresfort.web",
     "WEB_ORIGIN": "https://app.tresfort.app"

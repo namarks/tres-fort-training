@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
+import { ANDROID_SIGNED_IN_PATH, GOOGLE_SIGNIN_COOKIE, handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
 
 const ORIGIN = 'https://app.tresfort.app';
 
@@ -230,6 +230,150 @@ describe('Sign in with Apple', () => {
     }),env);
     expect(response.status).toBe(502);
     expect(cookieValue(response,SESSION_COOKIE)).toBeUndefined();
+  });
+});
+
+describe('Sign in with Google', () => {
+  const CLIENT_ID = 'web-client.apps.googleusercontent.com';
+  function googleEnv(api?: (request: Request) => Promise<Response> | Response) {
+    const made = makeEnv(api);
+    made.env.GOOGLE_WEB_CLIENT_ID = CLIENT_ID;
+    return made;
+  }
+  function googleCallback(fields: Record<string, string>, cookie?: string) {
+    return new Request(`${ORIGIN}/auth/google/callback`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        origin: 'https://accounts.google.com',
+        ...(cookie ? { cookie } : {}),
+      },
+      body: new URLSearchParams(fields).toString(),
+    });
+  }
+
+  it('is hidden and answers nothing until a web client ID is set', async () => {
+    const { env } = makeEnv();
+    const providers = await handle(new Request(`${ORIGIN}/auth/providers`), env);
+    expect(await providers.json()).toEqual({ apple: true, google: false });
+    expect((await handle(new Request(`${ORIGIN}/auth/google/start`), env)).status).toBe(404);
+    expect((await handle(googleCallback({ state: 's', id_token: 't' }), env)).status).toBe(404);
+  });
+
+  it('starts Google\'s redirect with a fresh state and nonce, and finishes with the API as the web', async () => {
+    const { env, apiFetch } = googleEnv(() => Response.json({ jwt: 'google-jwt', user: { id: 'u1' } }));
+    expect(await (await handle(new Request(`${ORIGIN}/auth/providers`), env)).json()).toEqual({ apple: true, google: true });
+
+    const start = await handle(new Request(`${ORIGIN}/auth/google/start`), env);
+    expect(start.status).toBe(302);
+    const location = new URL(start.headers.get('location')!);
+    expect(location.origin + location.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+    expect(location.searchParams.get('client_id')).toBe(CLIENT_ID);
+    expect(location.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/auth/google/callback`);
+    expect(location.searchParams.get('response_type')).toBe('id_token');
+    expect(location.searchParams.get('response_mode')).toBe('form_post');
+    const state = location.searchParams.get('state')!;
+    const nonce = location.searchParams.get('nonce')!;
+    expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const pending = cookieValue(start, GOOGLE_SIGNIN_COOKIE)!;
+    expect(pending).toBe(`${state}.${nonce}`);
+    expect(setCookies(start).find((c) => c.startsWith(GOOGLE_SIGNIN_COOKIE))).toContain('SameSite=None');
+
+    const forged = await handle(googleCallback({ state: 'forged', id_token: 't' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(forged.headers.get('location')).toBe('/?signin=failed');
+    // Apple's pending cookie never finishes a Google sign-in.
+    const crossed = await handle(googleCallback({ state, id_token: 't' }, `${SIGNIN_COOKIE}=${pending}`), env);
+    expect(crossed.headers.get('location')).toBe('/?signin=failed');
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    const done = await handle(googleCallback({ state, id_token: 'google-id-token' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(done.status).toBe(303);
+    expect(done.headers.get('location')).toBe('/');
+    expect(cookieValue(done, SESSION_COOKIE)).toBe('google-jwt');
+    expect(cookieValue(done, GOOGLE_SIGNIN_COOKIE)).toBe('');
+    const sent = apiFetch.mock.calls[0]![0] as Request;
+    expect(new URL(sent.url).pathname).toBe('/auth/google');
+    expect(await sent.json()).toEqual({ idToken: 'google-id-token', nonce, client: 'web' });
+  });
+
+  it('keeps an allowed return path and reports cancellation and refusals', async () => {
+    const { env } = googleEnv(() => Response.json({ error: 'google_sign_in_disabled' }, { status: 404 }));
+    const start = await handle(new Request(`${ORIGIN}/auth/google/start?return=${encodeURIComponent('/#block')}`), env);
+    const pending = cookieValue(start, GOOGLE_SIGNIN_COOKIE)!;
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const cancelled = await handle(googleCallback({ state, error: 'access_denied' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(cancelled.headers.get('location')).toBe('/?signin=cancelled#block');
+    const off = await handle(googleCallback({ state, id_token: 't' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(off.headers.get('location')).toBe('/?signin=unavailable#block');
+    expect(cookieValue(off, SESSION_COOKIE)).toBeUndefined();
+  });
+});
+
+describe('Sign in with Apple for the Android app', () => {
+  const CHALLENGE = 'c'.repeat(43);
+
+  async function startAndroid(env: GatewayEnv) {
+    const response = await handle(new Request(`${ORIGIN}/auth/apple/start?platform=android&code_challenge=${CHALLENGE}`), env);
+    const location = new URL(response.headers.get('location')!);
+    return { response, pending: cookieValue(response, SIGNIN_COOKIE)!, state: location.searchParams.get('state')!, nonce: location.searchParams.get('nonce')! };
+  }
+
+  it('needs a PKCE S256 challenge', async () => {
+    const { env } = makeEnv();
+    for (const query of ['platform=android', 'platform=android&code_challenge=short']) {
+      expect((await handle(new Request(`${ORIGIN}/auth/apple/start?${query}`), env)).status).toBe(400);
+    }
+  });
+
+  it('asks the API for a handoff code bound to the challenge and sends it to the app, never a session cookie', async () => {
+    const { env, apiFetch } = makeEnv(() => Response.json({ handoff_code: 'one-time-code' }));
+    const { response, pending, state, nonce } = await startAndroid(env);
+    expect(response.status).toBe(302);
+    expect(pending).toBe(`${state}.${nonce}.android.${CHALLENGE}`);
+
+    const done = await handle(callback({ state, id_token: 'apple-id-token' }, `${SIGNIN_COOKIE}=${pending}`), env);
+    expect(done.status).toBe(303);
+    expect(done.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?code=one-time-code`);
+    expect(cookieValue(done, SESSION_COOKIE)).toBeUndefined();
+    expect(cookieValue(done, SIGNIN_COOKIE)).toBe('');
+    const sent = apiFetch.mock.calls[0]![0] as Request;
+    expect(await sent.json()).toEqual({ identityToken: 'apple-id-token', nonce, handoff_challenge: CHALLENGE });
+  });
+
+  it('tells the app when sign-in was cancelled or refused', async () => {
+    const { env } = makeEnv(() => Response.json({ error: 'owner_account_deleted' }, { status: 410 }));
+    const { pending, state } = await startAndroid(env);
+    const cancelled = await handle(callback({ state, error: 'user_cancelled_authorize' }, `${SIGNIN_COOKIE}=${pending}`), env);
+    expect(cancelled.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?error=cancelled`);
+    const refused = await handle(callback({ state, id_token: 't' }, `${SIGNIN_COOKIE}=${pending}`), env);
+    expect(refused.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?error=unavailable`);
+    const forged = await handle(callback({ state: 'forged', id_token: 't' }, `${SIGNIN_COOKIE}=${pending}`), env);
+    expect(forged.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?error=failed`);
+  });
+
+  it('serves a fallback page that never echoes the code and runs only its own script', async () => {
+    const { env } = makeEnv();
+    const page = await handle(new Request(`${ORIGIN}${ANDROID_SIGNED_IN_PATH}?code=secret-code`), env);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).not.toContain('secret-code');
+    const script = /<script>([^<]*)<\/script>/.exec(html)![1]!;
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
+    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    expect(page.headers.get('content-security-policy')).toContain(`'sha256-${hash}'`);
+    expect(page.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+});
+
+describe('Digital Asset Links', () => {
+  it('serves assetlinks.json only once fingerprints are set', async () => {
+    const { env } = makeEnv();
+    expect((await handle(new Request(`${ORIGIN}/.well-known/assetlinks.json`), env)).status).toBe(404);
+    env.ANDROID_CERT_SHA256 = Array.from({ length: 32 }, () => 'AB').join(':');
+    const served = await handle(new Request(`${ORIGIN}/.well-known/assetlinks.json`), env);
+    expect(served.status).toBe(200);
+    const [link] = await served.json() as { target: { package_name: string } }[];
+    expect(link!.target.package_name).toBe('com.nmarkspdx.tresfort');
   });
 });
 

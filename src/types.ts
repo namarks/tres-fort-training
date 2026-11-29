@@ -16,6 +16,12 @@ export interface Env {
    */
   GOOGLE_CLIENT_IDS?: string;
   /**
+   * Comma-separated SHA-256 fingerprints of the certificates that sign the
+   * Android app, served in /.well-known/assetlinks.json so invite links open
+   * the app (src/assetLinks.ts). Public; unset serves no file.
+   */
+  ANDROID_CERT_SHA256?: string;
+  /**
    * The web app's public origin, such as https://app.tresfort.app
    * (non-secret). A connection started from a web sign-in (intervals.icu,
    * WHOOP) sends the browser back here instead of to the iPhone app's
