@@ -55,12 +55,11 @@ build and test it; no Mac or self-hosted runner is involved.
     (P1 to P4), then plan changes on the phone and the run recorder (P5,
     P6), then the rest (P7).
 - [ ] **P1 — Sign in without Apple (Worker and web)**
-  - One account can hold several sign-in identities: a migration adds an
-    identity table (provider, subject, user) backfilled from
-    `users.apple_sub`, and sign-in, account deletion and owner claim look
-    accounts up through it. `apple_sub` is `NOT NULL` today; the spec
-    chooses between rebuilding `users` and keeping Apple's column for Apple
-    identities only, before any SQL is written.
+  - One account can hold several sign-in identities. Apple stays in
+    `users.apple_sub`, untouched; a migration adds `user_identities` for
+    Google, and a Google-first account holds a reserved
+    `tres-fort:account:` placeholder in `apple_sub`, like the existing
+    test-member and bootstrap values. Design in [spec.md](spec.md#p1--sign-in-without-apple).
   - `POST /auth/google` verifies a Google ID token against Google's keys and
     the configured client IDs, with the same nonce, invite code and
     session-family rules as `/auth/apple`, and issues the same app JWT with
