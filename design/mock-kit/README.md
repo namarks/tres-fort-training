@@ -62,6 +62,18 @@ the whole day, lifting first. Today is built (`WatchTodayView`), without the
 Start button, which arrives with lifting. Lifting and runs are proposals,
 not built.
 
+## Android screens
+
+`node design/mock-kit/android.mjs [outDir]` draws the Android app's screens
+at 412 x 915 dp (a Pixel 9 class phone) with the same tokens, light and
+dark: Today and the lifting runner in three looks (A, the iPhone screens
+carried over; B, Material 3 in navy and orange; C, Android's navigation and
+controls with Tres Fort's cards and type inside), plus sign-in. It writes
+`android-options.png`, `android-dark.png` and one PNG per screen. These are
+the options put to the owner for
+[android-app P2](../../docs/plans/android-app/plan.md); the owner chose C
+on 2026-11-29. None is built yet.
+
 ## Trying a palette
 
 A palette file overrides any `BrandPalette` token per mode, by its Swift
