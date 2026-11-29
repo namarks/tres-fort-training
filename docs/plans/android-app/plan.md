@@ -65,6 +65,12 @@ build and test it; no Mac or self-hosted runner is involved.
     the owner's Google client IDs. Invite verification needs the Android
     signing certificate fingerprint. Apply migration 0079 before deploying
     the API Worker, then deploy the web, each on the owner's go-ahead.
+  - Built 2026-11-30 (linking from the web): Settings → "Sign-in methods"
+    on the web adds Apple or Google to the signed-in account and removes
+    Google, and `POST /auth/google` makes a new account only with
+    `create: true` after the member chose one (otherwise 404 `no_account`),
+    so an existing member never ends up with an empty Google account
+    (spec.md items 4, 6, 7 and 9).
   - One account can hold several sign-in identities. Apple stays in
     `users.apple_sub`, untouched; a migration adds `user_identities` for
     Google, and a Google-first account holds a reserved
@@ -77,8 +83,8 @@ build and test it; no Mac or self-hosted runner is involved.
   - Owner decision, 2026-11-30: Google is the Android app's only sign-in
     method. An existing Apple member moving to Android first links Google
     while signed in to the same account on the web, then uses that Google
-    account on Android. The web's "Sign-in methods" setting is still to
-    build. Linking uses verified identities and never matches email.
+    account on Android, from the web's "Sign-in methods" setting. Linking
+    uses verified identities and never matches email.
   - The web gains "Sign in with Google" through the same gateway, so a
     member without any Apple device can plan on the web too.
   - `/.well-known/assetlinks.json` beside the AASA file, so `/join/:code`
@@ -172,8 +178,8 @@ need P2's sign-in, sync and local store.
 ## Next step
 
 **Now (@agent):** Build P2's app shell in look C and verify Google sign-in
-on an Android device. Add P1's web "Sign-in methods" setting so existing
-members can link Google before their first Android sign-in.
+on an Android device (it answers `no_account` with the choice of a new
+account or linking Google on the website).
 **Then (@owner):** create the Google Cloud sign-in client IDs (spec.md,
 "Owner setup") before P1 can be used.
 

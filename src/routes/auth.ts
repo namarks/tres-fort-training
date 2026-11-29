@@ -439,8 +439,12 @@ export function createAuthRoutes(
   // Sign in with Google for the Android app (`client: 'android'`) and the web
   // (`client: 'web'`). Design: docs/plans/android-app/spec.md. The token must
   // be issued to one of GOOGLE_CLIENT_IDS and carry the caller's nonce. A
-  // known Google identity signs in to its account; a new one gets a new
-  // account with no memberships, like Apple's open sign-in. Accounts are
+  // known Google identity signs in to its account. An unknown one gets 404
+  // `no_account` unless the caller sends `create: true` after the member
+  // chose a new account, so a member who meant their Apple account never
+  // ends up with an empty one; they sign in with Apple and link Google
+  // instead. A new account has no memberships, like Apple's open sign-in.
+  // Accounts are
   // never matched by email, and a Google account is never the owner: owner
   // claim and bootstrap stay with Sign in with Apple. No Google token is
   // stored, so deletion has nothing to revoke at Google.
@@ -450,13 +454,18 @@ export function createAuthRoutes(
       return c.json({ error: 'google_sign_in_disabled' }, 404);
     }
     const body = await c.req
-      .json<{ idToken?: unknown; nonce?: unknown; client?: unknown; fullName?: unknown; invite_code?: unknown }>()
+      .json<{
+        idToken?: unknown; nonce?: unknown; client?: unknown; fullName?: unknown; invite_code?: unknown; create?: unknown;
+      }>()
       .catch(() => null);
     if (!body || typeof body.idToken !== 'string' || body.idToken.length === 0) {
       return c.json({ error: 'missing_idToken' }, 400);
     }
     if (body.client !== undefined && body.client !== 'android' && body.client !== 'web') {
       return c.json({ error: 'invalid_client' }, 400);
+    }
+    if (body.create !== undefined && typeof body.create !== 'boolean') {
+      return c.json({ error: 'invalid_create' }, 400);
     }
     const client = body.client === 'web' ? 'web' : 'android';
     let claims: VerifiedGoogleIdentity;
@@ -473,6 +482,9 @@ export function createAuthRoutes(
     let created = false;
     if (user && (await isAccountDeletionInProgress(c.env.DB, user.id))) {
       return c.json({ error: 'account_deletion_in_progress' }, 409);
+    }
+    if (!user && body.create !== true) {
+      return c.json({ error: 'no_account' }, 404);
     }
     if (!user) {
       const fullName = typeof body.fullName === 'string' && body.fullName.trim().length > 0

@@ -54,7 +54,7 @@ Keep Apple exactly where it is, and add other providers beside it.
    (earliest account), the bootstrap check and the bootstrap insert's
    empty-table guard skip `google_first` rows, and linking refuses the
    configured `OWNER_APPLE_SUB`.
-4. **`POST /auth/google`** `{ idToken, nonce, invite_code? }` →
+4. **`POST /auth/google`** `{ idToken, nonce, create?, invite_code? }` →
    `{ jwt, user, group_id? }`:
    - Verify the ID token against Google's published keys (cached like the
      Apple JWKS), `iss` `accounts.google.com` or
@@ -63,9 +63,14 @@ Keep Apple exactly where it is, and add other providers beside it.
      Credential Manager, and the web client ID), `exp`, and `nonce` equal to
      the body's nonce. Missing configuration makes the route answer 404, as
      `/auth/dev` does without its secret.
-   - Known `(google, sub)` → that account. Unknown → a new account with no
-     memberships (the same open sign-in as Apple's path 4), then the same
-     best-effort invite redemption.
+   - Known `(google, sub)` → that account. Unknown → 404 `no_account`
+     unless the body has `create: true`, sent only after the member chose
+     a new account; then a new account with no memberships (the same open
+     sign-in as Apple's path 4) and the same best-effort invite
+     redemption. An existing member who meant their Apple account is never
+     left with an empty Google account: the app and the web say no account
+     uses that Google account, point to linking Google on the website, and
+     offer to create a new account.
    - The same deletion-in-progress refusal, session family (`sid`) and
      revocation as Apple sign-in. The JWT carries `client: 'android'` from
      the Android app (a `client` field in the body, allowed values `android`
@@ -85,26 +90,45 @@ Keep Apple exactly where it is, and add other providers beside it.
    `audit_log` row. Matching by email never happens: Hide My Email
    addresses differ from a member's Google address. The routes sit beside
    `/auth/google` so the provider verifiers are shared and injectable in
-   tests; the web gateway forwards them when the web's Settings gains
-   "Sign-in methods".
+   tests; the web gateway forwards them for the web's Settings →
+   "Sign-in methods" (item 9).
 6. **Google is the only Android sign-in.** The app uses Android Credential
    Manager to obtain a Google ID token and sends it with the original nonce
    to `POST /auth/google`. To keep an existing Apple account, the member
    first signs in to that account on the web and links Google from the
-   planned "Sign-in methods" setting. The linked Google identity then opens
+   "Sign-in methods" setting (item 9). An unknown Google account gets
+   `no_account`, and the app offers to create a new account or explains
+   linking on the website. The linked Google identity then opens
    the same training history on Android.
 7. **Google on the web.** The gateway gains `/auth/google/start` and a
    `form_post` callback (`response_type=id_token`, fresh state and nonce in
    a 10-minute `__Host-tf_gsi` cookie built like Apple's), then calls
    `/auth/google` with `client: 'web'`. Both answer 404 until the gateway's
    public `GOOGLE_WEB_CLIENT_ID` is set; `GET /auth/providers` tells the
-   sign-in page whether to show "Continue with Google". Later, Settings
-   shows "Sign-in methods" with Link Google or Link Apple.
+   sign-in page whether to show "Continue with Google". A 404 `no_account`
+   comes back as `?signin=no_account`, and the page offers "Create account
+   with Google" (`/auth/google/start?create=1`, kept in the pending cookie
+   as `state.nonce.create[.return]`).
 8. **Group invite App Links.** The API host serves
    `/.well-known/assetlinks.json` for `/join/:code` invites. The document
    lists the Android package and the signing certificate fingerprints from
    the API Worker's public `ANDROID_CERT_SHA256` setting
    (`src/assetLinks.ts`).
+9. **Sign-in methods on the web.** Settings → Sign-in methods
+   (`#settings/sign-in`) lists the account's sign-ins through the
+   gateway's `GET /account/sign-ins` and removes Google with
+   `DELETE /account/sign-ins/google` (forwarded to `/auth/identities`
+   under the page's usual checks). "Add Google" and "Add Apple" open
+   `/auth/{google|apple}/start?link=1`, which needs a web session and keeps
+   `state.nonce.link.<account id>` in the provider's pending cookie. The
+   provider's `form_post` callback is cross-site, so the Lax session cookie
+   isn't sent with it; the callback answers with a small page (hash-pinned
+   script, `form-action 'self'`) that posts the state and ID token once
+   more to `/auth/{provider}/link` on this site. That route checks the
+   Origin, the pending state, and that the session names the account that
+   started, then calls `POST /auth/identities/{provider}` with the
+   session's bearer and returns to `#settings/sign-in?linked=<provider>`
+   or `?link=in_use|already|cancelled|unavailable|failed`.
 
 ### Owner setup (when the PR needs it)
 

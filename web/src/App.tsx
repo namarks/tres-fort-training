@@ -31,6 +31,7 @@ import { applyFeedbackReceipt } from './workoutFeedback';
 import { StateReadOrder } from './stateReadOrder';
 import { SettingsPage, type SettingsSection } from './SettingsPage';
 import { SetupFlow, type SetupExit } from './SetupFlow';
+import { createWithGoogleHref } from './signInMethods';
 import {
   APP_STORE_URL,
   connectErrorText,
@@ -53,6 +54,7 @@ const SIGNIN_PROBLEMS: Record<string, string> = {
   cancelled: 'Sign in was cancelled.',
   failed: 'Sign in didn’t work. Please try again.',
   unavailable: 'This account can’t be used right now.',
+  no_account: 'No Très Fort account uses that Google account yet.',
 };
 
 export function App() {
@@ -145,7 +147,7 @@ type View =
  * overview, `#analysis/event` its Event page and
  * `#analysis/methodology[/<section>]` its Methodology page, `#diagnostics`
  * the owner's Diagnostics page, `#members` the owner's Members page,
- * `#setup` the first-run setup, `#settings[/connections|/coach]` Settings
+ * `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
  * (a provider's return query after it is ignored), `#block/start` block
  * setup; anything else the Plan page. */
 export function viewFromHash(hash: string): View {
@@ -156,8 +158,8 @@ export function viewFromHash(hash: string): View {
   if (hash === '#block') return { kind: 'block' };
   if (hash === '#block/start') return { kind: 'block', start: true };
   if (hash === '#setup') return { kind: 'setup' };
-  const settings = /^#settings(?:\/(connections|coach))?(?:\?.*)?$/.exec(hash);
-  if (settings) return { kind: 'settings', section: settings[1] === 'coach' ? 'coach' : 'connections' };
+  const settings = /^#settings(?:\/(connections|coach|sign-in))?(?:\?.*)?$/.exec(hash);
+  if (settings) return { kind: 'settings', section: settings[1] === 'coach' || settings[1] === 'sign-in' ? settings[1] : 'connections' };
   if (hash === '#analysis') return { kind: 'analysis', page: 'overview', section: null };
   if (hash === '#analysis/strength') return { kind: 'analysis', page: 'strength', section: null };
   if (hash === '#analysis/event') return { kind: 'analysis', page: 'event', section: null };
@@ -242,6 +244,14 @@ function SignIn() {
         <p className="muted">Plan your week here. Follow workouts and record runs in the iPhone app.</p>
         {opensBlock && <p className="muted">Continue to open or create a training block.</p>}
         {problem && SIGNIN_PROBLEMS[problem] && <p role="alert" className="problem">{SIGNIN_PROBLEMS[problem]}</p>}
+        {problem === 'no_account' && google && (
+          <div className="no-account">
+            <p className="muted">Already use Très Fort? Continue with Apple, then add Google in Settings → Sign-in methods.</p>
+            <a className="google-button" href={createWithGoogleHref(opensBlock ? '/#block' : null)}>
+              <GoogleLogo /> Create account with Google
+            </a>
+          </div>
+        )}
         <a className="apple-button" href={signInHref}>
           <AppleLogo /> Continue with Apple
         </a>

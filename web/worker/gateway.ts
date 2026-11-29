@@ -3,8 +3,10 @@
  *
  * Apple and Google web sign-ins finish here. The gateway keeps the app JWT
  * in an HttpOnly cookie and forwards `/api/*` to the API Worker with the
- * bearer added. `/maps/token` hands a signed-in page the site's MapKit JS
- * token for the route map.
+ * bearer added. A signed-in page adds a sign-in through the same redirects
+ * in link mode, and lists or removes them at `/account/sign-ins`.
+ * `/maps/token` hands a signed-in page the site's MapKit JS token for the
+ * route map.
  */
 
 export interface Fetchable {
@@ -38,6 +40,11 @@ export interface GatewayEnv {
 export const SESSION_COOKIE = '__Host-tf_session';
 export const SIGNIN_COOKIE = '__Host-tf_siwa';
 export const GOOGLE_SIGNIN_COOKIE = '__Host-tf_gsi';
+const LINK_MARK = 'link';
+const CREATE_MARK = 'create';
+/** Where Settings shows sign-ins, and where a link attempt reports back. */
+export const SIGN_IN_SETTINGS = '/#settings/sign-in';
+const ACCOUNT_ID = /^[A-Za-z0-9-]{1,64}$/;
 /** Matches the API's app JWT lifetime (APP_JWT_TTL_SECONDS). */
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 60;
 const SIGNIN_MAX_AGE = 60 * 10;
@@ -131,18 +138,28 @@ export async function handle(request: Request, env: GatewayEnv): Promise<Respons
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (path === '/auth/apple/start' && request.method === 'GET') return startAppleSignIn(env, safeReturnPath(url.searchParams.get('return')));
+  if (path === '/auth/apple/start' && request.method === 'GET') {
+    if (url.searchParams.get(LINK_MARK) === '1') return startLink(request, env, 'apple');
+    return startAppleSignIn(env, safeReturnPath(url.searchParams.get('return')));
+  }
   if (path === '/auth/apple/callback' && request.method === 'POST') return finishAppleSignIn(request, env);
+  if (path === '/auth/apple/link' && request.method === 'POST') return finishLink(request, env, 'apple');
   if (path === '/auth/providers' && request.method === 'GET') return json({ apple: true, google: !!env.GOOGLE_WEB_CLIENT_ID }, 200);
   if (path === '/auth/google/start' && request.method === 'GET' && env.GOOGLE_WEB_CLIENT_ID) {
-    return startGoogleSignIn(env, env.GOOGLE_WEB_CLIENT_ID, safeReturnPath(url.searchParams.get('return')));
+    if (url.searchParams.get(LINK_MARK) === '1') return startLink(request, env, 'google');
+    return startGoogleSignIn(env, env.GOOGLE_WEB_CLIENT_ID, safeReturnPath(url.searchParams.get('return')),
+      url.searchParams.get(CREATE_MARK) === '1');
   }
   if (path === '/auth/google/callback' && request.method === 'POST' && env.GOOGLE_WEB_CLIENT_ID) return finishGoogleSignIn(request, env);
+  if (path === '/auth/google/link' && request.method === 'POST' && env.GOOGLE_WEB_CLIENT_ID) return finishLink(request, env, 'google');
   if (path === '/auth/signout' && request.method === 'POST') return signOut(request, env);
   if (path === '/auth/dev' && request.method === 'POST' && env.DEV_AUTH_SECRET) return devSignIn(request, env);
   if (path.startsWith('/auth/')) return json({ error: 'not_found' }, 404);
   if (path === '/maps/token' && request.method === 'GET') return mapsToken(request, env);
   if (path.startsWith('/maps/')) return json({ error: 'not_found' }, 404);
+  if (path === '/account/sign-ins' && request.method === 'GET') return forwardToApi(request, env, url, '/auth/identities');
+  if (path === '/account/sign-ins/google' && request.method === 'DELETE') return forwardToApi(request, env, url, '/auth/identities/google');
+  if (path.startsWith('/account/')) return json({ error: 'not_found' }, 404);
   const connect = CONNECT_ROUTE.exec(path);
   if (connect && request.method === 'POST') return forwardToApi(request, env, url, `/auth/${connect[1]}/${connect[2]}`);
   if (path.startsWith('/connect/')) return json({ error: 'not_found' }, 404);
@@ -164,9 +181,7 @@ function callbackUrl(env: GatewayEnv): string {
   return `${env.WEB_ORIGIN}/auth/apple/callback`;
 }
 
-function startAppleSignIn(env: GatewayEnv, returnPath: string | null): Response {
-  const state = randomToken();
-  const nonce = randomToken();
+function appleAuthorizeUrl(env: GatewayEnv, state: string, nonce: string): string {
   const authorize = new URL(APPLE_AUTHORIZE);
   authorize.search = new URLSearchParams({
     client_id: env.APPLE_WEB_SERVICES_ID,
@@ -177,12 +192,22 @@ function startAppleSignIn(env: GatewayEnv, returnPath: string | null): Response 
     state,
     nonce,
   }).toString();
-  const headers = new Headers({ location: authorize.toString(), 'cache-control': 'no-store' });
+  return authorize.toString();
+}
+
+function startAppleSignIn(env: GatewayEnv, returnPath: string | null): Response {
+  const state = randomToken();
+  const nonce = randomToken();
   // Apple posts the result back cross-site, so this short-lived cookie must be
   // SameSite=None to return with that POST. It holds only the random state
   // and nonce for this one attempt, plus the allowed page to return to.
   const pending = returnPath ? `${state}.${nonce}.${base64UrlEncode(returnPath)}` : `${state}.${nonce}`;
-  headers.append('set-cookie', cookie(SIGNIN_COOKIE, pending, SIGNIN_MAX_AGE, 'None'));
+  return redirectWithPending(appleAuthorizeUrl(env, state, nonce), SIGNIN_COOKIE, pending);
+}
+
+function redirectWithPending(location: string, cookieName: string, pending: string): Response {
+  const headers = new Headers({ location, 'cache-control': 'no-store' });
+  headers.append('set-cookie', cookie(cookieName, pending, SIGNIN_MAX_AGE, 'None'));
   return new Response(null, { status: 302, headers });
 }
 
@@ -202,7 +227,11 @@ function fullNameFrom(rawUser: unknown): string | undefined {
 async function finishAppleSignIn(request: Request, env: GatewayEnv): Promise<Response> {
   const pending = readCookie(request, SIGNIN_COOKIE);
   const clearPending = cookie(SIGNIN_COOKIE, '', 0, 'None');
-  const [expectedState, nonce, encodedReturn] = (pending ?? '').split('.');
+  const parts = (pending ?? '').split('.');
+  const [expectedState, nonce, encodedReturn] = parts;
+  // A signed-in page adding Apple continues on this site, where its session
+  // cookie is sent (finishLink).
+  if (parts.length === 4 && parts[2] === LINK_MARK) return continueLink(request, 'apple', expectedState, nonce);
   // Back to the allowed destination that started this sign-in, if any.
   const returnPath = safeReturnPath(encodedReturn ? base64UrlDecode(encodedReturn) : null);
   const redirectHome = (problem: string | null, cookies: string[]) => redirectAfterSignIn(returnPath, problem, cookies);
@@ -250,9 +279,7 @@ function googleCallbackUrl(env: GatewayEnv): string {
  * does. The same short-lived state and nonce cookie guards the return; the
  * API verifies the token, its audience and the nonce (`POST /auth/google`).
  */
-function startGoogleSignIn(env: GatewayEnv, clientId: string, returnPath: string | null): Response {
-  const state = randomToken();
-  const nonce = randomToken();
+function googleAuthorizeUrl(env: GatewayEnv, clientId: string, state: string, nonce: string): string {
   const authorize = new URL(GOOGLE_AUTHORIZE);
   authorize.search = new URLSearchParams({
     client_id: clientId,
@@ -264,16 +291,29 @@ function startGoogleSignIn(env: GatewayEnv, clientId: string, returnPath: string
     state,
     nonce,
   }).toString();
-  const headers = new Headers({ location: authorize.toString(), 'cache-control': 'no-store' });
-  const pending = returnPath ? `${state}.${nonce}.${base64UrlEncode(returnPath)}` : `${state}.${nonce}`;
-  headers.append('set-cookie', cookie(GOOGLE_SIGNIN_COOKIE, pending, SIGNIN_MAX_AGE, 'None'));
-  return new Response(null, { status: 302, headers });
+  return authorize.toString();
+}
+
+/**
+ * `create` is the member's choice of a new account after Google found none
+ * (`?signin=no_account`); without it the API never creates one, so a member
+ * who meant an Apple account links Google there instead.
+ */
+function startGoogleSignIn(env: GatewayEnv, clientId: string, returnPath: string | null, create: boolean): Response {
+  const state = randomToken();
+  const nonce = randomToken();
+  const marks = [state, nonce, ...(create ? [CREATE_MARK] : []), ...(returnPath ? [base64UrlEncode(returnPath)] : [])];
+  return redirectWithPending(googleAuthorizeUrl(env, clientId, state, nonce), GOOGLE_SIGNIN_COOKIE, marks.join('.'));
 }
 
 async function finishGoogleSignIn(request: Request, env: GatewayEnv): Promise<Response> {
   const pending = readCookie(request, GOOGLE_SIGNIN_COOKIE);
   const clearPending = cookie(GOOGLE_SIGNIN_COOKIE, '', 0, 'None');
-  const [expectedState, nonce, encodedReturn] = (pending ?? '').split('.');
+  const parts = (pending ?? '').split('.');
+  const [expectedState, nonce] = parts;
+  if (parts.length === 4 && parts[2] === LINK_MARK) return continueLink(request, 'google', expectedState, nonce);
+  const create = parts[2] === CREATE_MARK;
+  const encodedReturn = create ? parts[3] : parts[2];
   const returnPath = safeReturnPath(encodedReturn ? base64UrlDecode(encodedReturn) : null);
   const finish = (problem: string | null, cookies: string[]) => redirectAfterSignIn(returnPath, problem, cookies);
   let form: FormData;
@@ -293,16 +333,166 @@ async function finishGoogleSignIn(request: Request, env: GatewayEnv): Promise<Re
   const apiResponse = await env.API.fetch(new Request(`${API_ORIGIN}/auth/google`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ idToken, nonce, client: 'web' }),
+    body: JSON.stringify({ idToken, nonce, client: 'web', ...(create ? { create: true } : {}) }),
   }));
   if (!apiResponse.ok) {
-    // 404: Google sign-in is off at the API; 409: the account is being deleted.
+    // 404 no_account: no account uses this Google account yet, and the page
+    // asks whether to make one. Other 404: Google sign-in is off at the API;
+    // 409: the account is being deleted.
+    const error = ((await apiResponse.json().catch(() => null)) as { error?: unknown } | null)?.error;
+    if (apiResponse.status === 404 && error === 'no_account') return finish('no_account', [clearPending]);
     const reason = apiResponse.status === 404 || apiResponse.status === 409 ? 'unavailable' : 'failed';
     return finish(reason, [clearPending]);
   }
   const body = (await apiResponse.json().catch(() => null)) as { jwt?: unknown } | null;
   if (!body || typeof body.jwt !== 'string' || body.jwt.length === 0) return finish('failed', [clearPending]);
   return finish(null, [clearPending, cookie(SESSION_COOKIE, body.jwt, SESSION_MAX_AGE, 'Lax')]);
+}
+
+// ---- Adding a sign-in to the signed-in account ------------------------------
+
+type LinkProvider = 'apple' | 'google';
+
+function pendingCookieFor(provider: LinkProvider): string {
+  return provider === 'apple' ? SIGNIN_COOKIE : GOOGLE_SIGNIN_COOKIE;
+}
+
+/** The web session's JWT and the account it names, or null when signed out. */
+function webSession(request: Request): { jwt: string; accountId: string } | null {
+  const jwt = readCookie(request, SESSION_COOKIE);
+  if (!jwt || !isWebSession(jwt)) return null;
+  const accountId = jwtClaims(jwt)?.sub;
+  return typeof accountId === 'string' && ACCOUNT_ID.test(accountId) ? { jwt, accountId } : null;
+}
+
+/**
+ * Settings → Sign-in methods. The provider's redirect starts from the
+ * signed-in page; the pending cookie also names the account that started it,
+ * so the sign-in is only ever added to that account.
+ */
+function startLink(request: Request, env: GatewayEnv, provider: LinkProvider): Response {
+  const session = webSession(request);
+  if (!session) return redirectAfterSignIn(null, 'failed', []);
+  const state = randomToken();
+  const nonce = randomToken();
+  const location = provider === 'apple'
+    ? appleAuthorizeUrl(env, state, nonce)
+    : googleAuthorizeUrl(env, env.GOOGLE_WEB_CLIENT_ID!, state, nonce);
+  return redirectWithPending(location, pendingCookieFor(provider), `${state}.${nonce}.${LINK_MARK}.${session.accountId}`);
+}
+
+function linkResult(query: string, cookies: string[]): Response {
+  const headers = new Headers({ location: `${SIGN_IN_SETTINGS}?${query}`, 'cache-control': 'no-store' });
+  for (const value of cookies) headers.append('set-cookie', value);
+  return new Response(null, { status: 303, headers });
+}
+
+/**
+ * The provider posts back cross-site, so the Lax session cookie isn't sent
+ * with its callback. This page posts the same answer once more from this
+ * site, which sends it, to /auth/<provider>/link. The pending cookie stays
+ * until then; only its state and nonce let the answer be used.
+ */
+async function continueLink(request: Request, provider: LinkProvider, expectedState: string | undefined, nonce: string | undefined): Promise<Response> {
+  const clearPending = cookie(pendingCookieFor(provider), '', 0, 'None');
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return linkResult('link=failed', [clearPending]);
+  }
+  const state = form.get('state');
+  if (!expectedState || !nonce || typeof state !== 'string' || !sameText(state, expectedState)) {
+    return linkResult('link=failed', [clearPending]);
+  }
+  if (form.get('error')) return linkResult('link=cancelled', [clearPending]);
+  const idToken = form.get('id_token');
+  if (typeof idToken !== 'string' || idToken.length === 0) return linkResult('link=failed', [clearPending]);
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><title>Très Fort</title>
+<style>:root{${tokenBlock(LINK_PAGE_TOKENS.light)}}
+@media (prefers-color-scheme: dark){:root{${tokenBlock(LINK_PAGE_TOKENS.dark)}}}
+body{font-family:system-ui,sans-serif;margin:0;padding:48px 16px;text-align:center;background:var(--bg);color:var(--text)}
+p{color:var(--muted)}
+button{margin-top:24px;padding:14px 24px;border:0;border-radius:12px;background:var(--signal-fill);color:var(--on-signal);font:inherit;font-weight:600}</style>
+</head><body><h1>Très Fort</h1><p>Adding this sign-in to your account…</p>
+<form id="f" method="post" action="/auth/${provider}/link">
+<input type="hidden" name="state" value="${escapeHtml(state)}"><input type="hidden" name="id_token" value="${escapeHtml(idToken)}">
+<noscript><button type="submit">Continue</button></noscript></form>
+<script>${LINK_PAGE_SCRIPT}</script>
+</body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      // The hash is of LINK_PAGE_SCRIPT; change them together.
+      'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src '${LINK_PAGE_SCRIPT_HASH}'; form-action 'self'; frame-ancestors 'none'`,
+    },
+  });
+}
+
+/**
+ * The web design tokens the link page uses, light then dark, copied from
+ * web/src/styles.css (the gateway can't load the app's hashed stylesheet).
+ * web/test/gateway.test.ts fails if they drift from styles.css.
+ */
+export const LINK_PAGE_TOKENS = {
+  light: { '--bg': '#f2f6fb', '--text': '#0f1d2f', '--muted': '#525f6f', '--signal-fill': '#ee694f', '--on-signal': '#091628' },
+  dark: { '--bg': '#0d1826', '--text': '#f2f5f9', '--muted': '#a8b6c8' },
+} as const;
+
+function tokenBlock(tokens: Record<string, string>): string {
+  return Object.entries(tokens).map(([name, value]) => `${name}:${value}`).join(';');
+}
+
+const LINK_PAGE_SCRIPT = "document.getElementById('f').submit();";
+const LINK_PAGE_SCRIPT_HASH = 'sha256-CNpGs301fn1abxhLSmcOuQ1govWG+iiQizQpEPLwBd4=';
+
+/**
+ * Adds the provider's verified identity to the signed-in account through the
+ * API (`POST /auth/identities/<provider>`), which never moves an identity
+ * from another account. Then back to Settings with the result.
+ */
+async function finishLink(request: Request, env: GatewayEnv, provider: LinkProvider): Promise<Response> {
+  if (!isSameOrigin(request, env)) return json({ error: 'forbidden' }, 403);
+  const pending = readCookie(request, pendingCookieFor(provider));
+  const clearPending = cookie(pendingCookieFor(provider), '', 0, 'None');
+  const [expectedState, nonce, mark, accountId] = (pending ?? '').split('.');
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return linkResult('link=failed', [clearPending]);
+  }
+  const state = form.get('state');
+  const idToken = form.get('id_token');
+  if (!expectedState || !nonce || mark !== LINK_MARK || typeof state !== 'string' || !sameText(state, expectedState) ||
+      typeof idToken !== 'string' || idToken.length === 0) {
+    return linkResult('link=failed', [clearPending]);
+  }
+  const session = webSession(request);
+  if (!session) return redirectAfterSignIn(null, 'failed', [clearPending]);
+  // Another account signed in on this browser since the link started.
+  if (session.accountId !== accountId) return linkResult('link=failed', [clearPending]);
+
+  const apiResponse = await env.API.fetch(new Request(`${API_ORIGIN}/auth/identities/${provider}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${session.jwt}` },
+    body: JSON.stringify(provider === 'apple' ? { identityToken: idToken, nonce } : { idToken, nonce }),
+  }));
+  if (apiResponse.ok) return linkResult(`linked=${provider}`, [clearPending]);
+  const error = ((await apiResponse.json().catch(() => null)) as { error?: unknown } | null)?.error;
+  if (apiResponse.status === 401 && error !== `${provider}_verification_failed`) {
+    // The session itself is no longer accepted: sign in again.
+    return redirectAfterSignIn(null, 'failed', [clearPending, cookie(SESSION_COOKIE, '', 0, 'Lax')]);
+  }
+  const problem = error === 'identity_in_use' ? 'in_use'
+    : error === 'provider_already_linked' ? 'already'
+      : apiResponse.status === 404 ? 'unavailable' : 'failed';
+  return linkResult(`link=${problem}`, [clearPending]);
 }
 
 async function devSignIn(request: Request, env: GatewayEnv): Promise<Response> {
@@ -446,13 +636,18 @@ function signedOut(): Response {
  * reads the claim; the API still verifies the signature on every call.
  */
 export function isWebSession(jwt: string): boolean {
+  return jwtClaims(jwt)?.client === 'web';
+}
+
+/** The JWT's claims, unverified: the API checks the signature on every call. */
+function jwtClaims(jwt: string): { client?: unknown; sub?: unknown } | null {
   const payload = jwt.split('.')[1];
-  if (!payload) return false;
+  if (!payload) return null;
   try {
-    const text = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
-    return (JSON.parse(text) as { client?: unknown }).client === 'web';
+    const claims: unknown = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return claims !== null && typeof claims === 'object' ? claims as { client?: unknown; sub?: unknown } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -502,6 +697,10 @@ function base64UrlDecode(text: string): string | null {
   } catch {
     return null;
   }
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function sameText(a: string, b: string): boolean {
