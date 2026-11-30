@@ -410,7 +410,7 @@ async function continueLink(request: Request, provider: LinkProvider, expectedSt
   if (typeof idToken !== 'string' || idToken.length === 0) return linkResult('link=failed', [clearPending]);
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light dark"><title>Très Fort</title>
+<meta name="referrer" content="same-origin"><meta name="color-scheme" content="light dark"><title>Très Fort</title>
 <style>:root{${tokenBlock(LINK_PAGE_TOKENS.light)}}
 @media (prefers-color-scheme: dark){:root{${tokenBlock(LINK_PAGE_TOKENS.dark)}}}
 body{font-family:system-ui,sans-serif;margin:0;padding:48px 16px;text-align:center;background:var(--bg);color:var(--text)}
@@ -427,7 +427,10 @@ button{margin-top:24px;padding:14px 24px;border:0;border-radius:12px;background:
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'referrer-policy': 'no-referrer',
+      // Not no-referrer: under it a browser sends `Origin: null` with the
+      // form's POST, and finishLink requires this site's Origin. The page's
+      // own address holds nothing secret.
+      'referrer-policy': 'same-origin',
       // The hash is of LINK_PAGE_SCRIPT; change them together.
       'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src '${LINK_PAGE_SCRIPT_HASH}'; form-action 'self'; frame-ancestors 'none'`,
     },

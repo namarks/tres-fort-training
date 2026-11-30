@@ -415,6 +415,10 @@ describe('Adding a sign-in from Settings', () => {
       const csp = page.headers.get('content-security-policy')!;
       expect(csp).toContain(`'sha256-${hash}'`);
       expect(csp).toContain("form-action 'self'");
+      // no-referrer would make the browser send `Origin: null` with the form's POST.
+      expect(page.headers.get('referrer-policy')).toBe('same-origin');
+      expect(html).toContain('<meta name="referrer" content="same-origin">');
+      expect(html).not.toContain('no-referrer');
 
       const done = await handle(pagePost(provider, { state, id_token: 'id-token' }, `${name}=${pending}; ${session}`), made.env);
       expect(done.status).toBe(303);
