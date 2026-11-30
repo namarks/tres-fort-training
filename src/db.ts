@@ -923,85 +923,6 @@ export async function upsertUserUnlessDeletedOwner(
     .first<User>();
 }
 
-// ---- One-time sign-in handoffs (migration 0080) --------------------------
-//
-// Sign in with Apple on Android finishes on the web gateway, which has no
-// storage and must not hand a session token to a URL. The API keeps a
-// single-use code, valid for 60 seconds and bound to the app's PKCE
-// challenge; the app exchanges it with its verifier at POST /auth/handoff.
-
-export const AUTH_HANDOFF_TTL_MS = 60_000;
-const PKCE_VALUE = /^[A-Za-z0-9._~-]{43,128}$/;
-const PKCE_S256_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
-
-/** True for a PKCE S256 challenge: 43 base64url characters. */
-export function isPkceS256Challenge(value: unknown): value is string {
-  return typeof value === 'string' && PKCE_S256_CHALLENGE.test(value);
-}
-
-function base64UrlBytes(bytes: Uint8Array): string {
-  let text = '';
-  for (const byte of bytes) text += String.fromCharCode(byte);
-  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-/** The PKCE S256 challenge for a verifier (RFC 7636). */
-export async function pkceS256(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  return base64UrlBytes(new Uint8Array(digest));
-}
-
-/** Keep a single-use handoff for this member and return its code. */
-export async function createAuthHandoff(
-  db: D1Database,
-  userId: string,
-  codeChallenge: string,
-  client: 'android',
-): Promise<string> {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  const code = base64UrlBytes(bytes);
-  const createdAt = now();
-  await db.batch([
-    db.prepare('DELETE FROM auth_handoffs WHERE expires_at <= ?1').bind(createdAt),
-    db
-      .prepare(
-        `INSERT INTO auth_handoffs (code_sha256, user_id, code_challenge, client, created_at, expires_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
-      )
-      .bind(await sha256Hex(code), userId, codeChallenge, client, createdAt, createdAt + AUTH_HANDOFF_TTL_MS),
-  ]);
-  return code;
-}
-
-/**
- * Use a handoff code once. The row is deleted whether or not the verifier
- * matches, so a code can never be tried twice. Returns the member it signs
- * in, or null for an unknown, used or expired code or a wrong verifier.
- */
-export async function takeAuthHandoff(
-  db: D1Database,
-  code: string,
-  codeVerifier: string,
-): Promise<{ user: User; client: 'android' } | null> {
-  if (code.length === 0 || code.length > 128 || !PKCE_VALUE.test(codeVerifier)) return null;
-  const row = await db
-    .prepare(
-      `DELETE FROM auth_handoffs WHERE code_sha256 = ?1
-       RETURNING user_id, code_challenge, client, expires_at`,
-    )
-    .bind(await sha256Hex(code))
-    .first<{ user_id: string; code_challenge: string; client: 'android'; expires_at: number }>();
-  if (!row || row.expires_at <= now()) return null;
-  const challenge = await pkceS256(codeVerifier);
-  if (challenge.length !== row.code_challenge.length) return null;
-  let diff = 0;
-  for (let i = 0; i < challenge.length; i++) diff |= challenge.charCodeAt(i) ^ row.code_challenge.charCodeAt(i);
-  if (diff !== 0) return null;
-  const user = await db.prepare('SELECT * FROM users WHERE id = ?1').bind(row.user_id).first<User>();
-  return user ? { user, client: row.client } : null;
-}
-
 /**
  * Create the distinguished owner only while no terminal owner tombstone
  * exists. The predicate and INSERT share one SQLite statement, so a deletion
@@ -1642,7 +1563,6 @@ export async function deleteUserAccount(
     db.prepare('DELETE FROM member_app_use WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM member_active_days WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM user_identities WHERE user_id = ?1').bind(userId),
-    db.prepare('DELETE FROM auth_handoffs WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activity_swims WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM external_activities WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM notes WHERE user_id = ?1').bind(userId),

@@ -285,9 +285,9 @@ integration or social breadth.
 
 - [Tres Fort on Android](android-app/plan.md) — **active**; a native
   Kotlin and Jetpack Compose app on Google Play (owner, 2026-11-29) with
-  sign-in without an Apple ID, Today and the calendar, lifting offline,
+  Google as its only sign-in method, Today and the calendar, lifting offline,
   Health Connect import, plan changes on the phone and the run recorder.
-  Next: design options and Google sign-in (P1, P2).
+  P1 and P2 cover web account linking and the Android shell with Google sign-in.
 
 ### Member experience (`member-experience`)
 

@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { ANDROID_SIGNED_IN_PATH, FALLBACK_PAGE_TOKENS, GOOGLE_SIGNIN_COOKIE, handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
+import { GOOGLE_SIGNIN_COOKIE, handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
 
 const ORIGIN = 'https://app.tresfort.app';
 
@@ -307,88 +306,6 @@ describe('Sign in with Google', () => {
     const off = await handle(googleCallback({ state, id_token: 't' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
     expect(off.headers.get('location')).toBe('/?signin=unavailable#block');
     expect(cookieValue(off, SESSION_COOKIE)).toBeUndefined();
-  });
-});
-
-describe('Sign in with Apple for the Android app', () => {
-  const CHALLENGE = 'c'.repeat(43);
-
-  async function startAndroid(env: GatewayEnv) {
-    const response = await handle(new Request(`${ORIGIN}/auth/apple/start?platform=android&code_challenge=${CHALLENGE}`), env);
-    const location = new URL(response.headers.get('location')!);
-    return { response, pending: cookieValue(response, SIGNIN_COOKIE)!, state: location.searchParams.get('state')!, nonce: location.searchParams.get('nonce')! };
-  }
-
-  it('needs a PKCE S256 challenge', async () => {
-    const { env } = makeEnv();
-    for (const query of ['platform=android', 'platform=android&code_challenge=short']) {
-      expect((await handle(new Request(`${ORIGIN}/auth/apple/start?${query}`), env)).status).toBe(400);
-    }
-  });
-
-  it('asks the API for a handoff code bound to the challenge and sends it to the app, never a session cookie', async () => {
-    const { env, apiFetch } = makeEnv(() => Response.json({ handoff_code: 'one-time-code' }));
-    const { response, pending, state, nonce } = await startAndroid(env);
-    expect(response.status).toBe(302);
-    expect(pending).toBe(`${state}.${nonce}.android.${CHALLENGE}`);
-
-    const done = await handle(callback({ state, id_token: 'apple-id-token' }, `${SIGNIN_COOKIE}=${pending}`), env);
-    expect(done.status).toBe(303);
-    expect(done.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?code=one-time-code`);
-    expect(cookieValue(done, SESSION_COOKIE)).toBeUndefined();
-    expect(cookieValue(done, SIGNIN_COOKIE)).toBe('');
-    const sent = apiFetch.mock.calls[0]![0] as Request;
-    expect(await sent.json()).toEqual({ identityToken: 'apple-id-token', nonce, handoff_challenge: CHALLENGE });
-  });
-
-  it('tells the app when sign-in was cancelled or refused', async () => {
-    const { env } = makeEnv(() => Response.json({ error: 'owner_account_deleted' }, { status: 410 }));
-    const { pending, state } = await startAndroid(env);
-    const cancelled = await handle(callback({ state, error: 'user_cancelled_authorize' }, `${SIGNIN_COOKIE}=${pending}`), env);
-    expect(cancelled.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?error=cancelled`);
-    const refused = await handle(callback({ state, id_token: 't' }, `${SIGNIN_COOKIE}=${pending}`), env);
-    expect(refused.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?error=unavailable`);
-    const forged = await handle(callback({ state: 'forged', id_token: 't' }, `${SIGNIN_COOKIE}=${pending}`), env);
-    expect(forged.headers.get('location')).toBe(`${ANDROID_SIGNED_IN_PATH}?error=failed`);
-  });
-
-  it('serves a fallback page that never echoes the code and runs only its own script', async () => {
-    const { env } = makeEnv();
-    const page = await handle(new Request(`${ORIGIN}${ANDROID_SIGNED_IN_PATH}?code=secret-code`), env);
-    expect(page.status).toBe(200);
-    const html = await page.text();
-    expect(html).not.toContain('secret-code');
-    const script = /<script>([^<]*)<\/script>/.exec(html)![1]!;
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
-    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
-    expect(page.headers.get('content-security-policy')).toContain(`'sha256-${hash}'`);
-    expect(page.headers.get('referrer-policy')).toBe('no-referrer');
-  });
-
-  it('colors the fallback page with the web design tokens, light and dark', async () => {
-    const css = readFileSync(decodeURIComponent(new URL('../src/styles.css', import.meta.url).pathname), 'utf8');
-    const block = (start: number) => css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
-    const darkStart = css.indexOf('@media (prefers-color-scheme: dark)');
-    const light = block(css.indexOf(':root'));
-    const dark = block(css.indexOf(':root', darkStart));
-    for (const [name, value] of Object.entries(FALLBACK_PAGE_TOKENS.light)) expect(light).toContain(`${name}: ${value};`);
-    for (const [name, value] of Object.entries(FALLBACK_PAGE_TOKENS.dark)) expect(dark).toContain(`${name}: ${value};`);
-    const { env } = makeEnv();
-    const html = await (await handle(new Request(`${ORIGIN}${ANDROID_SIGNED_IN_PATH}`), env)).text();
-    expect(html).not.toMatch(/(background|color):#/);
-    expect(html).toContain('prefers-color-scheme: dark');
-  });
-});
-
-describe('Digital Asset Links', () => {
-  it('serves assetlinks.json only once fingerprints are set', async () => {
-    const { env } = makeEnv();
-    expect((await handle(new Request(`${ORIGIN}/.well-known/assetlinks.json`), env)).status).toBe(404);
-    env.ANDROID_CERT_SHA256 = Array.from({ length: 32 }, () => 'AB').join(':');
-    const served = await handle(new Request(`${ORIGIN}/.well-known/assetlinks.json`), env);
-    expect(served.status).toBe(200);
-    const [link] = await served.json() as { target: { package_name: string } }[];
-    expect(link!.target.package_name).toBe('com.nmarkspdx.tresfort');
   });
 });
 

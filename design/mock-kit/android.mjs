@@ -209,17 +209,16 @@ function runner(o) {
 
 // ---------- Sign-in (shared) ----------
 function signin() {
-  const btn = (label, glyph, fill) => `<div style="height:52px;border-radius:26px;display:flex;align-items:center;justify-content:center;gap:12px;font-weight:600;font-size:16px;${fill}">${glyph}${label}</div>`;
   return `${status()}<div style="height:${H - 40}px;display:flex;flex-direction:column;padding:0 28px 40px">
   <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
     ${fort(96)}
     <div class="disp" style="font-size:52px;margin-top:22px">Très Fort</div>
     <div style="font-size:18px;color:var(--muted);margin-top:6px">Everything you train. One plan.</div>
   </div>
-  ${btn('Continue with Google', '<span style="width:22px;height:22px;border-radius:11px;border:2px solid currentColor;display:grid;place-items:center;font-size:12px;font-weight:800">G</span>', 'background:var(--surface);color:var(--text);border:1px solid var(--dim)')}
-  <div style="height:12px"></div>
-  ${btn('Continue with Apple', '<span style="width:22px;height:22px;border-radius:11px;background:currentColor;opacity:.9"></span>', 'background:var(--text);color:var(--bg)')}
-  <div style="font-size:13px;color:var(--muted);text-align:center;margin-top:18px;line-height:1.45">Already use Tres Fort on an iPhone? Continue with Apple to keep your plan and history. The real buttons follow Google's and Apple's own button rules.</div>
+  <div style="height:52px;border-radius:26px;display:flex;align-items:center;justify-content:center;gap:12px;font-weight:600;font-size:16px;background:var(--surface);color:var(--text);border:1px solid var(--dim)">
+    <span style="width:22px;height:22px;border-radius:11px;border:2px solid currentColor;display:grid;place-items:center;font-size:12px;font-weight:800">G</span>Continue with Google
+  </div>
+  <div style="font-size:13px;color:var(--muted);text-align:center;margin-top:18px;line-height:1.45">Already use Tres Fort with Apple? Link Google in your account settings on the web first to keep your plan and history.</div>
   </div><div class="gesture"></div>`;
 }
 

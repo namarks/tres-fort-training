@@ -5,6 +5,7 @@
 import { env, applyD1Migrations, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { issueAppJwt } from '../src/auth';
+import { inviteLinkRoutes } from '../src/routes/invites';
 
 const BASE = 'https://lift-coach.test';
 
@@ -70,6 +71,34 @@ describe('AASA file', () => {
     const r = await SELF.fetch(`${BASE}/apple-app-site-association`);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toContain('application/json');
+  });
+});
+
+describe('Android invite App Links', () => {
+  const path = '/.well-known/assetlinks.json';
+  const fingerprint = Array(32).fill('ab').join(':');
+
+  it('serves no association until signing certificates are configured', async () => {
+    expect((await SELF.fetch(`${BASE}${path}`)).status).toBe(404);
+  });
+
+  it('associates the Android package with the configured signing certificates', async () => {
+    const response = await inviteLinkRoutes.request(path, {}, { ...env, ANDROID_CERT_SHA256: fingerprint });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.json()).toEqual([{
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: 'com.nmarkspdx.tresfort',
+        sha256_cert_fingerprints: [fingerprint.toUpperCase()],
+      },
+    }]);
+  });
+
+  it('serves no association if any fingerprint is malformed', async () => {
+    const response = await inviteLinkRoutes.request(path, {}, { ...env, ANDROID_CERT_SHA256: `${fingerprint},bad` });
+    expect(response.status).toBe(404);
   });
 });
 
