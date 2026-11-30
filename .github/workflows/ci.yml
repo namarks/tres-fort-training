@@ -414,6 +414,40 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Prepare the Google-enabled APK for local device signing
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          client_id=$(sed -n 's/^GOOGLE_WEB_CLIENT_ID=//p' gradle.properties)
+          [[ "$client_id" =~ ^[A-Za-z0-9.-]+\.apps\.googleusercontent\.com$ ]]
+          ./gradlew --stacktrace "-PTF_VERSION_CODE=$GITHUB_RUN_NUMBER" :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          dest="$RUNNER_TEMP/android-device-test"
+          mkdir -p "$dest"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -f -P 16 4 "$apk" "$dest/app-release-unsigned.apk"
+          "$tools/zipalign" -c -P 16 4 "$dest/app-release-unsigned.apk"
+          # Confirm the exact audience reached the installable bytecode.
+          python3 - "$dest/app-release-unsigned.apk" "$client_id" <<'PYCODE'
+          import re, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              dex = (n for n in apk.namelist() if re.fullmatch(r"classes(?:[0-9]+)?\.dex", n))
+              if not any(sys.argv[2].encode("ascii") in apk.read(n) for n in dex):
+                  sys.exit("Missing Google server client ID in release APK")
+          PYCODE
+          cd "$dest"
+          sha256sum app-release-unsigned.apk | tee SHA256SUMS
+          echo "Local device candidate built from $GITHUB_SHA, version code $GITHUB_RUN_NUMBER"
+      - name: Retain the unsigned device-test APK
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tres-fort-android-device-test
+          path: ${{ runner.temp }}/android-device-test
+          if-no-files-found: error
+          retention-days: 7
       - name: Enable the emulator accelerator
         if: steps.coverage.outputs.emulator == 'true'
         run: sudo chmod a+rw /dev/kvm
