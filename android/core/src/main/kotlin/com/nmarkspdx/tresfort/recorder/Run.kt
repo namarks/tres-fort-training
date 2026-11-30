@@ -64,6 +64,9 @@ fun expandedSteps(raw: JsonElement?): List<Step> {
 }
 
 @Serializable
+data class RunPause(val start: Long, val end: Long)
+
+@Serializable
 data class Run(
     val owner: String, val id: String, val date: String, val start: Long,
     val steps: List<Step>, val autoPause: Boolean, val strap: String? = null,
@@ -74,9 +77,46 @@ data class Run(
     val lapHrCount: Int = 0, val lapHrMax: Int = 0,
     val stoppedAt: Long? = null, val recovery0: Int? = null, val recovery60: Int? = null,
     val recovery120: Int? = null, val climb: Double? = null,
-    val uploaded: Boolean = false, val healthExported: Boolean = false
+    val uploaded: Boolean = false, val healthExported: Boolean = false,
+    // Absent in older checkpoints. Null means the earlier boundaries are unknown.
+    val pauses: List<RunPause>? = null, val pauseStartedAt: Long? = null
 ) {
     val step get() = steps.getOrNull(laps.size)
+    /** Start a pause at the last counted instant. A restarted service may now be minutes later. */
+    fun paused(nextPhase: RunPhase, observedAt: Long = lastEvent): Run {
+        require(nextPhase == RunPhase.PAUSED || nextPhase == RunPhase.AUTO_PAUSED)
+        val known = pauses ?: if (movingMs == 0L || lastEvent - start == movingMs) emptyList() else null
+        val since = pauseStartedAt ?: if (pauses == null && movingMs == 0L) start else lastEvent
+        return copy(phase = nextPhase, lastEvent = max(lastEvent, observedAt), pauses = known, pauseStartedAt = since)
+    }
+
+    fun closePause(end: Long): Run {
+        val since = pauseStartedAt ?: return this
+        val history = pauses
+        val closed = when {
+            history == null || since >= end -> history
+            history.lastOrNull()?.end == since -> history.dropLast(1) + RunPause(history.last().start, end)
+            else -> history + RunPause(since, end)
+        }
+        return copy(pauses = closed, pauseStartedAt = null)
+    }
+
+    /** Health Connect calculates active time from real segment timestamps. GPS gaps alone
+     * do not establish pauses: a runner can keep moving while the phone has no fix. */
+    fun healthPauses(): List<RunPause>? {
+        val end = stoppedAt ?: return null
+        if (movingMs <= 0 || end <= start || pauseStartedAt != null) return null
+        val history = pauses.orEmpty()
+        var active = 0L
+        var previous = start
+        for (pause in history) {
+            if (pause.start < previous || pause.end <= pause.start || pause.end > end) return null
+            active += pause.start - previous
+            previous = pause.end
+        }
+        return history.takeIf { active + (end - previous) == movingMs }
+    }
+
     fun endLap(end: String): Run {
         val current = step
         if (steps.isEmpty() || (current == null && (end != "stopped" || movingMs == lapStartMs))) return this
@@ -101,7 +141,7 @@ data class Run(
     companion object {
         fun start(owner: String, now: Long, steps: List<Step>, auto: Boolean, strap: String?) =
             Run(owner, UUID.randomUUID().toString(), Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString(),
-                now, steps, auto, strap)
+                now, steps, auto, strap, pauses = emptyList())
     }
 }
 
@@ -119,7 +159,8 @@ private fun distance(before: Fix, after: Fix): Double {
 
 /** Monotonic time drives the runner. The stable start and event wall timestamps are for TCX only. */
 class RunEngine(initial: Run, private var clock: Long) {
-    var run = initial
+    var run = if (initial.phase in setOf(RunPhase.PAUSED, RunPhase.AUTO_PAUSED))
+        initial.paused(initial.phase) else initial
         private set
     private val epochOffset = initial.lastEvent - clock
     private var lastFix: Fix? = null
@@ -193,13 +234,13 @@ class RunEngine(initial: Run, private var clock: Long) {
     fun pause(now: Long) {
         tick(now)
         if (run.phase == RunPhase.RUNNING || run.phase == RunPhase.AUTO_PAUSED) {
-            run = run.copy(phase = RunPhase.PAUSED); resetSensors()
+            run = run.paused(RunPhase.PAUSED); resetSensors()
         }
     }
     fun resume(now: Long) {
         tick(now)
         if (run.phase == RunPhase.PAUSED || run.phase == RunPhase.AUTO_PAUSED) {
-            run = run.copy(phase = RunPhase.RUNNING, segment = run.segment + 1); resetSensors(); lastSampleAt = max(lastSampleAt, now - 1)
+            run = run.closePause(run.lastEvent).copy(phase = RunPhase.RUNNING, segment = run.segment + 1); resetSensors(); lastSampleAt = max(lastSampleAt, now - 1)
         }
     }
     private fun resetSensors() {
@@ -251,7 +292,7 @@ class RunEngine(initial: Run, private var clock: Long) {
         if (run.autoPause && speed != null && speed < 0.4 && continuous) {
             val since = stopSince ?: fix.elapsedMs.also { stopSince = it }
             if (fix.elapsedMs - since >= 3000) {
-                run = run.copy(phase = RunPhase.AUTO_PAUSED); resetSensors(); lastFix = fix; announcement("Paused.")
+                run = run.paused(RunPhase.AUTO_PAUSED); resetSensors(); lastFix = fix; announcement("Paused.")
                 return null
             }
         } else stopSince = null
@@ -273,7 +314,8 @@ class RunEngine(initial: Run, private var clock: Long) {
         if (now > clock && run.movingMs < 86_400_000) tick(now)
         if (run.stoppedAt != null) return
         val hr = currentHr(now)
-        run = run.endLap("stopped").copy(stoppedAt = max(run.start + 1, now + epochOffset), recovery0 = hr,
+        val end = max(run.start + 1, now + epochOffset)
+        run = run.closePause(end).endLap("stopped").copy(stoppedAt = end, recovery0 = hr,
             phase = if (hr != null) RunPhase.RECOVERY else RunPhase.FINISHED)
         resetSensors()
     }

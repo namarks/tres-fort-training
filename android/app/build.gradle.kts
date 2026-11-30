@@ -26,6 +26,8 @@ android {
         versionName = providers.gradleProperty("TF_VERSION_NAME").orElse("0.1").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+        // The target app is wiped between tests. Store screenshots in the separate test-services APK.
+        testInstrumentationRunnerArguments["useTestStorageService"] = "true"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId}\"")
     }
     buildTypes {
@@ -89,6 +91,8 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestUtil("androidx.test:orchestrator:1.6.0")
+    androidTestUtil("androidx.test.services:test-services:1.6.0")
+    androidTestImplementation("androidx.test.services:storage:1.6.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

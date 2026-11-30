@@ -63,8 +63,9 @@ build and test it; no Mac or self-hosted runner is involved.
   - Merged PR #46 adds "Continue with Google" to the web sign-in page and serves
     Android App Links for group invites on the API host. Live sign-in needs
     the owner's Google client IDs. Invite verification needs the Android
-    signing certificate fingerprint. Apply migration 0079 before deploying
-    the API Worker, then deploy the web, each on the owner's go-ahead.
+    signing certificate fingerprint. Before deploying PR #48, apply migrations
+    0079 (Google identities) and 0080 (Android usage). The owner authorizes
+    the production migration and the API, web and public-site deployments.
   - Built 2026-11-30 (linking from the web): Settings → "Sign-in methods"
     on the web adds Apple or Google to the signed-in account and removes
     Google, and `POST /auth/google` makes a new account only with
@@ -83,7 +84,8 @@ build and test it; no Mac or self-hosted runner is involved.
   - Owner decision, 2026-11-30: Google is the Android app's only sign-in
     method. An existing Apple member moving to Android first links Google
     while signed in to the same account on the web, then uses that Google
-    account on Android. PR #47 implements the web "Sign-in methods" setting. Linking uses verified identities and never matches email.
+    account on Android. PR #48 includes the web linking work from PR #47.
+    Links are established by a verified identity and explicit member consent.
   - The web gains "Sign in with Google" through the same gateway, so a
     member without any Apple device can plan on the web too.
   - `/.well-known/assetlinks.json` beside the AASA file, so `/join/:code`
@@ -94,8 +96,10 @@ build and test it; no Mac or self-hosted runner is involved.
   - The implementation in [PR #48](https://github.com/namarks/tres-fort-training/pull/48) adds
     Credential Manager Google sign-in, per-account encrypted snapshots, Today,
     the calendar and the Gradle build. The Kotlin, Swift and TypeScript run-plan
-    tests share the recorder fixture. Hosted jobs build the APK and run the
-    signed-out and saved-account emulator checks. Live sign-in needs a
+    tests share the recorder fixture. The debug APK, release bundle, lint, unit tests
+    and signed-out and saved-account emulator checks passed in
+    [hosted run 46488288989](https://github.com/namarks/tres-fort-training/actions/runs/46488288989).
+    Live sign-in needs a
     configured Google client and a registered Android signing certificate.
 
   - Design options first, through the HTML mock kit in
@@ -118,8 +122,12 @@ build and test it; no Mac or self-hosted runner is involved.
     build. An emulator smoke journey joins the nightly release check.
 - [ ] **P3 — Lifting on Android**
   - PR #48 implements the lifting runner, persisted UUID outbox, exact-slot
-    recovery and rest notifications. Acceptance includes an offline set, a
-    process restart, and a retry that produces one server row.
+    recovery and rest notifications. On a Pixel API 35 emulator, the offline
+    journey logged a set, reopened the saved workout in another process and
+    retried after a lost acknowledgement. The synthetic server received the
+    same UUID both times and retained one set. See
+    [the emulator check](https://github.com/namarks/tres-fort-training/actions/runs/46490478649).
+    Rest notifications still need verification on a locked phone.
   - Start or resume a workout, the set-by-set runner with rest timer (a
     notification while the screen is off), timed and cardio sets, warm-ups,
     supersets and circuits, swaps and corrections, finish with feedback.

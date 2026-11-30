@@ -122,6 +122,7 @@ internal class TrainingStore private constructor(private val context: Context) {
             runCatching { storage.read("state_" + session.id)?.let { TrainingSnapshot.restore(session.id, it) } }.getOrNull()
         }
         active = session
+        if (session.deletionKey == null) RunRecordingService.activateAccount(session.id)
         val access = MemberAccess(session.id, {
             if (active !== session) throw CancellationException("Session changed")
             check(session.deletionKey == null) { "Account deletion is pending. Return to Account to finish." }

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.platform.io.PlatformTestStorageRegistry
+import androidx.test.services.storage.TestStorage
 import com.nmarkspdx.tresfort.core.TrainingSnapshot
 import java.time.LocalDate
 import kotlinx.serialization.json.*
@@ -61,9 +61,11 @@ class OfflineTrainingSmokeTest {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val store = TestStorage(instrumentation.targetContext.contentResolver)
+        val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
-            PlatformTestStorageRegistry.getInstance().openOutputFile(name).use { output ->
+            store.openOutputFile(name).use { output ->
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
             }
         } finally {

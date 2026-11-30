@@ -11,16 +11,22 @@ import android.hardware.*
 import android.location.*
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.net.Uri
 import android.os.*
 import android.speech.tts.TextToSpeech
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class RunRecordingService : Service(), LocationListener, SensorEventListener {
+private data class Capture(val permit: RunPermit, val id: String)
+
+class RunRecordingService : Service() {
     private val thread = HandlerThread("Run recorder")
     private lateinit var worker: Handler
     private lateinit var store: RunStore
     private var engine: RunEngine? = null
+    @Volatile private var capture: Capture? = null
+    private var locations: LocationListener? = null
+    private var pressure: SensorEventListener? = null
     private var strap: HeartStrap? = null
     private var speech: TextToSpeech? = null
     private var tones: ToneGenerator? = null
@@ -41,10 +47,16 @@ class RunRecordingService : Service(), LocationListener, SensorEventListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val input = intent ?: run { stopSelfResult(startId); return START_NOT_STICKY }
         val owner = input.getStringExtra("owner")
+        val generation = input.getStringExtra("permit")
         val id = input.getStringExtra("id")
         val action = input.action
-        if (owner == null || id == null || action == null || !valid(owner, input.getStringExtra("permit"))) {
-            if (engine == null) stopSelfResult(startId)
+        if (owner == null || generation == null || id == null || action == null) {
+            if (capture == null) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        val intended = Capture(RunPermit(owner, generation), id)
+        if (!ownership.accepts(intended.permit)) {
+            if (capture == null) stopSelfResult(startId)
             return START_NOT_STICKY
         }
         try {
@@ -53,24 +65,25 @@ class RunRecordingService : Service(), LocationListener, SensorEventListener {
                     checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
                 val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
                     (if (connected) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
-                startForeground(NOTIFICATION, notification(null), types)
-            } else startForeground(NOTIFICATION, notification(null))
+                startForeground(NOTIFICATION, notification(intended, null), types)
+            } else startForeground(NOTIFICATION, notification(intended, null))
         } catch (_: SecurityException) {
             errors.value = owner to "Location permission is needed to record."
             stopSelfResult(startId); return START_NOT_STICKY
         }
         worker.post {
-            if (!valid(owner, input.getStringExtra("permit"))) {
-                if (engine == null) stopSelfResult(startId)
-                return@post
+            val admitted = ownership.whileCurrent(intended.permit) {
+                runCatching { command(intended, action) }.onFailure { failed(owner) }
             }
-            runCatching { command(owner, id, action) }.onFailure { failed(owner) }
+            if (!admitted && capture == null) stopSelfResult(startId)
         }
         return START_NOT_STICKY
     }
 
     @SuppressLint("MissingPermission")
-    private fun command(owner: String, id: String, action: String) {
+    private fun command(intended: Capture, action: String) {
+        val owner = intended.permit.owner
+        val id = intended.id
         val row = store.get(owner, id)
         if (row == null || row.phase == RunPhase.FINISHED || (engine != null && engine?.run?.id != id)) {
             if (engine == null) stopSelf()
@@ -82,25 +95,50 @@ class RunRecordingService : Service(), LocationListener, SensorEventListener {
             // and create a new track; the intervening time and distance never count.
             val recovered = when (row.phase) {
                 RunPhase.RECOVERY -> row.copy(phase = RunPhase.FINISHED)
-                else -> row.copy(phase = RunPhase.PAUSED, lastEvent = if (action == FINISH) row.lastEvent else maxOf(row.lastEvent + 1, System.currentTimeMillis()))
+                else -> row.paused(RunPhase.PAUSED, if (action == FINISH) row.lastEvent else maxOf(row.lastEvent + 1, System.currentTimeMillis()))
             }
             if (recovered.phase == RunPhase.FINISHED) { store.save(recovered); stopSelf(); return }
             engine = RunEngine(recovered, now).apply {
                 announcement = { message -> speech?.speak(message, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString()) }
                 beep = { tones?.startTone(ToneGenerator.TONE_PROP_BEEP, 130) }
             }
-            active.value = owner to id
+            capture = intended
             instance = this
+            active.value = owner to id
             errors.value = null
             if (action != FINISH) {
                 val location = requireNotNull(getSystemService(LocationManager::class.java))
                 check(location.isProviderEnabled(LocationManager.GPS_PROVIDER))
-                location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, worker.looper)
+                locations = object : LocationListener {
+                    override fun onLocationChanged(location: Location) = withCapture(intended) { e ->
+                        val phase = e.run.phase
+                        val point = e.position(SystemClock.elapsedRealtime(), Fix(location.elapsedRealtimeNanos / 1_000_000,
+                            location.latitude, location.longitude, if (location.hasAltitude()) location.altitude else null,
+                            if (location.hasAccuracy()) location.accuracy else Float.POSITIVE_INFINITY,
+                            if (location.hasSpeed()) location.speed.toDouble() else null))
+                        if (point != null || phase != e.run.phase) persist(point)
+                    }
+                    override fun onProviderDisabled(provider: String) = withCapture(intended) { e ->
+                        if (provider == LocationManager.GPS_PROVIDER) {
+                            e.pause(SystemClock.elapsedRealtime())
+                            errors.value = owner to "GPS was turned off. Resume when location is available."
+                            persist()
+                        }
+                    }
+                    @Deprecated("Required on API 28")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                    override fun onProviderEnabled(provider: String) {}
+                }.also { location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, it, worker.looper) }
                 val sensors = requireNotNull(getSystemService(SensorManager::class.java))
-                sensors.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, worker) }
+                sensors.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { sensor ->
+                    pressure = object : SensorEventListener {
+                        override fun onSensorChanged(event: SensorEvent) = withCapture(intended) { it.pressure(event.values[0]) }
+                        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                    }.also { sensors.registerListener(it, sensor, SensorManager.SENSOR_DELAY_NORMAL, worker) }
+                }
                 row.strap?.let { address ->
                     strap = HeartStrap(this) { bpm -> worker.post {
-                        engine?.heartRate(SystemClock.elapsedRealtime(), bpm)
+                        withCapture(intended) { it.heartRate(SystemClock.elapsedRealtime(), bpm) }
                     } }.also { runCatching { it.connect(address) } }
                 }
                 worker.removeCallbacks(ticker); worker.postDelayed(ticker, 1000)
@@ -121,11 +159,11 @@ class RunRecordingService : Service(), LocationListener, SensorEventListener {
 
     private val ticker = object : Runnable {
         override fun run() {
-            val e = engine ?: return
-            runCatching {
+            val intended = capture ?: return
+            withCapture(intended) { e ->
                 e.tick(SystemClock.elapsedRealtime()); persist()
                 if (engine != null) worker.postDelayed(this, 1000)
-            }.onFailure { failed(e.run.owner) }
+            }
         }
     }
     private fun persist(point: RunPoint? = null) {
@@ -134,34 +172,21 @@ class RunRecordingService : Service(), LocationListener, SensorEventListener {
         bpm.value = e.currentHr(SystemClock.elapsedRealtime())
         if (e.run.phase == RunPhase.FINISHED) stopCapture() else if (SystemClock.elapsedRealtime() - lastNotification >= 5000) {
             lastNotification = SystemClock.elapsedRealtime()
-            requireNotNull(getSystemService(NotificationManager::class.java)).notify(NOTIFICATION, notification(e.run))
+            requireNotNull(getSystemService(NotificationManager::class.java)).notify(NOTIFICATION, notification(requireNotNull(capture), e.run))
         }
     }
-    override fun onLocationChanged(l: Location) {
-        val e = engine ?: return
-        runCatching {
-            val point = e.position(SystemClock.elapsedRealtime(), Fix(l.elapsedRealtimeNanos / 1_000_000,
-                l.latitude, l.longitude, if (l.hasAltitude()) l.altitude else null,
-                if (l.hasAccuracy()) l.accuracy else Float.POSITIVE_INFINITY, if (l.hasSpeed()) l.speed.toDouble() else null))
-            if (point != null) persist(point)
-        }.onFailure { failed(e.run.owner) }
-    }
-    override fun onProviderDisabled(provider: String) {
-        val e = engine ?: return
-        if (provider == LocationManager.GPS_PROVIDER) {
-            e.pause(SystemClock.elapsedRealtime())
-            errors.value = e.run.owner to "GPS was turned off. Resume when location is available."
-            runCatching { persist() }.onFailure { failed(e.run.owner) }
+    private fun withCapture(intended: Capture, work: (RunEngine) -> Unit) {
+        ownership.whileCurrent(intended.permit) {
+            if (capture === intended) engine?.let { e -> runCatching { work(e) }.onFailure { failed(e.run.owner) } }
         }
     }
-    @Deprecated("Required on API 28")
-    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-    override fun onProviderEnabled(provider: String) {}
-    override fun onSensorChanged(event: SensorEvent) { if (event.sensor.type == Sensor.TYPE_PRESSURE) engine?.pressure(event.values[0]) }
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
-    private fun notification(run: Run?): Notification {
-        val launch = packageManager.getLaunchIntentForPackage(packageName)?.setAction(OPEN)
+    private fun notification(intended: Capture, run: Run?): Notification {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)?.setAction(OPEN)?.apply {
+            putExtra("owner",intended.permit.owner); putExtra("permit",intended.permit.generation); putExtra("id",intended.id)
+            data = Uri.Builder().scheme("tresfort-recorder").authority("run")
+                .appendPath(intended.permit.generation).appendPath(intended.id).build()
+        }
         val text = when(run?.phase) {
             RunPhase.PAUSED, RunPhase.AUTO_PAUSED -> "Paused"
             RunPhase.RECOVERY -> "Measuring recovery heart rate"
@@ -183,9 +208,10 @@ class RunRecordingService : Service(), LocationListener, SensorEventListener {
     }
     private fun stopInputs() {
         worker.removeCallbacks(ticker)
-        runCatching { requireNotNull(getSystemService(LocationManager::class.java)).removeUpdates(this) }
-        requireNotNull(getSystemService(SensorManager::class.java)).unregisterListener(this)
-        strap?.close(); strap = null; engine = null
+        locations?.let { listener -> runCatching { requireNotNull(getSystemService(LocationManager::class.java)).removeUpdates(listener) } }
+        pressure?.let { requireNotNull(getSystemService(SensorManager::class.java)).unregisterListener(it) }
+        locations = null; pressure = null
+        strap?.close(); strap = null; engine = null; capture = null
         if (instance === this) { instance = null; active.value = null; bpm.value = null }
     }
     override fun onDestroy() {
@@ -207,23 +233,33 @@ class RunRecordingService : Service(), LocationListener, SensorEventListener {
         internal val bpm = MutableStateFlow<Int?>(null)
         internal val errors = MutableStateFlow<Pair<String,String>?>(null)
         @Volatile private var instance: RunRecordingService? = null
-        private val permits = mutableMapOf<String,String>()
-        @Synchronized private fun valid(owner: String, permit: String?) = permit != null && permits[owner] == permit
-        @Synchronized internal fun send(context: Context, run: Run, action: String) {
-            val permit = permits.getOrPut(run.owner) { UUID.randomUUID().toString() }
-            context.startForegroundService(Intent(context, RunRecordingService::class.java).setAction(action)
-                .putExtra("owner", run.owner).putExtra("id", run.id).putExtra("permit",permit).putExtra("strap",run.strap != null))
+        private val ownership = RunOwnership()
+        internal fun activateAccount(owner: String) = ownership.activate(owner)
+        internal fun permit(owner: String): RunPermit? = ownership.forOwner(owner)
+        internal fun checkPermit(permit: RunPermit) = check(ownership.accepts(permit))
+        internal fun localWrite(permit: RunPermit, work: () -> Unit) = check(ownership.whileCurrent(permit, work))
+        internal fun acceptsNotification(intent: Intent): Boolean {
+            if (intent.action != OPEN) return false
+            val capture = instance?.capture ?: return false
+            return ownership.accepts(capture.permit) && intent.getStringExtra("owner") == capture.permit.owner &&
+                intent.getStringExtra("permit") == capture.permit.generation && intent.getStringExtra("id") == capture.id
+        }
+        internal fun send(context: Context, permit: RunPermit, run: Run, action: String) {
+            check(run.owner == permit.owner && ownership.whileCurrent(permit) {
+                context.startForegroundService(Intent(context, RunRecordingService::class.java).setAction(action)
+                    .putExtra("owner", run.owner).putExtra("id", run.id).putExtra("permit",permit.generation).putExtra("strap",run.strap != null))
+            })
         }
         fun deleteAccount(context: Context, accountId: String) {
             suspendAccount(context, accountId)
             RunStore.of(context).deleteAccount(accountId)
         }
-        @Synchronized fun suspendAccount(@Suppress("UNUSED_PARAMETER") context: Context, accountId: String) {
-            permits.remove(accountId)
+        fun suspendAccount(@Suppress("UNUSED_PARAMETER") context: Context, accountId: String) {
+            val old = ownership.revoke(accountId) ?: return
             val service = instance ?: return
             service.worker.post {
                 val e = service.engine ?: return@post
-                if (e.run.owner != accountId) return@post
+                if (service.capture?.permit != old) return@post
                 runCatching {
                     if (e.run.phase == RunPhase.RECOVERY) e.finishRecovery() else e.pause(SystemClock.elapsedRealtime())
                     service.store.save(e.run)

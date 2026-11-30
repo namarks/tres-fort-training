@@ -23,7 +23,7 @@ class RunEngineTest {
         val a = RunEngine(r,0)
         a.position(0,fix(0,37.0,2.0)); a.position(1000,fix(1000,37.00002,2.0)); a.pause(1200)
         val saved = Json.decodeFromString<Run>(Json.encodeToString(a.run))
-        val b = RunEngine(saved.copy(lastEvent = start + 90_000), 400)
+        val b = RunEngine(saved.paused(RunPhase.PAUSED, start + 90_000), 400)
         b.resume(400)
         val first = assertNotNull(b.position(500,fix(500,38.0,2.0)))
         assertEquals(saved.meters, first.meters)
@@ -53,6 +53,54 @@ class RunEngineTest {
         for (n in 0..2) { val t = 8000L + 1000*n; e.position(t,fix(t,37.0+n*0.000015,1.8)) }
         assertEquals(RunPhase.RUNNING,e.run.phase)
         assertEquals(paused,e.run.movingMs); assertEquals(0.0,e.run.meters)
+    }
+
+    @Test fun manualAutoAndProcessPauseHaveExactBoundariesAcrossCheckpointRestores() {
+        val e = RunEngine(Run.start("owner",start,emptyList(),true,null),0)
+        e.pause(1000)
+        e.resume(4000)
+        for (t in 4..8) e.position(t*1000L,fix(t*1000L,37.0,0.0))
+        assertEquals(RunPhase.AUTO_PAUSED,e.run.phase)
+        val held = Json.decodeFromString<Run>(Json.encodeToString(e.run))
+        assertEquals(start + 8000,held.pauseStartedAt)
+        for (t in 12..14) e.position(t*1000L,fix(t*1000L,37.0+(t-12)*0.000015,1.8))
+        assertEquals(RunPhase.RUNNING,e.run.phase)
+        e.tick(17000)
+        val checkpoint = Json.decodeFromString<Run>(Json.encodeToString(e.run))
+        val resumed = RunEngine(checkpoint.paused(RunPhase.PAUSED,start + 22000),100)
+        resumed.resume(100)
+        resumed.finish(6100)
+
+        val expected = listOf(RunPause(start+1000,start+4000),RunPause(start+8000,start+14000),
+            RunPause(start+17000,start+22000))
+        assertEquals(expected,resumed.run.healthPauses())
+        assertEquals(14000L,resumed.run.movingMs)
+        assertEquals(resumed.run.movingMs,requireNotNull(resumed.run.stoppedAt) - start - expected.sumOf { it.end-it.start })
+    }
+
+    @Test fun finishingOrInterruptionDuringAPauseKeepsTheOriginalStart() {
+        val e = RunEngine(Run.start("owner",start,emptyList(),false,null),0)
+        e.pause(1800000)
+        e.tick(2100000)
+        val restored = RunEngine(Json.decodeFromString<Run>(Json.encodeToString(e.run))
+            .paused(RunPhase.PAUSED,start + 3000000),0)
+        restored.finish(0)
+        assertEquals(1800000L,restored.run.movingMs)
+        assertEquals(listOf(RunPause(start+1800000,start+3000000)),restored.run.healthPauses())
+    }
+
+    @Test fun oldCheckpointsOnlyExportDurationsTheyCanAccountFor() {
+        val original = Run.start("owner",start,emptyList(),false,null)
+        val old = Json.decodeFromJsonElement<Run>(JsonObject(Json.encodeToJsonElement(original).jsonObject - "pauses" - "pauseStartedAt"))
+        assertNull(old.pauses)
+        assertEquals(emptyList(),old.copy(movingMs=1000,stoppedAt=start+1000).healthPauses())
+        assertNull(old.copy(movingMs=1000,stoppedAt=start+5000).healthPauses())
+        val resumed = RunEngine(old.copy(movingMs=1000,lastEvent=start+1000).paused(RunPhase.PAUSED,start+5000),0)
+        resumed.resume(0); resumed.finish(1000)
+        assertEquals(listOf(RunPause(start+1000,start+5000)),resumed.run.healthPauses())
+        val incomplete = RunEngine(old.copy(movingMs=1000,lastEvent=start+2000).paused(RunPhase.PAUSED,start+5000),0)
+        incomplete.resume(0); incomplete.finish(1000)
+        assertNull(incomplete.run.healthPauses())
     }
 
     @Test fun plannedLapsAndManualPauseSurviveTcx() {

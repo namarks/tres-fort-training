@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
 
     private fun receive(intent: Intent) {
         incoming = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW && parseMemberLink(it.toString()) != null }
-        openRun = intent.action == RunRecordingService.OPEN
+        openRun = RunRecordingService.acceptsNotification(intent)
         intendedAccount = TrainingStore.get(this).state.value.access?.accountId
     }
 

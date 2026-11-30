@@ -21,12 +21,15 @@ internal fun exportPermissions(route: Boolean, heartRate: Boolean): Set<String> 
 
 /** Stable IDs also cover a partially completed export (system/provider process interrupted).
  * GPS is only included after the member opts in for this run. */
-internal suspend fun exportRun(context: Context, owner: String, id: String, includeRoute: Boolean) = withContext(Dispatchers.IO) {
+internal suspend fun exportRun(context: Context, permit: RunPermit, id: String, includeRoute: Boolean) = withContext(Dispatchers.IO) {
+    val owner = permit.owner
+    RunRecordingService.checkPermit(permit)
     val store = RunStore.of(context)
     val run = requireNotNull(store.get(owner, id))
     require(run.phase == RunPhase.FINISHED)
     val start = Instant.ofEpochMilli(run.start)
     val end = Instant.ofEpochMilli(requireNotNull(run.stoppedAt))
+    val pauseSegments = run.healthPauseSegments()
     val zone = ZoneId.systemDefault().rules
     val points = store.points(owner, id).filter { it.time in run.start until end.toEpochMilli() }
     val client = HealthConnectClient.getOrCreate(context)
@@ -35,7 +38,7 @@ internal suspend fun exportRun(context: Context, owner: String, id: String, incl
         "Health Connect needs permission for the selected data."
     }
     val phone = Device(type = Device.TYPE_PHONE)
-    fun metadata(suffix: String) = Metadata.activelyRecorded(phone, "$id-$suffix", 1)
+    fun metadata(suffix: String) = Metadata.activelyRecorded(phone, "$id-$suffix", if (suffix == "session") 2L else 1L)
     // Keep the per-record payload comfortably below Android's IPC size limit.
     val interval = (points.size + 2999) / 3000
     val routePoints = if (includeRoute && points.isNotEmpty()) points.filterIndexed { i, _ -> i % interval == 0 || i == points.lastIndex } else emptyList()
@@ -44,17 +47,26 @@ internal suspend fun exportRun(context: Context, owner: String, id: String, incl
     })
     val session = ExerciseSessionRecord(startTime = start, endTime = end, startZoneOffset = zone.getOffset(start),
         endZoneOffset = zone.getOffset(end), exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
-        title = "Outdoor run", exerciseRoute = route, metadata = metadata("session"))
+        title = "Outdoor run", segments = pauseSegments, exerciseRoute = route, metadata = metadata("session"))
     val distance = DistanceRecord(startTime = start, endTime = end, startZoneOffset = zone.getOffset(start),
         endZoneOffset = zone.getOffset(end), distance = Length.meters(run.meters), metadata = metadata("distance"))
+    RunRecordingService.checkPermit(permit)
     client.insertRecords(listOf(session, distance))
     points.filter { it.hr != null }.chunked(1000).forEachIndexed { i, chunk ->
         val hrStart = Instant.ofEpochMilli(chunk.first().time)
         val hrEnd = Instant.ofEpochMilli(chunk.last().time + 1)
+        RunRecordingService.checkPermit(permit)
         client.insertRecords(listOf(HeartRateRecord(startTime = hrStart, endTime = hrEnd,
             startZoneOffset = zone.getOffset(hrStart), endZoneOffset = zone.getOffset(hrEnd),
             samples = chunk.map { HeartRateRecord.Sample(Instant.ofEpochMilli(it.time), it.hr!!.toLong()) },
             metadata = metadata("heart-$i"))))
     }
-    store.mark(owner, id, health = true)
+    RunRecordingService.localWrite(permit) { store.mark(owner, id, health = true) }
 }
+
+
+internal fun Run.healthPauseSegments(): List<ExerciseSegment> =
+    requireNotNull(healthPauses()) { "The recorded pause timestamps cannot account for this run’s moving time." }.map {
+        ExerciseSegment(startTime = Instant.ofEpochMilli(it.start), endTime = Instant.ofEpochMilli(it.end),
+            segmentType = ExerciseSegment.EXERCISE_SEGMENT_TYPE_PAUSE)
+    }
