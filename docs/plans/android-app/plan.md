@@ -61,10 +61,12 @@ build and test it; no Mac or self-hosted runner is involved.
     deletion of identities, and Google accounts kept out of the owner
     paths (`test/auth_google.test.ts`, PR #45 merged).
   - Merged PR #46 adds "Continue with Google" to the web sign-in page and serves
-    Android App Links for group invites on the API host. Live sign-in needs
-    the owner's Google client IDs. Invite verification needs the Android
-    signing certificate fingerprint. Before deploying PR #48, apply migrations
-    0079 (Google identities) and 0080 (Android usage). The owner authorizes
+    Android App Links for group invites on the API host. Android and web sign-in use the public web client in the
+    `tres-fort-training` Google Cloud project. Android installs also need
+    an OAuth client for their package and signing certificate. Invite verification
+    uses the Play signing certificate’s SHA-256. Before deploying the merged
+    Android work, verify migrations 0079 (Google identities) and 0080 (Android
+    usage) are applied. The owner authorizes
     the production migration and the API, web and public-site deployments.
   - Built 2026-11-30 (linking from the web): Settings → "Sign-in methods"
     on the web adds Apple or Google to the signed-in account and removes
@@ -99,8 +101,8 @@ build and test it; no Mac or self-hosted runner is involved.
     tests share the recorder fixture. The debug APK, release bundle, lint, unit tests
     and signed-out and saved-account emulator checks passed in
     [hosted run 46488288989](https://github.com/namarks/tres-fort-training/actions/runs/46488288989).
-    Live sign-in needs a
-    configured Google client and a registered Android signing certificate.
+    Device acceptance needs a signed APK, a matching Android OAuth client and
+    a deployed API that accepts the shared web client ID.
 
   - Design options first, through the HTML mock kit in
     `docs/DESIGN-SYSTEM.md` (navy and orange, orange only for the next
@@ -215,13 +217,14 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@agent):** Verify the native implementation in PR #48 against the
-Worker tests, Android unit and lint checks, and the hosted emulator. Exercise
-sign-in and health, location and Bluetooth permissions on the signed device
-build with an Android tester. Verify web account linking alongside PR #47.
-**Then (@owner):** Configure the Google client IDs and the certificate for the
-test build. Choose a Play Console account and approve each distribution step
-after reviewing the candidate and test results.
+**Now (@agent):** Sign the Google-enabled device-test APK with the dedicated
+certificate registered for `com.nmarkspdx.tresfort` in Google Cloud. After
+the owner approves the production migrations and Worker deployments, verify
+Google sign-in and linking from an existing Apple account. Exercise Health
+Connect, location and Bluetooth permissions on a signed Android device.
+**Then (@owner):** Review device results and choose a Play Console account.
+Register Play’s signing certificate before testing a Play-installed candidate
+and approve each distribution step.
 
 ## Notes / open questions
 

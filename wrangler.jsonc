@@ -54,10 +54,8 @@
     // grouped with the app's primary App ID so both yield the same Apple
     // subject (docs/plans/web-app). Non-sensitive.
     "APPLE_WEB_SERVICES_ID": "com.nmarkspdx.tresfort.web",
-    // GOOGLE_CLIENT_IDS (not set yet): comma-separated Google OAuth client
-    // IDs whose ID tokens POST /auth/google accepts, for the Android app and
-    // the web (docs/plans/android-app/spec.md). Public configuration; while
-    // unset, Google sign-in answers 404.
+    // Public ID token audience shared by Android Credential Manager and the web.
+    "GOOGLE_CLIENT_IDS": "90869824147-cea7gjlorrpkvhim2snfn5k1qdr5mtd7.apps.googleusercontent.com",
     // ANDROID_CERT_SHA256 (not set yet): comma-separated SHA-256 fingerprints
     // of the Android app's signing certificates, served in
     // /.well-known/assetlinks.json so /join/* invites open the Android app.

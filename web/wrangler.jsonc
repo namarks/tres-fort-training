@@ -24,10 +24,9 @@
   ],
   // MAPKIT_TOKEN (Apple Maps under recorded routes) is set with
   // `wrangler secret put MAPKIT_TOKEN --config wrangler.jsonc`; see README.md.
-  // GOOGLE_WEB_CLIENT_ID (not set yet): the Google OAuth web client ID that
-  // shows "Continue with Google"; the API's GOOGLE_CLIENT_IDS must list it.
   "vars": {
     "APPLE_WEB_SERVICES_ID": "com.nmarkspdx.tresfort.web",
+    "GOOGLE_WEB_CLIENT_ID": "90869824147-cea7gjlorrpkvhim2snfn5k1qdr5mtd7.apps.googleusercontent.com",
     "WEB_ORIGIN": "https://app.tresfort.app"
   }
 }
