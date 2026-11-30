@@ -10,7 +10,9 @@ class GarminConnectionTest {
         assertFalse(garminAvailable(buildJsonObject { put("configured", true); put("android_available", false) }))
         assertFalse(garminAvailable(buildJsonObject { put("configured", false); put("android_available", true) }))
         assertFalse(garminAvailable(buildJsonObject { put("configured", true); put("android_available", "true") }))
-        assertTrue(garminAvailable(buildJsonObject { put("configured", true); put("android_available", true) }))
+        val enabled = buildJsonObject { put("configured", true); put("android_available", true) }
+        assertFalse(garminAvailable(enabled, buildEnabled = false))
+        assertTrue(garminAvailable(enabled, buildEnabled = true))
     }
 
     @Test fun onlyGarminsExactAuthorizationPageCanBeOpened() {

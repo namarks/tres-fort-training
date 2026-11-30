@@ -4,6 +4,7 @@ import { getPlanTree, getWorkoutSummary, patchSet, reviveDiscardedSession, disca
 import { summarizeWorkout, type SummarySet, type SummaryExercise } from '../src/workoutSummary';
 import bodyweight from '../ios/TresFortTests/Fixtures/BodyweightProgress.json';
 import completionFixture from '../ios/TresFortTests/Fixtures/WorkoutCompletion.json';
+import presentation from '../ios/TresFortTests/Fixtures/WorkoutSummaryPresentation.json';
 
 beforeAll(async () => { await applyD1Migrations(env.DB, env.TEST_MIGRATIONS); });
 const BASE = 'https://tres-fort.test';
@@ -176,6 +177,13 @@ const row = (id: string, weight: number, reps: number, timed = false): SummarySe
 const session = { id: 'today', date: '2038-09-08', attempt: 0, status: 'completed' };
 
 describe('completion records reuse comparable cohorts', () => {
+  it('matches the native clients’ mixed-workout presentation fixture', () => {
+    const summary = summarizeWorkout(presentation.session, presentation.sets, [], presentation.catalog, null);
+    const { working_sets, total_reps, external_load_volume, cohorts } = presentation.summary;
+    expect(summary).toMatchObject({ working_sets, total_reps, external_load_volume, cohorts });
+  });
+
+
   it('does not mix assistance, strict bodyweight, added load or rep/hold mode', () => {
     const result = summarizeWorkout(session, [row('assist', -30, 12), row('strict', 0, 8), row('added', 45, 5), row('hold', 0, 45, true)],
       [row('prior-assist', -30, 10), row('prior-strict', 0, 8), row('prior-hold', 0, 60, true)], [exercise], null);

@@ -203,6 +203,7 @@ private fun ActivityDetail(item: ActivityItem, state: JsonObject, access: Member
     var swim by remember(item.id) { mutableStateOf<JsonObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    var reporting by rememberSaveable(item.id) { mutableStateOf(false) }
     var effort by rememberSaveable(item.id, row.str("effort")) { mutableStateOf(row.str("effort").orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -245,6 +246,22 @@ private fun ActivityDetail(item: ActivityItem, state: JsonObject, access: Member
             item { SeriesChart(label, ts, ys) }
         }
         if (item.external) item {
+            val eligible = row.str("source") in setOf("healthkit", "health_connect", "fit", "recording", "intervals")
+            if (!reporting) OutlinedButton(onClick = { reporting = true }) { Text("Report a problem") }
+            else {
+                com.nmarkspdx.tresfort.member.ReportPanel(access, { op ->
+                    if (!saving) {
+                        saving = true
+                        scope.launch {
+                            try { op() }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { error = "Couldn’t confirm the report. Please retry." }
+                            finally { saving = false }
+                        }
+                    }
+                }, saving, item.id.takeIf { eligible }, item.title.takeIf { eligible })
+                TextButton(enabled = !saving, onClick = { reporting = false }) { Text("Close report") }
+            }
             OutlinedTextField(effort, { effort = it }, label = { Text("Effort (1–10, empty to clear)") }, singleLine = true)
             Button(enabled = !saving && (effort.isBlank() || effort.toIntOrNull()?.let { it in 1..10 } == true), onClick = {
                 saving = true

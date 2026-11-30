@@ -88,7 +88,11 @@ internal class TrainingStore private constructor(private val context: Context) {
                         queuedRevocations().any { it.text("jwt") == entry.text("jwt") }
                     } } == true
                     if (loggingOut && saved != null) withContext(Dispatchers.IO) {
-                        saved.text("id")?.let { storage.delete("state_" + it) }
+                        saved.text("id")?.let {
+                            RunRecordingService.suspendAccount(context, it)
+                            dismissLiftNotifications(context, it)
+                            storage.delete("state_" + it)
+                        }
                         storage.delete("login")
                         TrainingReminders.refresh(context)
                     }

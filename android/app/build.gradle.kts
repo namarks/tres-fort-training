@@ -28,6 +28,16 @@ android {
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId}\"")
     }
+    buildTypes {
+        debug {
+            buildConfigField("boolean", "ALLOW_GARMIN_CONNECTION", "true")
+        }
+        release {
+            val privateResources = providers.gradleProperty("TF_RELEASE_RES").orNull
+            val licensedTile = privateResources?.let { file("$it/drawable-nodpi/garmin_connection_art.png").isFile } == true
+            buildConfigField("boolean", "ALLOW_GARMIN_CONNECTION", licensedTile.toString())
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -38,7 +48,13 @@ android {
     }
     if (providers.gradleProperty("offlineSmoke").orNull == "true") {
         // This overlay applies only to the test invocation, never to a release build.
-        sourceSets.getByName("debug").manifest.srcFile("src/offlineSmoke/AndroidManifest.xml")
+        sourceSets.getByName("debug").apply {
+            manifest.srcFile("src/offlineSmoke/AndroidManifest.xml")
+            java.srcDir("src/offlineSmoke/java")
+        }
+    }
+    providers.gradleProperty("TF_RELEASE_RES").orNull?.let { privateResources ->
+        sourceSets.getByName("release").res.srcDir(privateResources)
     }
     testOptions.execution = "ANDROIDX_TEST_ORCHESTRATOR"
     testOptions.managedDevices.devices {

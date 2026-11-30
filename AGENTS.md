@@ -31,7 +31,7 @@ Repository skills live in `.agents/skills` (`.claude/skills` links there), as
 plain Markdown any agent can read. Drive a PR by following
 `.agents/skills/codex-gate/SKILL.md`: Codex must review the exact head commit,
 after every fix push too, and `plan graph`, `typecheck + tests`,
-`iOS build + tests` and `contributor rights` must be green on that commit. Agents stop at ready to
+`Android build + tests`, `iOS build + tests` and `contributor rights` must be green on that commit. Agents stop at ready to
 merge; Nick merges.
 PRs run one iPhone smoke job; the full UI suite and the iPad Station and App
 Store jobs run as the nightly release check on `main`. Confirm the release
@@ -84,9 +84,11 @@ the build should hold.
 
 The native Kotlin/Compose client lives in `android/`. Android uses Google sign-in.
 Run `android/check.sh build` with a JDK 17 and Android SDK or use the hosted
-Android build job. Kotlin calendar and program rules in `android/core/` must
-match TypeScript and Swift against the shared fixtures under
-`ios/TresFortTests/Fixtures/`.
+Android build job. Run `android/check.sh emulator` for the network-isolated
+instrumentation journeys. Kotlin calendar, program, run-step and workout
+presentation rules in `android/core/` use the shared fixtures under
+`ios/TresFortTests/Fixtures/`. The signed-bundle and Play steps live in
+`android/release/README.md`.
 
 ## Workout contract
 

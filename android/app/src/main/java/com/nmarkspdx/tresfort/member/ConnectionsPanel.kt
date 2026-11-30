@@ -2,9 +2,21 @@ package com.nmarkspdx.tresfort.member
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.nmarkspdx.tresfort.BuildConfig
+import com.nmarkspdx.tresfort.R
 import com.nmarkspdx.tresfort.MemberAccess
 import com.nmarkspdx.tresfort.text
 import kotlinx.coroutines.CancellationException
@@ -12,7 +24,8 @@ import kotlinx.serialization.json.*
 
 // Only an authenticated answer from a Worker that implements the Android date gate
 // can enable Garmin. A stale app clock or an older Worker cannot enable the row.
-internal fun garminAvailable(status: JsonObject?) = status?.get("configured") == JsonPrimitive(true) &&
+internal fun garminAvailable(status: JsonObject?, buildEnabled: Boolean = BuildConfig.ALLOW_GARMIN_CONNECTION) =
+    buildEnabled && status?.get("configured") == JsonPrimitive(true) &&
     status?.get("android_available") == JsonPrimitive(true)
 
 @Composable
@@ -28,6 +41,7 @@ internal fun ConnectionsPanel(access: MemberAccess, callback: MemberLink.Connect
     LaunchedEffect(access, revision) {
         val current = mutableMapOf<Provider, JsonObject>()
         for (provider in Provider.entries) {
+            if (provider == Provider.GARMIN && !BuildConfig.ALLOW_GARMIN_CONNECTION) continue
             try {
                 val info = when (provider) {
                     Provider.INTERVALS -> access.request("GET", "/api/me").jsonObject["intervals"] as? JsonObject
@@ -48,7 +62,14 @@ internal fun ConnectionsPanel(access: MemberAccess, callback: MemberLink.Connect
         val configured = info?.get("configured") != JsonPrimitive(false)
         val needsReauth = info?.get("needs_reauth") == JsonPrimitive(true)
         val needsActivityPermission = provider == Provider.GARMIN && connected == true && info?.get("activity_permission") != JsonPrimitive(true)
-        Text(provider.label, style = MaterialTheme.typography.titleMedium)
+        if (provider == Provider.GARMIN) {
+            val tileSize = with(LocalDensity.current) { maxOf(30.dp, 88.toDp()) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Image(painterResource(R.drawable.garmin_connection_art), contentDescription = null,
+                    modifier = Modifier.padding(tileSize * 0.1f).size(tileSize))
+                Text(provider.label, style = MaterialTheme.typography.titleMedium)
+            }
+        } else Text(provider.label, style = MaterialTheme.typography.titleMedium)
         Text(when {
             needsReauth -> "Reconnect to resume syncing"
             needsActivityPermission -> "Reconnect and allow Activities to import workouts"
