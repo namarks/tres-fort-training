@@ -8,7 +8,7 @@ import {
   type CoachRequest,
   type Me,
 } from './api';
-import { AppleLogo } from './App';
+import { AppleLogo, GoogleLogo, useGoogleSignIn } from './App';
 import { httpsReturn, recipientFor, SHARED_DATA, signInHref } from './coachApproval';
 
 type Step =
@@ -98,21 +98,7 @@ export function CoachApprovalPage({ requestId }: { requestId: string }) {
       </main>
     );
   }
-  if (step.kind === 'signed_out') {
-    const problem = new URLSearchParams(window.location.search).get('signin');
-    return (
-      <main className="signin">
-        <div className="signin-card">
-          <img src="/assets/app-icon.png" alt="" width={72} height={72} />
-          <h1>Connect your AI app</h1>
-          <p className="muted">Sign in to review this request. Use the same Apple account as the Très Fort app on your iPhone.</p>
-          {problem && SIGNIN_PROBLEMS[problem] && <p role="alert" className="problem">{SIGNIN_PROBLEMS[problem]}</p>}
-          <a className="apple-button" href={signInHref(requestId)}><AppleLogo /> Sign in with Apple</a>
-          <p className="fine">Nothing is shared until you choose Allow on the next screen.</p>
-        </div>
-      </main>
-    );
-  }
+  if (step.kind === 'signed_out') return <SignedOut requestId={requestId} />;
 
   const { me, request } = step;
   return (
@@ -137,6 +123,29 @@ export function CoachApprovalPage({ requestId }: { requestId: string }) {
       <div className="coach-actions">
         <button type="button" className="primary" onClick={() => void decide(true)}>Allow access</button>
         <button type="button" onClick={() => void decide(false)}>Deny</button>
+      </div>
+    </main>
+  );
+}
+
+/** Sign in, then back to this same request, with Google too once the site offers it. */
+function SignedOut({ requestId }: { requestId: string }) {
+  const problem = new URLSearchParams(window.location.search).get('signin');
+  const google = useGoogleSignIn();
+  return (
+    <main className="signin">
+      <div className="signin-card">
+        <img src="/assets/app-icon.png" alt="" width={72} height={72} />
+        <h1>Connect your AI app</h1>
+        <p className="muted">
+          {google
+            ? 'Sign in to review this request. Use the same sign-in as your Très Fort app.'
+            : 'Sign in to review this request. Use the same Apple account as the Très Fort app on your iPhone.'}
+        </p>
+        {problem && SIGNIN_PROBLEMS[problem] && <p role="alert" className="problem">{SIGNIN_PROBLEMS[problem]}</p>}
+        <a className="apple-button" href={signInHref(requestId)}><AppleLogo /> Sign in with Apple</a>
+        {google && <a className="google-button" href={signInHref(requestId, 'google')}><GoogleLogo /> Sign in with Google</a>}
+        <p className="fine">Nothing is shared until you choose Allow on the next screen.</p>
       </div>
     </main>
   );

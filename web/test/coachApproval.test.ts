@@ -17,6 +17,9 @@ describe('approving an AI app on the web', () => {
     const href = new URL(signInHref(ID), 'https://app.tresfort.app');
     expect(href.pathname).toBe('/auth/apple/start');
     expect(href.searchParams.get('return')).toBe(`/coach/authorize?request=${ID}`);
+    const google = new URL(signInHref(ID, 'google'), 'https://app.tresfort.app');
+    expect(google.pathname).toBe('/auth/google/start');
+    expect(google.searchParams.get('return')).toBe(`/coach/authorize?request=${ID}`);
   });
 
   it('names the recipient from the return address, never the app’s own name', () => {

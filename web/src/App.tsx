@@ -214,7 +214,7 @@ function takeConnectReturn(accountId: string): ConnectReturn | null {
 const CONFLICT_TEXT = 'Your plan changed in the app or with your coach. Your target drafts, edits to existing groups, and block drafts are kept. Review the latest saved values before saving again.';
 
 /** Whether the site offers Sign in with Google (the gateway knows its client ID). */
-function useGoogleSignIn(): boolean {
+export function useGoogleSignIn(): boolean {
   const [google, setGoogle] = useState(false);
   useEffect(() => {
     let live = true;
@@ -269,7 +269,7 @@ export function AppleLogo() {
 }
 
 /** Google's "G", as its sign-in branding guidelines ask for on this button. */
-function GoogleLogo() {
+export function GoogleLogo() {
   return (
     <svg aria-hidden="true" viewBox="0 0 48 48" width="18" height="18" focusable="false">
       <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
