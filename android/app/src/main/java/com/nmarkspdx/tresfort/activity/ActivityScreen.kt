@@ -64,7 +64,7 @@ fun ActivityScreen(accountId: String, state: JsonObject, access: MemberAccess, r
                 catch (_: Exception) { notice = "Activity saved. Refresh to update history." }
             }
         })
-        detail != null -> ActivityDetail(detail, access, refresh) { selected = null }
+        detail != null -> ActivityDetail(detail, state, access, refresh) { selected = null }
         health -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
             item { TextButton(onClick = { health = false }) { Text("Back to history") } }
             item { HealthPanel(access, refresh) }
@@ -147,7 +147,7 @@ private fun ManualActivity(access: MemberAccess, onBack: () -> Unit, onSaved: ()
             item { OutlinedTextField(sport, { sport = it }, label = { Text("Sport, e.g. ride or soccer") }, singleLine = true) }
             item { OutlinedTextField(date, { date = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true) }
             item { OutlinedTextField(minutes, { minutes = it }, label = { Text("Duration (minutes)") }, singleLine = true) }
-            if (sport.trim().lowercase(Locale.ROOT) in setOf("run","walk","ride","swim"))
+            if (isManualEndurance(sport))
                 item { OutlinedTextField(distance, { distance = it }, label = { Text("Distance (km, optional)") }, singleLine = true) }
             item { OutlinedTextField(title, { title = it }, label = { Text("Title (optional)") }, singleLine = true) }
         } else {
@@ -162,7 +162,7 @@ private fun ManualActivity(access: MemberAccess, onBack: () -> Unit, onSaved: ()
                 scope.launch {
                     try {
                         val saved = pending ?: run {
-                            val endurance = sport.trim().lowercase(Locale.ROOT) in setOf("run", "ride", "walk", "swim")
+                            val endurance = isManualEndurance(sport)
                             val (path, body) = manualRequest(UUID.randomUUID().toString(), date, sport, minutes,
                                 if (endurance) distance else "", title, System.currentTimeMillis())
                             val envelope = buildJsonObject { put("path", path); put("body", body) }
@@ -175,11 +175,12 @@ private fun ManualActivity(access: MemberAccess, onBack: () -> Unit, onSaved: ()
                         onSaved()
                     } catch (e: CancellationException) { throw e }
                     catch (e: ApiException) {
-                        if (e.status == 400 || e.status == 422) {
+                        if (e.status == 400 || e.status == 422 || e.code in setOf("intervals_not_connected", "intervals_write_forbidden")) {
                             withContext(Dispatchers.IO) { store.delete(key) }
                             pending = null
                         }
-                        message = e.code?.replace('_', ' ') ?: "Couldn’t confirm the activity. Retry when connected."
+                        message = if (e.code == "intervals_not_connected") "Connect intervals.icu in Connections to log a run, ride, swim or walk."
+                            else e.code?.replace('_', ' ') ?: "Couldn’t confirm the activity. Retry when connected."
                     } catch (e: Exception) { message = e.message ?: "Couldn’t save the activity." }
                     finally { busy = false }
                 }
@@ -194,7 +195,7 @@ private suspend fun optionalDetail(access: MemberAccess, path: String): JsonObje
 } catch (e: ApiException) { if (e.status == 404) null else throw e }
 
 @Composable
-private fun ActivityDetail(item: ActivityItem, access: MemberAccess, refresh: suspend () -> Unit, back: () -> Unit) {
+private fun ActivityDetail(item: ActivityItem, state: JsonObject, access: MemberAccess, refresh: suspend () -> Unit, back: () -> Unit) {
     val row = item.row
     val path = "/api/activities/" + Uri.encode(item.id)
     var stream by remember(item.id) { mutableStateOf<JsonObject?>(null) }
@@ -222,7 +223,8 @@ private fun ActivityDetail(item: ActivityItem, access: MemberAccess, refresh: su
             Text("${item.date} · ${item.source}")
             val seconds = row.number("moving_time_sec") ?: row.number("elapsed_time_sec")
                 ?: row.number("duration_s") ?: row.number("duration_minutes")?.times(60)
-            seconds?.let { Text("Duration  ${duration(it)}") }
+            if (item.id.startsWith("session:") && !item.external) CompletedWorkout(item, state, access)
+            else seconds?.let { Text("Duration  ${duration(it)}") }
             row.number("distance_m")?.let { Text(String.format(Locale.getDefault(), "Distance  %.2f km", it / 1000)) }
             row.number("average_hr")?.let { Text("Average heart rate  ${it.toInt()} bpm") }
             row.number("average_watts")?.let { Text("Average power  ${it.toInt()} W") }

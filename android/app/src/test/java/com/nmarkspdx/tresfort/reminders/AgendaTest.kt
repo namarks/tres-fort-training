@@ -9,7 +9,7 @@ class AgendaTest {
     private val today = LocalDate.of(2026, 11, 30)
     private val now = today.atStartOfDay(ZoneId.of("America/Los_Angeles"))
     private val preferences = ReminderTimes(scheduled = true, evening = true)
-    private fun snapshot(sessions: String = "[]", activities: String = "[]"): TrainingSnapshot {
+    private fun snapshot(sessions: String = "[]", activities: String = "[]", external: String = "[]"): TrainingSnapshot {
         val state = Json.parseToJsonElement("""{
             "plan":{"id":"plan","user_id":"member","version":1,
                 "workouts":[{"id":"a","name":"Strength","exercises":[{"id":"squat"}]},
@@ -17,7 +17,7 @@ class AgendaTest {
                 "schedule":{"week":{"mon":"a","tue":"a"},"extras":{"mon":["b"]},
                             "times":{"mon":{"a":"09:30"}}}},
             "plan_version":1,"server_time":${now.toInstant().toEpochMilli()},
-            "sessions":$sessions,"activities":$activities,"sets":[],"external_events":[],"external_activities":[]
+            "sessions":$sessions,"activities":$activities,"sets":[],"external_events":[],"external_activities":$external
         }""").jsonObject
         return TrainingSnapshot.merge("member", null, state)
     }
@@ -40,6 +40,11 @@ class AgendaTest {
         val data = agenda(snapshot(sessions, activities), now, preferences)
         assertEquals("Workout complete", data.summary)
         assertTrue(localAlerts(data).isEmpty())
+    }
+
+    @Test fun privateProviderCompletionsDoNotChangeWidgetOrReminderBehavior() {
+        val external = """[{"id":"r","user_id":"member","synced_at":1,"date":"$today","kind":"run","source":"garmin","name":"Private run"}]"""
+        assertEquals(agenda(snapshot(), now, preferences), agenda(snapshot(external = external), now, preferences))
     }
 
     @Test fun oldSnapshotsAndSignedOutStateDoNotAdvertisePlans() {

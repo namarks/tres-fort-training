@@ -19,7 +19,7 @@ import {
   consumeGarminOAuthState, createGarminOAuthCompletion, createGarminOAuthState, finishGarminOAuth, writeAudit,
 } from '../db';
 import {
-  exchangeGarminCode, fetchGarminPermissions, fetchGarminUserId, garminAuthorizeUrl, garminCodeChallenge,
+  exchangeGarminCode, fetchGarminPermissions, fetchGarminUserId, garminAuthorizeUrl, garminCodeChallenge, garminStartAvailable,
 } from '../garmin';
 import type { Fetcher } from '../intervals';
 
@@ -46,7 +46,7 @@ function failure(detail: string): string {
 }
 
 garminAuthRoutes.post('/start', requireAppJwt, async (c) => {
-  if (!c.env.GARMIN_CLIENT_ID || !c.env.GARMIN_CLIENT_SECRET || !c.env.GARMIN_PUSH_SECRET) {
+  if (!garminStartAvailable(c.env, c.get('appClient'))) {
     return c.json({ error: 'garmin_not_configured' }, 503);
   }
   const sessionId = c.get('appSessionId');
@@ -85,6 +85,9 @@ garminAuthRoutes.get('/callback', async (c) => {
 });
 
 garminAuthRoutes.post('/finish', bodyLimit({ maxSize: 1024 }), requireAppJwt, async (c) => {
+  if (c.get('appClient') === 'android' && !garminStartAvailable(c.env, 'android')) {
+    return c.json({ error: 'garmin_not_configured' }, 503);
+  }
   const body: unknown = await c.req.json().catch(() => null);
   if (!body || typeof body !== 'object' || Array.isArray(body)
       || Object.keys(body).some(key => key !== 'completion') || typeof (body as { completion?: unknown }).completion !== 'string') {

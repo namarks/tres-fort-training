@@ -32,7 +32,7 @@ class MemberLinksTest {
             parseMemberLink("tresfort://intervals-connected?error=denied"))
         assertEquals(MemberLink.Connection(Provider.WHOOP, null),
             parseMemberLink("tresfort://whoop-connected?completion=$completion&completion=$completion"))
-        assertNull(parseMemberLink("tresfort://garmin-connected?completion=$completion"))
+        assertNull(parseMemberLink("tresfort://unknown-connected?completion=$completion"))
         assertNull(parseMemberLink("tresfort://whoop-connected/other?completion=$completion"))
         assertFalse(Provider.WHOOP.accepts("https://api.prod.whoop.com.example/oauth/oauth2/auth"))
         assertTrue(Provider.INTERVALS.accepts("https://intervals.icu/oauth/authorize?state=x"))

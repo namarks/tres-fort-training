@@ -542,9 +542,10 @@ production web bundle or API version.
   use and phone-sized layouts beyond "usable".
 - The Android app uses Google sign-in only (owner, 2026-11-30). The web
   supports Sign in with Apple and gains Google sign-in under
-  [Tres Fort on Android, P1](../android-app/plan.md#phases). The planned web
-  "Sign-in methods" setting lets an existing Apple member link Google to
-  their account before signing in on Android. Linking requires a signed-in
+  [Tres Fort on Android, P1](../android-app/plan.md#phases). Settings →
+  "Sign-in methods" lets an existing Apple member link Google to their
+  account before signing in on Android, and a Google sign-in with no
+  account asks before creating one. Linking requires a signed-in
   member and a verified identity because email addresses can differ.
 - People without an iPhone (owner reviewed 2026-11-16, decided to leave it
   for now; since 2026-11-29 [Tres Fort on Android](../android-app/plan.md)

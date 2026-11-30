@@ -5,7 +5,8 @@ import java.net.URLDecoder
 
 internal enum class Provider(val label: String, val key: String, val authorization: String) {
     INTERVALS("Intervals.icu", "intervals", "https://intervals.icu/oauth/authorize"),
-    WHOOP("WHOOP", "whoop", "https://api.prod.whoop.com/oauth/oauth2/auth");
+    WHOOP("WHOOP", "whoop", "https://api.prod.whoop.com/oauth/oauth2/auth"),
+    GARMIN("Garmin Connect", "garmin", "https://connect.garmin.com/oauth2Confirm");
 
     fun accepts(url: String): Boolean = runCatching {
         val uri = URI(url)
@@ -18,7 +19,7 @@ internal enum class Provider(val label: String, val key: String, val authorizati
 internal sealed interface MemberLink {
     data class Invite(val code: String) : MemberLink
     data class Coach(val request: String) : MemberLink
-    data class Connection(val provider: Provider, val completion: String?) : MemberLink
+    data class Connection(val provider: Provider, val completion: String?, val denied: Boolean = false) : MemberLink
 }
 
 internal val invitePattern = Regex("[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}")
@@ -38,6 +39,16 @@ internal fun parseMemberLink(value: String): MemberLink? = runCatching {
     }
     if (uri.scheme == "tresfort" && uri.rawPath.isNullOrEmpty()) {
         val provider = Provider.entries.firstOrNull { uri.host == it.key + "-connected" } ?: return null
+        if (provider == Provider.GARMIN) {
+            val field = query.singleOrNull() ?: return null
+            if ('&' in uri.rawQuery.orEmpty()) return null
+            return when (field.first) {
+                "completion" -> field.second.takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) }
+                    ?.let { MemberLink.Connection(provider, it) }
+                "error" -> MemberLink.Connection(provider, null, field.second == "access_denied")
+                else -> null
+            }
+        }
         return MemberLink.Connection(provider, one("completion")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) })
     }
     null

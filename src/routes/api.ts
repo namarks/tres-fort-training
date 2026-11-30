@@ -10,6 +10,7 @@ import { issueAppJwt, requireAppJwt } from '../auth';
 import { ownerDiagnosticsRoutes } from './diagnostics';
 import { PROBLEM_REPORT_LIMITS, parseProblemReport, screenshotType } from '../problemReports';
 import { submitProblemReport } from '../db';
+import { garminStartAvailable } from '../garmin';
 import { planForCapabilities, readCapabilities } from '../exerciseGroupViews';
 import { isEffort, type Sample } from '../trainingLoad';
 import { parseFit, FitParseError, type FitActivity } from '../fitFile';
@@ -2316,7 +2317,10 @@ apiRoutes.put('/me/training-profile', async (c) => {
 // the connection and disconnect it. Workouts arrive by Garmin's push.
 apiRoutes.get('/me/garmin', async (c) => {
   c.header('Cache-Control', 'no-store');
-  return c.json(await getGarminStatus(c.env.DB, c.env, c.get('userId')));
+  const status = await getGarminStatus(c.env.DB, c.env, c.get('userId'));
+  return c.json(c.get('appClient') === 'android'
+    ? { ...status, android_available: garminStartAvailable(c.env, 'android') }
+    : status);
 });
 
 apiRoutes.delete('/me/garmin', async (c) => {

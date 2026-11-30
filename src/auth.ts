@@ -243,11 +243,7 @@ export const requireAppJwt = createMiddleware<HonoEnv>(async (c, next) => {
   const tz = c.req.header('X-Device-TZ');
   if (tz) await setUserTimezoneIfChanged(c.env.DB, c.get('userId'), tz);
   // Which client and app build the member uses, for the owner's Members page
-  // (migration 0078). Throttled per isolate and best-effort: it never fails
-  // the request. The build comes from the User-Agent every iOS build sends.
-  // The Members page does not count the Android app yet (android-app P7).
-  if (principal.client !== 'android') {
-    await recordAppUse(c.env.DB, c.get('userId'), principal.client, c.req.header('User-Agent'));
-  }
+  // Throttled per isolate. A missing usage migration never blocks the request.
+  await recordAppUse(c.env.DB, c.get('userId'), principal.client, c.req.header('User-Agent'));
   await next();
 });

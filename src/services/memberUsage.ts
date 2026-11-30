@@ -6,8 +6,8 @@
  * Two halves:
  *
  *  - `recordAppUse` keeps the smallest trace of a signed-in request
- *    (migration 0078): the member, the client (the iOS app, the web app or
- *    an AI coaching connection), the app's build and iOS version read from
+ *    (migration 0078): the member, the client (the iOS or Android app, the web app or
+ *    an AI coaching connection), the app's build and OS version read from
  *    the request's standard User-Agent, and the UTC day. It writes at most
  *    once per member, client and build every few minutes per isolate, never
  *    fails the request, and stores no path, IP address or training data.
@@ -26,7 +26,7 @@ import { parsePlanMeta } from '../types';
  * repeated here so this module imports no service). */
 const TRES_FORT_ACTIVITY_PREFIX = 'tresfort:activity:';
 
-export type AppUseClient = 'ios' | 'web' | 'coach';
+export type AppUseClient = 'ios' | 'android' | 'web' | 'coach';
 
 /** Sources whose data stays out of every count (license terms). */
 const EXCLUDED_SOURCES_SQL = "('garmin','whoop')";
@@ -67,6 +67,14 @@ export function parseIosUserAgent(userAgent: string | null | undefined): { build
   return { build: app ? app[1]! : null, osVersion };
 }
 
+/** Only store the numeric fields sent by the Android app. */
+export function parseAndroidUserAgent(userAgent: string | null | undefined): { build: string | null; osVersion: string | null } {
+  const match = /^TresFort\/([1-9]\d{0,9}) Android\/([1-9]\d{0,2})$/.exec(userAgent ?? '');
+  return match && Number(match[1]) <= 2_100_000_000
+    ? { build: match[1]!, osVersion: `Android API ${match[2]}` }
+    : { build: null, osVersion: null };
+}
+
 /**
  * Record that a member used a client now. Best-effort: a failure (such as
  * the migration not applied yet) is logged and swallowed, never thrown.
@@ -78,7 +86,8 @@ export async function recordAppUse(
   userAgent: string | null | undefined,
   now = Date.now(),
 ): Promise<void> {
-  const parsed = client === 'ios' ? parseIosUserAgent(userAgent) : { build: null, osVersion: null };
+  const parsed = client === 'ios' ? parseIosUserAgent(userAgent)
+    : client === 'android' ? parseAndroidUserAgent(userAgent) : { build: null, osVersion: null };
   const build = parsed.build ?? '';
   const day = new Date(now).toISOString().slice(0, 10);
   // The day is in the key so the first use after UTC midnight always lands.
@@ -154,6 +163,7 @@ function utcDay(ms: number): string {
 const SOURCE_KEYS: Record<string, string> = {
   recording: 'runs_recorded',
   healthkit: 'apple_health_workouts',
+  health_connect: 'health_connect_workouts',
   fit: 'fit_imports',
   intervals: 'intervals_activities',
 };
@@ -292,7 +302,10 @@ export async function memberUsage(
     for (const b of builds) trackingSince = trackingSince === null ? b.first_seen_at : Math.min(trackingSince, b.first_seen_at);
     const lastSeen = (client: AppUseClient) =>
       maxOf(...builds.filter((b) => b.client === client).map((b) => b.last_seen_at));
-    const latestIos = builds.find((b) => b.client === 'ios') ?? null;
+    const latestBuild = (client: 'ios' | 'android') => {
+      const b = builds.find((row) => row.client === client);
+      return b ? { build: b.build, os_version: b.os_version, last_seen_at: b.last_seen_at } : null;
+    };
     const clientDays = Object.fromEntries((activeByClient.get(id) ?? []).map((r) => [String(r.client), num(r.days)]));
 
     const sources = Object.fromEntries((activitySources.get(id) ?? []).map((r) => [String(r.source), r]));
@@ -319,9 +332,10 @@ export async function memberUsage(
       is_owner: id === ownerId,
       is_test_member: typeof user.apple_sub === 'string' && user.apple_sub.startsWith(testMemberPrefix),
       joined_at: num(user.created_at),
-      last_seen_at: maxOf(lastSeen('ios'), lastSeen('web'), lastSeen('coach')),
+      last_seen_at: maxOf(...builds.map((b) => b.last_seen_at)),
       app: {
-        ios: latestIos && { build: latestIos.build, os_version: latestIos.os_version, last_seen_at: latestIos.last_seen_at },
+        ios: latestBuild('ios'),
+        android: latestBuild('android'),
         web_last_seen_at: lastSeen('web'),
         coach_last_seen_at: lastSeen('coach'),
       },
@@ -329,6 +343,7 @@ export async function memberUsage(
       active_days: {
         any: num(activeDays.get(id)?.days),
         ios: clientDays.ios ?? 0,
+        android: clientDays.android ?? 0,
         web: clientDays.web ?? 0,
         coach: clientDays.coach ?? 0,
       },
@@ -342,7 +357,7 @@ export async function memberUsage(
         sets_logged: num(set?.recent),
         ...sourceCounts('recent'),
         manual_activities: num(manual.get(id)?.recent) + num(sources.by_hand?.recent),
-        plan_changes: { app: edits.ios ?? 0, web: edits.web ?? 0, coach: edits.mcp ?? 0 },
+        plan_changes: { app: (edits.ios ?? 0) + (edits.android ?? 0), web: edits.web ?? 0, coach: edits.mcp ?? 0 },
         coach_changes: num(coachChanges.get(id)?.n),
         problem_reports: num(reports.get(id)?.n),
       },
@@ -359,6 +374,7 @@ export async function memberUsage(
         event: Boolean(meta?.race),
         groups: num(groups.get(id)?.n),
         apple_health: num(sources.healthkit?.total) > 0,
+        health_connect: num(sources.health_connect?.total) > 0,
         apple_health_group_sharing: user.share_health_activities === 1,
         // An expired or revoked credential clears the athlete id and sets the
         // error, so the error comes first (as on the member's Profile).

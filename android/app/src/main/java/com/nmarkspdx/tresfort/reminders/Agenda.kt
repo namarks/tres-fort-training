@@ -25,8 +25,12 @@ internal fun agenda(snapshot: TrainingSnapshot?, now: ZonedDateTime, times: Remi
     val days = snapshot.calendar(today, minOf(today.plusDays(13), lastDay), today)
     val workouts = plan.rows("workouts").associateBy { it.str("id") }
     val scheduleTimes = (plan["schedule"] as? JsonObject)?.get("times") as? JsonObject
-    val activities = (snapshot.state.rows("activities") + snapshot.state.rows("external_activities"))
-        .groupBy { it.str("date") }
+    // A widget is outside the signed-in app. Derive it from the member’s plan and eligible
+    // completions, without using private Garmin or WHOOP measurements or activity titles.
+    val visibleActivities = snapshot.state.rows("external_activities").filterNot {
+        it.str("source") in setOf("garmin", "whoop")
+    }
+    val activities = (snapshot.state.rows("activities") + visibleActivities).groupBy { it.str("date") }
     val alerts = sortedSetOf<Long>()
     var summary = "Open Très Fort"
     for (day in days) {

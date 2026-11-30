@@ -28,40 +28,55 @@ import kotlinx.serialization.json.*
 internal fun JsonObject.records(key: String): List<JsonObject> =
     (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
-private data class AgendaEntry(val title: String, val label: String, val workout: JsonObject? = null, val slot: Int? = null, val canStart: Boolean = false)
+internal data class AgendaEntry(val title: String, val label: String, val workout: JsonObject? = null, val slot: Int? = null, val canStart: Boolean = false)
 internal typealias StartWorkout = (date: LocalDate, workout: JsonObject, slot: Int?) -> Unit
 private fun String.words() = replace('_', ' ').replaceFirstChar { it.titlecase() }
 
-private fun TrainingSnapshot.entries(day: CalendarDay): List<AgendaEntry> = buildList {
-    fun addWorkout(id: String?, status: String, slot: Int?) {
-        val workout = id?.let { workoutOn(it, day.date) }
-        if (workout == null && id == null && status !in setOf("completed", "in_progress")) return
-        val exercises = workout?.records("exercises")
-        val count = exercises?.size
-        val label = listOfNotNull(status.words(), count?.let { if (it == 1) "1 exercise" else "$it exercises" }).joinToString(" · ")
-        add(AgendaEntry(workout?.text("name") ?: "Workout", label, workout, slot, status == "in_progress" || (day.date == LocalDate.now() && status == "planned")))
-    }
-    if (day.workoutId != null || day.primary != null) {
-        addWorkout(day.workoutId, if (day.status == "projected") "planned" else day.status, 0)
-    }
-    day.additional.forEach { addWorkout(it.text("workout_id"), it.text("status") ?: "planned", it.text("slot")?.toIntOrNull()) }
-    day.pendingExtras.forEach { addWorkout(it, "planned", null) }
-    val actuals = state.records("external_activities").filter { it.text("date") == day.date.toString() }
-    for (item in day.items) {
-        val actual = actuals.firstOrNull { it.text("id") == item.id }
-        val attribution = actual?.text("source_attribution")
-        val label = listOfNotNull(if (item.completed) "Completed" else "Planned",
-            item.durationSeconds?.let { "${it / 60} min" }, attribution).joinToString(" · ")
-        add(AgendaEntry(item.title?.takeIf(String::isNotBlank) ?: item.kind.words(), label))
-    }
-    if (day.date == LocalDate.now()) {
-        actuals.filter { row -> day.items.none { it.completed && it.id == row.text("id") } }.forEach { row ->
-            add(AgendaEntry(row.text("name") ?: row.text("sport")?.words() ?: "Activity",
-                listOfNotNull("Completed", row.text("source_attribution")).joinToString(" · ")))
+private fun JsonObject.attribution(): String? = text("source_attribution")
+    ?: "Garmin".takeIf { text("source") == "garmin" }
+
+internal class TrainingAgenda(private val snapshot: TrainingSnapshot, private val today: LocalDate) {
+    private val manualByDate = snapshot.state.records("activities").groupBy { it.text("date") }
+    private val externalByDate = snapshot.state.records("external_activities").groupBy { it.text("date") }
+
+    fun hasTraining(date: LocalDate, day: CalendarDay?): Boolean =
+        date.toString() in manualByDate || (day != null && day.status !in setOf("rest", "unavailable"))
+
+    fun dateLabel(date: LocalDate, day: CalendarDay?): String = listOfNotNull(day?.status?.words(),
+        if (date.toString() in manualByDate) "Logged activity" else null).joinToString(", ").ifBlank { "No training" }
+
+    fun entries(date: LocalDate, day: CalendarDay?): List<AgendaEntry> = buildList {
+        fun addWorkout(id: String?, status: String, slot: Int?) {
+            val workout = id?.let { snapshot.workoutOn(it, date) }
+            if (workout == null && id == null && status !in setOf("completed", "in_progress")) return
+            val exercises = workout?.records("exercises")
+            val count = exercises?.size
+            val label = listOfNotNull(status.words(), count?.let { if (it == 1) "1 exercise" else "$it exercises" }).joinToString(" · ")
+            add(AgendaEntry(workout?.text("name") ?: "Workout", label, workout, slot, status == "in_progress" || (date == today && status == "planned")))
         }
-    }
-    state.records("activities").filter { it.text("date") == day.date.toString() }.forEach { row ->
-        add(AgendaEntry(row.text("title") ?: row.text("type")?.words() ?: "Activity", "Logged"))
+        if (day != null && (day.workoutId != null || day.primary != null)) {
+            addWorkout(day.workoutId, if (day.status == "projected") "planned" else day.status, 0)
+        }
+        day?.additional.orEmpty().forEach { addWorkout(it.text("workout_id"), it.text("status") ?: "planned", it.text("slot")?.toIntOrNull()) }
+        day?.pendingExtras.orEmpty().forEach { addWorkout(it, "planned", null) }
+        val actuals = externalByDate[date.toString()].orEmpty()
+        val items = day?.items.orEmpty()
+        for (item in items) {
+            val actual = actuals.firstOrNull { it.text("id") == item.id }
+            val attribution = actual?.attribution()
+            val label = listOfNotNull(if (item.completed) "Completed" else "Planned",
+                item.durationSeconds?.let { "${it / 60} min" }, attribution).joinToString(" · ")
+            add(AgendaEntry(item.title?.takeIf(String::isNotBlank) ?: item.kind.words(), label))
+        }
+        if (date == today) {
+            actuals.filter { row -> items.none { it.completed && it.id == row.text("id") } }.forEach { row ->
+                add(AgendaEntry(row.text("name") ?: row.text("sport")?.words() ?: "Activity",
+                    listOfNotNull("Completed", row.attribution()).joinToString(" · ")))
+            }
+        }
+        manualByDate[date.toString()].orEmpty().forEach { row ->
+            add(AgendaEntry(row.text("title") ?: row.text("type")?.words() ?: "Activity", "Logged"))
+        }
     }
 }
 
@@ -78,10 +93,12 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
     val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val days = remember(snapshot, today) { snapshot.calendar(monday, today.plusDays(28), today).associateBy { it.date } }
     val day = days[today]
-    val agenda = remember(snapshot, day) { day?.let { snapshot.entries(it) }.orEmpty() }
+    val calendarAgenda = remember(snapshot, today) { TrainingAgenda(snapshot, today) }
+    val agenda = remember(calendarAgenda, day) { calendarAgenda.entries(today, day) }
     val next = agenda.firstOrNull { it.label.startsWith("In progress") || it.label.startsWith("Planned") }
     val upcoming = remember(snapshot, today) {
-        days.values.filter { it.date > today }.map { it.date to snapshot.entries(it) }.filter { it.second.isNotEmpty() }.take(3)
+        days.values.asSequence().filter { it.date > today }.map { it.date to calendarAgenda.entries(it.date, it) }
+            .filter { it.second.isNotEmpty() }.take(3).toList()
     }
     var details by remember(snapshot) { mutableStateOf<AgendaEntry?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -126,13 +143,13 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
                     (0L..6L).forEach { offset ->
                         val date = monday.plusDays(offset)
                         val scheduled = days[date]
-                        val desc = scheduled?.status?.words() ?: "No training"
+                        val desc = calendarAgenda.dateLabel(date, scheduled)
                         Column(Modifier.width(48.dp).clickable { openCalendar(date) }.semantics(mergeDescendants = true) {
                             contentDescription = "${date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))}, $desc"
                         }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = MaterialTheme.typography.labelSmall)
                             Text(date.dayOfMonth.toString(), fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal)
-                            if (scheduled != null && scheduled.status !in setOf("rest","unavailable"))
+                            if (calendarAgenda.hasTraining(date, scheduled))
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                         }
                     }
@@ -159,6 +176,7 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
     val month = YearMonth.from(selected)
     val days = remember(snapshot, month, today) { snapshot.calendar(month.atDay(1), month.atEndOfMonth(), today).associateBy { it.date } }
     val day = days[selected]
+    val calendarAgenda = remember(snapshot, today) { TrainingAgenda(snapshot, today) }
     var details by remember(snapshot, selected) { mutableStateOf<AgendaEntry?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
         item {
@@ -180,24 +198,25 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
                         if (number !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f))
                         else {
                             val date = month.atDay(number)
-                            val status = days[date]?.status
+                            val cell = days[date]
+                            val isSelected = date == selected
                             Column(Modifier.weight(1f).heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
                                 .background(if (date == selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
                                 .clickable { onDate(date) }.clearAndSetSemantics {
-                                    contentDescription = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) + ", " + (status?.words() ?: "No training")
-                                    this.selected = date == selected
+                                    contentDescription = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) + ", " + calendarAgenda.dateLabel(date, cell)
+                                    this.selected = isSelected
                                     onClick { onDate(date); true }
                                 }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 val ink = if (date == selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onBackground
                                 Text(number.toString(), color = ink, fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal)
-                                if (status != null && status !in setOf("rest","unavailable")) Box(Modifier.size(5.dp).clip(CircleShape).background(ink))
+                                if (calendarAgenda.hasTraining(date, cell)) Box(Modifier.size(5.dp).clip(CircleShape).background(ink))
                             }
                         }
                     }
                 }
             }
             SectionTitle(selected.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)))
-            val entries = day?.let { snapshot.entries(it) }.orEmpty()
+            val entries = calendarAgenda.entries(selected, day)
             if (entries.isEmpty()) Text(emptyLabel(day), Modifier.padding(12.dp))
             else Agenda(entries) { details = it }
         }

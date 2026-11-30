@@ -5,6 +5,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.aggregate.AggregateMetric
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.ExerciseSessionRecord.Companion as Exercise
 import androidx.health.connect.client.records.ExerciseSegment.Companion as Segment
 import androidx.health.connect.client.records.metadata.DataOrigin
@@ -27,6 +28,14 @@ internal val workoutPermissions = setOf(
     CyclingPedalingCadenceRecord::class, TotalCaloriesBurnedRecord::class, ElevationGainedRecord::class,
 ).map { HealthPermission.getReadPermission(it) }.toSet()
 internal val weightPermission = HealthPermission.getReadPermission(WeightRecord::class)
+
+// Direct Garmin/WHOOP workouts have dedicated, member-only provider paths.
+internal fun eligibleOrigin(origin: String, ownPackage: String, manufacturer: String?, model: String?): Boolean {
+    if (origin == ownPackage || origin == "com.garmin.android.apps.connectmobile" || origin == "com.whoop.android") return false
+    return listOfNotNull(manufacturer, model).none { label ->
+        label.contains("Garmin", ignoreCase = true) || label.contains("WHOOP", ignoreCase = true)
+    }
+}
 
 internal data class RouteChoice(val recordId: String, val remoteId: String, val label: String)
 internal data class ImportResult(val count: Int, val routes: List<RouteChoice>)
@@ -157,7 +166,7 @@ private fun ExerciseSessionRecord.swimDetail(): JsonObject {
 
 internal suspend fun importRecentWorkouts(
     context: Context, access: MemberAccess, onProgress: (Int) -> Unit,
-): ImportResult {
+): ImportResult = withContext(Dispatchers.IO) {
     val client = HealthConnectClient.getOrCreate(context)
     val granted = client.permissionController.getGrantedPermissions()
     fun allowed(type: KClass<out Record>) = HealthPermission.getReadPermission(type) in granted
@@ -168,7 +177,8 @@ internal suspend fun importRecentWorkouts(
     client.records(ExerciseSessionRecord::class, TimeRangeFilter.between(end.minus(Duration.ofDays(30)), end)) { sessions ->
         for (session in sessions) {
             val origin = session.metadata.dataOrigin.packageName
-            if (origin == context.packageName || origin == "com.garmin.android.apps.connectmobile" || origin == "com.whoop.android") continue
+            val device = session.metadata.device
+            if (!eligibleOrigin(origin, context.packageName, device?.manufacturer, device?.model)) continue
             if (session.endTime > end || session.endTime <= session.startTime) continue
             val id = UUID.nameUUIDFromBytes((origin + ":" + session.metadata.id).toByteArray(Charsets.UTF_8)).toString()
             val sport = sportForExercise(session.exerciseType)
@@ -215,10 +225,11 @@ internal suspend fun importRecentWorkouts(
             access.request("POST", "/api/activities/health-connect", payload)
             if (session.exerciseRouteResult !is ExerciseRouteResult.NoData)
                 choices += RouteChoice(session.metadata.id, id, "${date} · ${session.title ?: sport}")
-            onProgress(++count)
+            count++
+            withContext(Dispatchers.Main.immediate) { onProgress(count) }
         }
     }
-    return ImportResult(count, choices.sortedByDescending { it.label })
+    ImportResult(count, choices.sortedByDescending { it.label })
 }
 
 internal suspend fun latestWeightKg(context: Context): Double? {

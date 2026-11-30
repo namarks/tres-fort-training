@@ -115,6 +115,8 @@ p { margin: 0 0 0.75rem; }
   font-weight: 600; font-size: 1rem; text-decoration: none;
 }
 .google-button:hover { border-color: var(--muted); }
+.no-account { margin-bottom: 0.75rem; }
+.no-account .google-button { border-color: var(--accent); }
 
 /* ---- shell ------------------------------------------------------------ */
 .topbar {

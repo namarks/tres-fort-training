@@ -41,8 +41,14 @@ internal data class AppState(
 
 internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
-private class Login(val id: String, @Volatile var jwt: String, @Volatile var deletionKey: String? = null) {
-    fun encode() = buildJsonObject { put("id", id); put("jwt", jwt); deletionKey?.let { put("deletion_key", it) } }
+private class Login(val id: String, @Volatile var jwt: String, @Volatile var deletionKey: String? = null,
+                    @Volatile var reauthenticateDeletion: Boolean = false) {
+    fun encode() = buildJsonObject {
+        put("id", id)
+        put("jwt", jwt)
+        deletionKey?.let { put("deletion_key", it) }
+        if (reauthenticateDeletion) put("deletion_reauthenticate", true)
+    }
 }
 
 internal class TrainingStore private constructor(private val context: Context) {
@@ -87,7 +93,10 @@ internal class TrainingStore private constructor(private val context: Context) {
                         TrainingReminders.refresh(context)
                     }
                     if (saved == null || loggingOut) model.value = AppState(starting = false)
-                    else install(login(saved.text("id"), saved.text("jwt")).apply { deletionKey = saved.text("deletion_key") }, persist = false)
+                    else install(login(saved.text("id"), saved.text("jwt")).apply {
+                        deletionKey = saved.text("deletion_key")
+                        reauthenticateDeletion = saved.text("deletion_reauthenticate") == "true"
+                    }, persist = false)
                 }
             } catch (_: Exception) {
                 withContext(Dispatchers.IO) { TrainingReminders.refresh(context) }
@@ -193,7 +202,7 @@ internal class TrainingStore private constructor(private val context: Context) {
                     model.update { it.copy(snapshot = snapshot, fresh = true, busy = false, message = null) }
                 }
             } catch (e: Exception) {
-                if (model.value.access === access) model.update {
+                if (model.value.access === access && session.deletionKey == null) model.update {
                     it.copy(busy = false, fresh = false, message = if (it.snapshot == null)
                         "Couldn’t load your training. Check your connection and try again."
                     else "Showing saved training. Refresh to check for changes.")
@@ -227,18 +236,19 @@ internal class TrainingStore private constructor(private val context: Context) {
         changes.withLock {
             check(active === old && model.value.access === access) { "Account changed." }
             var key = old.deletionKey
-            if (key == null) {
+            if (key == null || old.reauthenticateDeletion) {
                 val fresh = googleSession(activity, create = false)
                 if (fresh.id != old.id) {
                     scope.launch { runCatching { WorkerHttp.send("POST", "/auth/logout", fresh.jwt, fresh.id, null) } }
                     throw IllegalArgumentException("Select the Google account linked to your current Très Fort account.")
                 }
-                key = UUID.randomUUID().toString()
+                key = key ?: UUID.randomUUID().toString()
                 val durable = Login(old.id, fresh.jwt, key)
                 withContext(NonCancellable + Dispatchers.IO) {
                     storage.write("login", durable.encode())
                     old.jwt = fresh.jwt
                     old.deletionKey = durable.deletionKey
+                    old.reauthenticateDeletion = false
                     RunRecordingService.suspendAccount(context, old.id)
                     dismissLiftNotifications(context, old.id)
                     TrainingReminders.refresh(context)
@@ -254,11 +264,10 @@ internal class TrainingStore private constructor(private val context: Context) {
                         // The Worker accepts an expired token for an existing deletion receipt.
                         // An authoritative 401 permits a new same-account confirmation next time.
                         withContext(NonCancellable + Dispatchers.IO) {
-                            storage.write("login", Login(old.id, old.jwt).encode())
-                            old.deletionKey = null
+                            storage.write("login", Login(old.id, old.jwt, key, reauthenticateDeletion = true).encode())
+                            old.reauthenticateDeletion = true
                         }
-                        model.update { it.copy(deletionPending = false) }
-                        throw IOException("Sign in again to confirm account deletion.", e)
+                        throw IOException("Confirm your Google account on the next retry.", e)
                     }
                     throw e
                 }

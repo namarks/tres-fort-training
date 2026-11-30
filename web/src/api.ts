@@ -14,6 +14,7 @@ import type { CatalogExercise } from './editing';
 import type { ProgramBody } from './blocks';
 import type { ActivityRouteResponse } from './routeMap';
 import type { ActivitySwimResponse } from './swimDetail';
+import type { SignInIdentity } from './signInMethods';
 import type { ActivityStreamsResponse } from './activityCharts';
 import type { PartnerWorkoutInput, PartnerSlot } from '../../src/partnerTraining';
 
@@ -414,6 +415,11 @@ export async function decideCoachRequest(id: string, allow: boolean, account: st
 }
 
 // ---- Settings: connections and AI coach --------------------------------------
+
+export const fetchSignIns = async (accountId: string) =>
+  (await getJson<{ identities: SignInIdentity[] }>('/account/sign-ins', accountId)).identities;
+export const removeGoogleSignIn = (accountId: string) =>
+  request<{ identities: SignInIdentity[] }>('DELETE', '/account/sign-ins/google', undefined, accountId);
 
 export const fetchWhoopStatus = (accountId: string) => getJson<WhoopStatus>('/api/me/whoop', accountId);
 export const fetchCoachGrants = async (accountId: string) => (await getJson<{ grants: CoachGrant[] }>('/api/me/coach-grants', accountId)).grants;

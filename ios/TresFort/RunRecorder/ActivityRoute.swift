@@ -338,7 +338,7 @@ extension ExternalActivity {
     /// intervals.icu runs whose device kept a GPS track and Apple Health runs
     /// whose route the app sent (run-recorder P6).
     var mayHaveRoute: Bool {
-        (kind == "run" && ["recording", "intervals", "healthkit"].contains(source))
+        source == "health_connect" || (kind == "run" && ["recording", "intervals", "healthkit"].contains(source))
             // An open-water swim's track (sport-activities P4): the Apple
             // Health route the app sent, also behind the intervals.icu or
             // `.fit` copy it was matched to, or intervals.icu's own track.

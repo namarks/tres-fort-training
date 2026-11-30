@@ -1,5 +1,6 @@
 package com.nmarkspdx.tresfort.lifting
 
+import com.nmarkspdx.tresfort.core.PlanRules
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -44,6 +45,9 @@ internal data class LiftJournal(
     val timedUntil: Long = 0,
     val finished: Boolean = false,
     val drafts: Map<String, String> = emptyMap(),
+    val baseWorkout: JsonObject? = null,
+    val program: JsonObject? = null,
+    val feedbackBaseline: JsonObject? = null,
 ) {
     val slots get() = workout.rows("exercises").sortedBy { it.long("order_index") }
     val closing get() = finished || operations.any { it.action == "finish" || it.action == "discard" }
@@ -53,9 +57,20 @@ internal data class LiftJournal(
         row.string("workout_id") == workout.id() && row.string("kind") != "freestyle"
 
     // A cache read may update presentation but can never acknowledge an operation.
-    fun observed(all: List<JsonObject>): LiftJournal {
+    fun observed(all: List<JsonObject>, observedAt: Long = 0L): LiftJournal {
         if (sessionId == null) return this
         val merged = rows.toMutableMap()
+        // Full account snapshots omit tombstones. Retain a local tombstone so an older
+        // response cannot restore an already removed set, and never erase a newer ACK.
+        if (observedAt > 0) {
+            val ids = all.filter { it.string("user_id") == scope.account && it.string("session_id") == sessionId }
+                .mapNotNull { it.string("id") }.toSet()
+            for ((id, row) in rows) {
+                if (id !in ids && row.long("deleted_at") == null && (row.long("updated_at") ?: Long.MAX_VALUE) < observedAt) {
+                    merged[id] = JsonObject(row + buildJsonObject { put("updated_at", observedAt); put("deleted_at", observedAt) })
+                }
+            }
+        }
         for (row in all) {
             if (row.string("user_id") != scope.account || row.string("session_id") != sessionId) continue
             val id = row.string("id") ?: continue
@@ -85,12 +100,13 @@ internal data class LiftJournal(
     }
 
     fun effective(slot: JsonObject): JsonObject {
-        val entry = swaps()?.rows("entries")?.find { (it["original"] as? JsonObject)?.let { original ->
-            original.string("id") == slot.id() && original.string("exercise_id") == slot.string("exercise_id")
-        } == true }
-        val replacement = entry?.get("replacement") as? JsonObject ?: return slot
-        // Keep the accepted date's block targets, while adopting the replacement's identity and metadata.
-        return JsonObject(slot + replacement.filterKeys { it == "exercise_id" || it.startsWith("exercise_") })
+        val original = baseWorkout?.rows("exercises")?.firstOrNull { it.id() == slot.id() } ?: slot
+        val replacement = swaps()?.rows("entries")?.firstOrNull { it["original"] == original }
+            ?.get("replacement") as? JsonObject ?: return slot
+        // The Worker clears movement-specific loads and cues in a swap. Apply explicit
+        // week targets only after substituting the exact base slot, as on iOS.
+        val single = JsonObject(workout + ("exercises" to JsonArray(listOf(replacement))))
+        return PlanRules.workoutOn(single, program, LocalDate.parse(scope.date)).rows("exercises").single()
     }
 
     fun log(slotId: String, amount: Int, weight: Double, rpe: Double?, now: Long): LiftJournal {
@@ -137,6 +153,13 @@ internal data class LiftJournal(
         return copy(operations = operations + LiftOperation(newId(), "correct", body, row.id()))
     }
 
+    private fun feedback() = buildJsonObject {
+        put("notes", session?.string("notes")); put("perceived_fatigue", session?.long("perceived_fatigue"))
+    }
+
+    fun draft(key: String, value: String) = copy(drafts = drafts + (key to value),
+        feedbackBaseline = feedbackBaseline ?: if (key == "notes" || key == "fatigue") feedback() else null)
+
     fun finish(notes: String, fatigue: Int?, feedbackEdited: Boolean): LiftJournal {
         check(!closing)
         require(fatigue == null || fatigue in 1..10)
@@ -144,9 +167,7 @@ internal data class LiftJournal(
             put("status", "completed")
             if (feedbackEdited) {
                 put("notes", notes.takeIf { it.isNotBlank() }); put("perceived_fatigue", fatigue)
-                putJsonObject("expected_feedback") {
-                    put("notes", session?.string("notes")); put("perceived_fatigue", session?.long("perceived_fatigue"))
-                }
+                put("expected_feedback", feedbackBaseline ?: feedback())
             }
         }
         return copy(operations = operations + LiftOperation(newId(), "finish", payload), restUntil = 0, timedUntil = 0)
@@ -168,7 +189,7 @@ internal data class LiftJournal(
 
     companion object {
         fun start(scope: LiftScope, planId: String, version: Int, workout: JsonObject, session: JsonObject?,
-                  sets: List<JsonObject>, certified: Boolean, restartDiscarded: Boolean = false): LiftJournal {
+                  sets: List<JsonObject>, certified: Boolean, restartDiscarded: Boolean = false, plan: JsonObject? = null): LiftJournal {
             require(certified && planId.isNotBlank() && version > 0 && (scope.slot == 0 || session != null))
             val slots = workout.rows("exercises")
             require(slots.isNotEmpty() && slots.distinctBy { it.id() }.size == slots.size &&
@@ -180,12 +201,18 @@ internal data class LiftJournal(
             require(session == null || scope.owns(session) && session.string("plan_id") == planId &&
                 (session.string("status") in setOf("planned", "in_progress") || restartDiscarded) && session.string("kind") != "freestyle" &&
                 (session.string("workout_id") == workout.id() || session.string("workout_id") == null && scope.slot == 0 && session.string("status") == "planned"))
+            val base = plan?.rows("workouts")?.single { it.id() == workout.id() }
+            val program = plan?.string("meta")?.let { Json.parseToJsonElement(it).jsonObject["program"] as? JsonObject }
+            if (plan != null) {
+                require(plan.string("user_id") == scope.account && plan.id() == planId && plan.long("version") == version.toLong())
+                require(PlanRules.workoutOn(requireNotNull(base), program, LocalDate.parse(scope.date)) == workout)
+            }
             return LiftJournal(scope, newId(), planId, version, workout, attempt, session?.id(), session.takeUnless { restartDiscarded }, emptyMap(),
                 // Resolve the selected workout and claim this attempt before sending any set or finish.
                 listOf(LiftOperation(newId(), "start", buildJsonObject {
                     put("date", scope.date); put("slot", scope.slot); put("workout_id", workout.id()); put("expected_attempt", observedAttempt)
                     if (restartDiscarded) put("restart_discarded", true)
-                }))).observed(if (restartDiscarded) emptyList() else sets)
+                })), baseWorkout = base, program = program).observed(if (restartDiscarded) emptyList() else sets)
         }
     }
 }

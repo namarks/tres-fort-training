@@ -25,7 +25,8 @@ fun MemberScreen(access: MemberAccess, incoming: Uri?, onLinkHandled: () -> Unit
                  deletionPending: Boolean, deleteAccount: suspend () -> Unit) {
     key(access) {
         var page by rememberSaveable { mutableStateOf(Page.ACCOUNT) }
-        var link by remember { mutableStateOf<MemberLink?>(null) }
+        var pendingUri by rememberSaveable(access.accountId) { mutableStateOf<String?>(null) }
+        val link = remember(pendingUri) { pendingUri?.let(::parseMemberLink) }
         var message by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         var confirmDeletion by remember { mutableStateOf(false) }
@@ -52,8 +53,9 @@ fun MemberScreen(access: MemberAccess, incoming: Uri?, onLinkHandled: () -> Unit
         }
         LaunchedEffect(incoming) {
             if (incoming != null) {
-                link = parseMemberLink(incoming.toString())
-                page = when (link) {
+                val checked = parseMemberLink(incoming.toString())
+                pendingUri = incoming.toString().takeIf { checked != null }
+                page = when (checked) {
                     is MemberLink.Invite -> Page.GROUPS
                     is MemberLink.Coach, is MemberLink.Connection -> Page.CONNECTIONS
                     null -> page
@@ -68,16 +70,16 @@ fun MemberScreen(access: MemberAccess, incoming: Uri?, onLinkHandled: () -> Unit
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Page.entries.forEach { choice ->
                         FilterChip(selected = page == choice, enabled = !busy,
-                            onClick = { link = null; page = choice; message = "" }, label = { Text(choice.label) })
+                            onClick = { pendingUri = null; page = choice; message = "" }, label = { Text(choice.label) })
                     }
                 }
             }
             when (if (deletionPending) Page.ACCOUNT else page) {
-                Page.GROUPS -> GroupPanel(access, link as? MemberLink.Invite, action, busy) { link = null }
+                Page.GROUPS -> GroupPanel(access, link as? MemberLink.Invite, action, busy) { pendingUri = null }
                 Page.CONNECTIONS -> {
                     val coach = link as? MemberLink.Coach
-                    if (coach != null) CoachPanel(access, coach.request, { link = null }, action, busy)
-                    else ConnectionsPanel(access, link as? MemberLink.Connection, { link = null }, action, busy)
+                    if (coach != null) CoachPanel(access, coach.request, { pendingUri = null }, action, busy)
+                    else ConnectionsPanel(access, link as? MemberLink.Connection, { pendingUri = null }, action, busy)
                 }
                 Page.REPORT -> ReportPanel(access, action, busy)
                 Page.ACCOUNT -> {

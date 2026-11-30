@@ -9,7 +9,7 @@ export const SHARED_DATA = [
   'Training plan, schedule and plan history, plus races, trips, training blocks and other coaching settings',
   'Workout history: sessions, sets, weights, reps, durations, effort and fatigue ratings',
   'Saved workout feedback and notes',
-  'Activities imported from Apple Health or Intervals.icu, including heart-rate summaries, and planned Intervals.icu events',
+  'Activities imported from Apple Health, Health Connect or Intervals.icu, including heart-rate summaries, and planned Intervals.icu events',
   'Group activity and member names visible to you',
 ];
 
@@ -65,7 +65,7 @@ export function connectPage() {
 
 <section id="try"><h2>Things to ask</h2>${list(EXAMPLE_PROMPTS.map(p => `“${p}”`))}<p>Start a conversation with “Use Très Fort to load my coaching brief” if your AI app doesn’t pick it up on its own. Keep logging sets in the app: telling the AI “set two done” doesn’t log anything unless you ask it to.</p></section>
 
-<section id="access"><h2>What it can see and do</h2><p>A connected AI app can read:</p>${list(SHARED_DATA)}<p>It can also change your training plan and record training updates when you ask. Every change is saved to your plan history, and you can ask your AI app what it changed or to put an earlier version of your plan back. You can also edit anything it changed yourself in the app.</p><p>It can’t see your Sign in with Apple email, passwords, connect codes or access tokens, the GPS routes and heart-rate readings of your runs, or your Apple Health weight. Information it reads is handled under your AI app’s own terms and privacy policy. See the <a href="/privacy">privacy policy</a> for details.</p></section>
+<section id="access"><h2>What it can see and do</h2><p>A connected AI app can read:</p>${list(SHARED_DATA)}<p>It can also change your training plan and record training updates when you ask. Every change is saved to your plan history, and you can ask your AI app what it changed or to put an earlier version of your plan back. You can also edit anything it changed yourself in the app.</p><p>It can’t see your sign-in email, passwords, connect codes or access tokens, the GPS routes and heart-rate readings of your runs, or your on-device weight from Health Connect or Apple Health. Information it reads is handled under your AI app’s own terms and privacy policy. See the <a href="/privacy">privacy policy</a> for details.</p></section>
 
 <section id="disconnect"><h2>Disconnecting</h2><p>In Très Fort, open Profile and choose <strong>Disconnect all AI apps</strong>. That stops every AI connection right away and keeps your training data. Making a new connect code doesn’t disconnect anything. You can also remove the connector in your AI app; conversations already held there stay in that app until you delete them.</p></section>
 

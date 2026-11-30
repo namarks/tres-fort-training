@@ -36,4 +36,7 @@ jarsigner -keystore "$TF_UPLOAD_KEYSTORE" -storepass:env TF_STORE_PASSWORD \
 jarsigner -verify -strict -keystore "$TF_UPLOAD_KEYSTORE" -storepass:env TF_STORE_PASSWORD \
     "$staging/signed.aab" "$TF_UPLOAD_ALIAS"
 mv "$staging/signed.aab" "$destination"
+echo 'Upload certificate SHA-256:'
+keytool -exportcert -keystore "$TF_UPLOAD_KEYSTORE" -storepass:env TF_STORE_PASSWORD \
+    -alias "$TF_UPLOAD_ALIAS" | openssl dgst -sha256
 openssl dgst -sha256 "$destination"

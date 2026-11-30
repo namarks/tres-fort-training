@@ -56,7 +56,7 @@ export function recoveryText(recovery: HeartRateRecovery | null | undefined): st
 }
 
 /** Where a run's route can come from (docs/plans/run-recorder P5 and P6). */
-const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit' | 'health_connect']);
+const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit']);
 
 /**
  * The activities whose card may show a route: runs recorded in the app,
@@ -67,7 +67,7 @@ const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit' | 'health_c
  */
 export function routableActivityIds(state: StateResponse): Set<string> {
   return new Set(state.external_activities
-    .filter((a) => a.deleted_at === null && ((a.kind === 'run' && ROUTE_SOURCES.has(a.source))
+    .filter((a) => a.deleted_at === null && (a.source === 'health_connect' || (a.kind === 'run' && ROUTE_SOURCES.has(a.source))
       // An open-water swim's track (sport-activities P4): the Apple Health
       // route, also behind the copy it was matched to, or intervals.icu's.
       || (a.kind === 'swim' && (a.distance_m ?? 0) > 0)))

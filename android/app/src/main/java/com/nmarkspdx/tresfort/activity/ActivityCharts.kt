@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -89,13 +91,14 @@ private fun Plot(points: List<ChartPoint>, description: String, map: Boolean) {
         val sy = if (map) sharedScale else scaleY.takeIf { it.isFinite() } ?: 1.0
         val xMid = minX + xRange / 2
         val yMid = minY + yRange / 2
-        var last: Offset? = null
+        val path = Path()
         for (point in points) {
             val next = Offset(center.x + ((point.x - xMid) * sx).toFloat(), center.y - ((point.y - yMid) * sy).toFloat())
-            val previous = last
-            if (previous != null && !point.startsLine) drawLine(ink, previous, next, strokeWidth = 2.dp.toPx())
-            else drawCircle(ink, radius = 1.5.dp.toPx(), center = next)
-            last = next
+            if (point.startsLine) {
+                path.moveTo(next.x, next.y)
+                drawCircle(ink, radius = 1.5.dp.toPx(), center = next)
+            } else path.lineTo(next.x, next.y)
         }
+        drawPath(path, ink, style = Stroke(width = 2.dp.toPx()))
     }
 }

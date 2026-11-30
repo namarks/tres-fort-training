@@ -67,11 +67,17 @@ class MainActivity : ComponentActivity() {
         receive(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        intendedAccount?.let { outState.putString("incoming_member", it) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val store = TrainingStore.get(this)
         receive(intent)
+        savedInstanceState?.getString("incoming_member")?.let { intendedAccount = it }
         setContent {
             val model by store.state.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
@@ -269,7 +275,15 @@ class MainActivity : ComponentActivity() {
                         snapshot != null && workout != null, request, { store.refresh(access) }, { liftingDate = null },
                         plan = snapshot?.plan, observedAt = snapshot?.serverTime ?: 0L)
                 }
-                snapshot == null -> if (!model.busy) TextButton(onClick = { scope.launch { store.tryRefresh(access) } }) { Text("Try again") }
+                snapshot == null -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    if (!model.busy) TextButton(onClick = { scope.launch { store.tryRefresh(access) } }) { Text("Try again") }
+                    if (tab == "Today") {
+                        OutlinedButton(onClick = { runSteps = null; recording = true }) { Text("Record a run") }
+                        pending.forEach { (date, slot) ->
+                            TextButton(onClick = { openLift(date, slot) }) { Text("Resume $date · workout ${slot + 1}") }
+                        }
+                    }
+                }
                 tab == "Activity" -> ActivityScreen(access.accountId, snapshot.state, access) { store.refresh(access) }
                 tab == "Plan" -> PlanScreen(access.accountId, snapshot.state, access, refresh = refreshedState)
                 tab == "Calendar" -> TrainingCalendar(snapshot, today, LocalDate.parse(selected),

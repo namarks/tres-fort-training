@@ -5,7 +5,7 @@ import { env, applyD1Migrations, SELF } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { issueAppJwt } from '../src/auth';
 import { deleteUserAccount, exportUserData, parseIosUserAgent, recordAppUse, resetAppUseThrottle } from '../src/db';
-import { memberUsageDays } from '../src/services/memberUsage';
+import { memberUsageDays, parseAndroidUserAgent } from '../src/services/memberUsage';
 
 const BASE = 'https://tres-fort.test';
 const TOKEN = 'test-diagnostics-token-0123456789abcdef';
@@ -63,6 +63,13 @@ describe('reading the app build from the User-Agent', () => {
     expect(parseIosUserAgent(undefined)).toEqual({ build: null, osVersion: null });
   });
 
+  it('keeps only the build and API level from an Android app', () => {
+    expect(parseAndroidUserAgent('TresFort/2100000000 Android/36')).toEqual({ build: '2100000000', osVersion: 'Android API 36' });
+    for (const value of [undefined, UA_81, 'TresFort/2200000000 Android/35', 'TresFort/1 Android/36 member@example.org']) {
+      expect(parseAndroidUserAgent(value)).toEqual({ build: null, osVersion: null });
+    }
+  });
+
   it('reads day windows', () => {
     expect(memberUsageDays(undefined)).toBe(30);
     expect(memberUsageDays('365')).toBe(365);
@@ -85,6 +92,19 @@ describe('recording app use', () => {
     const days = await env.DB.prepare('SELECT day, client FROM member_active_days WHERE user_id = ?1 ORDER BY client')
       .bind(m.id).all();
     expect(days.results).toEqual([{ day: TODAY, client: 'ios' }, { day: TODAY, client: 'web' }]);
+  });
+
+  it('records Android alongside an existing iOS build and distinct active days', async () => {
+    const m = await member();
+    const androidJwt = await issueAppJwt(m.id, 'test-secret', { client: 'android' });
+    expect((await get('/api/me', m.jwt, UA_81)).status).toBe(200);
+    expect((await get('/api/me', androidJwt, 'TresFort/81 Android/35')).status).toBe(200);
+    const owner = await ownerJwt();
+    const usage = (await members(owner.jwt)).body.members.find((r: { user_id: string }) => r.user_id === m.id);
+    expect(usage.app).toMatchObject({
+      ios: { build: '81', os_version: 'iOS 26.1' }, android: { build: '81', os_version: 'Android API 35' },
+    });
+    expect(usage.active_days).toMatchObject({ any: 1, ios: 1, android: 1 });
   });
 
   it('writes at most once every few minutes, and only moves forward', async () => {

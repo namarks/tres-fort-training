@@ -6,19 +6,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.nmarkspdx.tresfort.core.CalendarDay
+import com.nmarkspdx.tresfort.core.PlanRules
+import com.nmarkspdx.tresfort.core.projectCalendar
 import com.nmarkspdx.tresfort.MemberAccess
+import com.nmarkspdx.tresfort.lifting.createAdditionalLift
+import com.nmarkspdx.tresfort.lifting.confirmAdditionalLift
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-
-internal fun JsonObject.txt(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
-internal fun JsonObject.rows(key: String): List<JsonObject> =
-    (get(key) as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
 
 private fun JsonObject.embedded(key: String): JsonObject? = when (val value = get(key)) {
     is JsonObject -> value
@@ -26,34 +30,56 @@ private fun JsonObject.embedded(key: String): JsonObject? = when (val value = ge
     else -> null
 }
 
-internal fun planWrite(method: String, path: String, body: JsonObject = buildJsonObject {}) = buildJsonObject {
-    put("method", method)
-    put("path", path)
-    put("body", body)
-}
-
 private fun attempt(state: JsonObject, date: String): Int = state.rows("sessions")
     .firstOrNull { it.txt("date") == date && (it.txt("slot")?.toIntOrNull() ?: 0) == 0 }
     ?.txt("attempt")?.toIntOrNull() ?: 0
 
+private fun dayForEditing(plan: JsonObject, state: JsonObject, day: LocalDate?, today: LocalDate): CalendarDay? {
+    if (day == null) return null
+    val ids = plan.rows("workouts").filter { it.txt("archived_at") == null }.mapNotNull { it.txt("id") }.toSet()
+    val schedule = plan["schedule"] as? JsonObject ?: JsonObject(emptyMap())
+    val program = plan.embedded("meta")?.get("program") as? JsonObject
+    val cell = projectCalendar(day, day, today, schedule, program, ids, state.rows("sessions"),
+        plan.rows("trips"), emptyList(), emptyList()).firstOrNull() ?: return null
+    // A concrete, unpinned planned session still follows the effective primary.
+    if (cell.workoutId == null && cell.status == "planned" && !cell.suppressed) {
+        val effective = PlanRules.main(PlanRules.weekOn(schedule, program, day), PlanRules.weekday(day))
+        return cell.copy(workoutId = effective?.takeIf(ids::contains))
+    }
+    return cell
+}
+
 /** The saved request and its UUID survive a lost response or process death.
  * Resume uses the version and attempts that the member originally reviewed. */
 @Composable
-fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refresh: suspend () -> Unit) {
+fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refresh: suspend () -> JsonObject) {
     val context = LocalContext.current
     val prefs = remember(accountId) { context.getSharedPreferences("plan_edits_" + accountId, Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     var pending by remember(accountId) { mutableStateOf(prefs.getString("operation", null)) }
     var busy by remember(accountId) { mutableStateOf(false) }
     var message by remember(accountId) { mutableStateOf("") }
+    val plan = state["plan"] as? JsonObject
+    val version = plan?.txt("version")?.toIntOrNull()
+    val planId = plan?.txt("id")
+    var reviewed by remember(accountId) { mutableStateOf(false) }
+    var date by rememberSaveable(accountId) { mutableStateOf(LocalDate.now().toString()) }
+    var toDate by rememberSaveable(accountId) { mutableStateOf(LocalDate.now().plusDays(1).toString()) }
+    fun persist(batch: JsonObject, requests: List<JsonObject>) {
+        val next = if (requests.isEmpty()) null else JsonObject(batch + ("requests" to JsonArray(requests))).toString()
+        check(prefs.edit().putString("operation", next).commit())
+        pending = next
+    }
     fun perform(title: String, requests: List<JsonObject>, retry: Boolean = false) {
         if (busy || (!retry && pending != null)) return
         val batch = if (retry) Json.parseToJsonElement(pending!!).jsonObject else buildJsonObject {
             put("title", title)
+            put("plan_id", planId)
             put("requests", JsonArray(requests))
         }
         if (!prefs.edit().putString("operation", batch.toString()).commit()) { message = "Couldn’t save this change on your phone."; return }
         pending = batch.toString()
+        reviewed = false
         busy = true
         scope.launch {
             try {
@@ -61,12 +87,23 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
                 while (remaining.isNotEmpty()) {
                     val op = remaining.first()
                     val body = op["body"]!!.jsonObject
-                    val result = access.request(op.txt("method")!!, op.txt("path")!!, body)
-                    validatePlanReceipt(op, result)
+                    val path = op.txt("path")!!
+                    val expectedPlan = batch.txt("plan_id") ?: planId
+                    val result = if (path == "/api/sessions") {
+                        val onDate = LocalDate.parse(body.txt("date"))
+                        val workoutId = requireNotNull(body.txt("workout_id"))
+                        val receipt = withContext(Dispatchers.IO) {
+                            createAdditionalLift(context, accountId, onDate, requireNotNull(expectedPlan), workoutId,
+                                { method, url, data -> access.request(method, url, data).jsonObject }, body.txt("id"))
+                        }
+                        val observed = refresh().rows("sessions").first { it.txt("id") == receipt.txt("id") }
+                        validatePlanReceipt(op, observed, accountId, expectedPlan)
+                        check(confirmAdditionalLift(context, accountId, onDate, workoutId, receipt, observed))
+                        receipt
+                    } else access.request(op.txt("method")!!, path, body)
+                    validatePlanReceipt(op, result, accountId, expectedPlan)
                     remaining.removeAt(0)
-                    val next = if (remaining.isEmpty()) null else JsonObject(batch + ("requests" to JsonArray(remaining))).toString()
-                    check(prefs.edit().putString("operation", next).commit())
-                    pending = next
+                    persist(batch, remaining)
                 }
                 message = "Saved."
                 refresh()
@@ -76,9 +113,6 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
             } finally { busy = false }
         }
     }
-    val plan = state["plan"] as? JsonObject
-    val version = plan?.txt("version")?.toIntOrNull()
-    val planId = plan?.txt("id")
     val workouts = plan?.rows("workouts").orEmpty()
     val library = workouts.filter { it.txt("one_time_date") == null && it.txt("archived_at") == null }
     var selection by remember(accountId, planId) { mutableStateOf<String?>(null) }
@@ -95,18 +129,36 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
                     scope.launch {
                         busy = true
                         try {
-                            refresh()
-                            if (prefs.edit().remove("operation").commit()) { pending = null; message = "Review the refreshed plan before making another change." }
+                            val batch = Json.parseToJsonElement(requireNotNull(pending)).jsonObject
+                            val remaining = reconcilePlanBatch(batch, refresh(), accountId)
+                            persist(batch, remaining)
+                            reviewed = remaining.isNotEmpty()
+                            message = if (remaining.isEmpty()) "Your plan confirms the change."
+                                else "The change is still pending. Retry it, or keep the current plan and choose a new change."
                         } catch (e: CancellationException) { throw e } catch (_: Exception) { message = "Refresh failed. Your change is still pending." }
                         finally { busy = false }
                     }
                 }) { Text("Refresh and review") }
             }
+            if (reviewed) TextButton(enabled = !busy, onClick = {
+                val batch = Json.parseToJsonElement(requireNotNull(pending)).jsonObject
+                if (prefs.edit().remove("operation").commit()) {
+                    pending = null
+                    reviewed = false
+                    val last = batch.rows("requests").lastOrNull()
+                    val path = last?.txt("path")
+                    if (last != null && last.txt("method") == "PUT" && path?.startsWith("/api/calendar/") == true) {
+                        date = path.substringAfterLast('/')
+                        selection = last.getValue("body").jsonObject.txt("workout_id")
+                    }
+                    message = "Review the current plan before making another change."
+                }
+            }) { Text("Keep current plan") }
             return@Column
         }
         if (plan == null || planId == null || version == null) {
             Text("Create a training plan to add workouts and schedule your week.")
-            Button(enabled = !busy, onClick = { perform("Create plan", listOf(planWrite("POST", "/api/plan", buildJsonObject { put("name", "My training") }))) }) { Text("Create my plan") }
+            Button(enabled = !busy, onClick = { perform("Create plan", listOf(planWrite("PUT", "/api/plan/active", buildJsonObject { put("name", "My training") }))) }) { Text("Create my plan") }
             return@Column
         }
         Row {
@@ -116,25 +168,41 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
             }
         }
         if (tab == "Schedule") {
-            var date by remember { mutableStateOf(LocalDate.now().toString()) }
-            var toDate by remember { mutableStateOf(LocalDate.now().plusDays(1).toString()) }
             val day = runCatching { LocalDate.parse(date) }.getOrNull()
             val validDestination = runCatching { LocalDate.parse(toDate) }.getOrNull()
-            val workout = library.firstOrNull { it.txt("id") == selection } ?: library.firstOrNull()
+            val today = LocalDate.now()
+            val origin = remember(plan,state,day,today) { dayForEditing(plan,state,day,today) }
+            val destination = remember(plan,state,validDestination,today) { dayForEditing(plan,state,validDestination,today) }
+            val choices = library + workouts.filter { it.txt("one_time_date") == date && it.txt("archived_at") == null }
+            val workout = choices.firstOrNull { it.txt("id") == selection } ?:
+                choices.firstOrNull { it.txt("id") == origin?.workoutId } ?: choices.firstOrNull()
+            val reusable = workout != null && workout.txt("one_time_date") == null
             val id = workout?.txt("id")
-            val scheduledExtras = (plan.embedded("meta")?.get("schedule") as? JsonObject)?.get("extras") as? JsonObject
-            OutlinedTextField(date, {date = it}, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true)
-            WorkoutPicker(library, workout) { selection = it }
+            val schedule = plan["schedule"] as? JsonObject ?: plan.embedded("meta")?.get("schedule") as? JsonObject
+            OutlinedTextField(date, {date = it; selection = null}, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true)
+            origin?.let { cell ->
+                val rows = listOfNotNull(cell.workoutId) + cell.additional.mapNotNull { it.txt("workout_id") } + cell.pendingExtras
+                val names = rows.mapNotNull { w -> workouts.find { it.txt("id") == w }?.txt("name") }
+                Text(if (names.isEmpty()) "On this date · " + cell.status else "On this date · " + names.joinToString(", "))
+            }
+            WorkoutPicker(choices, workout) { selection = it }
             val enabled = day != null && id != null && !busy
+            val modifiable = origin?.status !in setOf("in_progress","completed") && origin?.primary?.txt("kind") != "freestyle"
             Row {
-                TextButton(enabled = enabled, onClick = {
+                TextButton(enabled = enabled && modifiable, onClick = {
                     perform("Assign workout", listOf(planWrite("PUT", "/api/calendar/$date", buildJsonObject { put("workout_id", id); put("expected_attempt", attempt(state,date)) })))
                 }) { Text("Assign to date") }
-                TextButton(enabled = day != null && !busy, onClick = {
+                TextButton(enabled = day != null && !busy && modifiable, onClick = {
                     perform("Rest on $date", listOf(planWrite("PUT", "/api/calendar/$date", buildJsonObject { put("workout_id", JsonNull); put("expected_attempt", attempt(state,date)) })))
                 }) { Text("Make rest day") }
             }
             TextButton(enabled = enabled, onClick = {
+                perform("Add workout on $date", listOf(planWrite("POST", "/api/sessions", buildJsonObject {
+                    put("id", UUID.randomUUID().toString()); put("date", date); put("workout_id", id)
+                    put("additional", true); put("expected_attempt", 0); put("kind", "planned")
+                })))
+            }) { Text("Add another workout on this date") }
+            TextButton(enabled = enabled && modifiable && reusable, onClick = {
                 val copyId = UUID.randomUUID().toString()
                 perform("Copy for $date", listOf(
                     planWrite("POST","/api/workouts", buildJsonObject {
@@ -145,7 +213,11 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
                 ))
             }) { Text("Make a copy for this date only") }
             OutlinedTextField(toDate, {toDate=it}, label = { Text("Move to date (YYYY-MM-DD)") }, singleLine = true)
-            TextButton(enabled = enabled && validDestination != null && validDestination != day, onClick = {
+            val canMove = day != null && day >= today && validDestination != null && validDestination >= today &&
+                day != validDestination && origin != null && !origin.suppressed && origin.workoutId == id &&
+                destination != null && !destination.suppressed && destination.workoutId == null &&
+                destination.status !in setOf("in_progress","completed")
+            TextButton(enabled = enabled && reusable && modifiable && canMove, onClick = {
                 perform("Move to $toDate", listOf(planWrite("POST","/api/calendar/$date/move",buildJsonObject {
                     put("to_date",toDate); put("today",LocalDate.now().toString()); put("id",UUID.randomUUID().toString())
                     put("workout_id",id); put("expected_plan_id",planId); put("expected_version",version)
@@ -154,9 +226,8 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
             }) { Text("Move selected workout") }
             HorizontalDivider()
             Text("Repeating week", style=MaterialTheme.typography.titleLarge)
-            val schedule = plan.embedded("meta")?.get("schedule") as? JsonObject
             val week = schedule?.get("week") as? JsonObject ?: JsonObject(emptyMap())
-            val extras = scheduledExtras ?: JsonObject(emptyMap())
+            val extras = schedule?.get("extras") as? JsonObject ?: JsonObject(emptyMap())
             val weekdays = listOf("mon","tue","wed","thu","fri","sat","sun")
             val weekday = day?.let { weekdays[it.dayOfWeek.value-1] }
             weekdays.forEach { name ->
@@ -167,7 +238,7 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
             }
             if (weekday != null) Row {
                 listOf(false,true).forEach { rest ->
-                    TextButton(enabled = !busy && (rest || id != null), onClick = {
+                    TextButton(enabled = !busy && (rest || reusable), onClick = {
                         val changed = JsonObject(week + (weekday to if(rest) JsonNull else JsonPrimitive(id)))
                         perform("Update repeating $weekday", listOf(planWrite("PUT","/api/plan/schedule",buildJsonObject {
                             put("week", changed)
@@ -182,7 +253,7 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
                     }) { Text(if(rest) "Rest every $weekday" else "Assign every $weekday") }
                 }
             }
-            if (weekday != null && id != null && week.txt(weekday) != id) {
+            if (weekday != null && reusable && id != null && week.txt(weekday) != id) {
                 val dayExtras = (extras[weekday] as? JsonArray).orEmpty()
                 val included = JsonPrimitive(id) in dayExtras
                 TextButton(enabled = !busy && (included || dayExtras.size < 4), onClick = {
@@ -207,7 +278,7 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
                 WorkoutPicker(dateOnly,selected?.takeIf {it.txt("one_time_date")!=null}) { selection=it }
             }
             if (selected != null) key(selected.txt("id"),version) {
-                WorkoutEditor(selected,version,busy) { title,op -> perform(title,listOf(op)) }
+                WorkoutEditor(selected, version, busy, loadCatalog = { access.request("GET", "/api/exercises").jsonArray.filterIsInstance<JsonObject>() }) { title,op -> perform(title,listOf(op)) }
             }
         }
     }
@@ -223,21 +294,5 @@ private fun WorkoutPicker(items:List<JsonObject>,selected:JsonObject?, choose:(S
                 DropdownMenuItem(text={Text(listOfNotNull(row.txt("name"),row.txt("one_time_date")).joinToString(" · "))},onClick={row.txt("id")?.let(choose);open=false})
             }
         }
-    }
-}
-
-/** Only advance a multi-step date edit after the server confirms its exact copy and assignment. */
-internal fun validatePlanReceipt(operation: JsonObject, result: JsonElement) {
-    val body = operation["body"]!!.jsonObject
-    val path = operation.txt("path")!!
-    if (path == "/api/workouts" && body.txt("one_time_date") != null) {
-        val row = result.jsonObject
-        require(row.txt("id") == body.txt("id") && row.txt("one_time_date") == body.txt("one_time_date")
-            && row.txt("plan_id") == body.txt("expected_plan_id"))
-    } else if (operation.txt("method") == "PUT" && path.startsWith("/api/calendar/")) {
-        val reply = result.jsonObject
-        val session = reply["session"]!!.jsonObject
-        require(reply.txt("ok") == "true" && session.txt("date") == path.substringAfterLast('/')
-            && session.txt("slot") in listOf(null, "0") && session.txt("workout_id") == body.txt("workout_id"))
     }
 }

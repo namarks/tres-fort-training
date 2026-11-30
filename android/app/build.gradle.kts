@@ -25,6 +25,7 @@ android {
         }
         versionName = providers.gradleProperty("TF_VERSION_NAME").orElse("0.1").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${googleWebClientId}\"")
     }
     buildFeatures {
@@ -35,6 +36,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    if (providers.gradleProperty("offlineSmoke").orNull == "true") {
+        // This overlay applies only to the test invocation, never to a release build.
+        sourceSets.getByName("debug").manifest.srcFile("src/offlineSmoke/AndroidManifest.xml")
+    }
+    testOptions.execution = "ANDROIDX_TEST_ORCHESTRATOR"
     testOptions.managedDevices.devices {
         create<ManagedVirtualDevice>("pixelApi35") {
             device = "Pixel 2"
@@ -66,6 +72,7 @@ dependencies {
     testImplementation(kotlin("test-junit"))
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestUtil("androidx.test:orchestrator:1.6.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

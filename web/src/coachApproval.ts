@@ -11,7 +11,7 @@ export const SHARED_DATA = [
   'Training plan, schedule and plan history, plus races, trips, training blocks and other coaching settings',
   'Workout history: sessions, sets, weights, reps, durations, effort and fatigue ratings',
   'Saved workout feedback and notes',
-  'Activities imported from Apple Health or Intervals.icu, including heart-rate summaries, and planned Intervals.icu events',
+  'Activities imported from Apple Health, Health Connect or Intervals.icu, including heart-rate summaries, and planned Intervals.icu events',
   'Group activity and member names visible to you',
 ];
 

@@ -214,10 +214,10 @@ fun clearLifts(context: Context, accountId: String) {
 /** Allocate a scheduled extra on the Worker. Persist its UUID before the first send. The same
  * member/day/workout choice replays that UUID until the accepted slot is mounted durably. */
 suspend fun createAdditionalLift(context: Context, accountId: String, date: LocalDate, planId: String,
-                                 workoutId: String, request: LiftRequest): JsonObject {
+                                 workoutId: String, request: LiftRequest, clientId: String? = null): JsonObject {
     require(planId.isNotBlank() && workoutId.isNotBlank())
     val scope = LiftScope(accountId, date.toString(), 0)
-    val id = LiftStore.additionalId(context, scope, workoutId)
+    val id = clientId ?: LiftStore.additionalId(context, scope, workoutId)
     val session = request("POST", "/api/sessions", buildJsonObject {
         put("id", id); put("kind", "planned"); put("additional", true); put("expected_attempt", 0)
         put("date", scope.date); put("workout_id", workoutId)

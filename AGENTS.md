@@ -347,9 +347,12 @@ owner; an OAuth access token maps to the user it was bound to at
   Google-first account holds the reserved `tres-fort:account:<id>` in
   `apple_sub` until it links Apple. A Google-first account is never the
   owner: `users.google_first` keeps it out of the owner fallback and
-  bootstrap checks even after it links Apple.
+  bootstrap checks even after it links Apple. An unknown Google identity
+  gets 404 `no_account` unless the member chose a new account
+  (`create: true`), so members link Google instead of getting an empty one.
   `/auth/identities` lists, links and unlinks sign-ins on the signed-in
-  account; nothing is matched by email. The app JWT's `client` claim is
+  account (the web's Settings → Sign-in methods, through the gateway's
+  link-mode redirects and `/account/sign-ins`); nothing is matched by email. The app JWT's `client` claim is
   `'web'` or `'android'` (absent for iOS) and becomes the audit `actor`.
   Google sign-in is off until `GOOGLE_CLIENT_IDS` is set. Android offers
   Google sign-in only. On the API host, `/.well-known/assetlinks.json`

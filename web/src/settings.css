@@ -31,6 +31,7 @@
 .connection-logo.whoop { background: var(--hero); color: var(--fort-text); }
 .connection-logo.health { background: var(--danger); color: var(--surface); }
 .connection-logo.coach { background: var(--surface-2); color: var(--accent); }
+.connection-logo.sign-in { background: var(--surface-2); color: var(--text); }
 .connection-text { min-width: 0; }
 .connection-text strong { display: block; font-weight: 650; font-size: 1.02rem; }
 .connection-text small { display: block; color: var(--muted); font-size: 0.875rem; }

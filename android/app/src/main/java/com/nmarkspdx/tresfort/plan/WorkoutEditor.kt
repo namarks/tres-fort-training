@@ -6,9 +6,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun WorkoutEditor(workout:JsonObject,version:Int,busy:Boolean,save:(String,JsonObject)->Unit) {
+internal fun WorkoutEditor(workout:JsonObject,version:Int,busy:Boolean,loadCatalog: suspend () -> List<JsonObject>,save:(String,JsonObject)->Unit) {
     val path = "/api/workouts/" + workout.txt("id")
     var name by remember { mutableStateOf(workout.txt("name").orEmpty()) }
     var notes by remember { mutableStateOf(workout.txt("notes").orEmpty()) }
@@ -24,61 +25,96 @@ internal fun WorkoutEditor(workout:JsonObject,version:Int,busy:Boolean,save:(Str
             Column(Modifier.padding(12.dp)) {
                 Text(row.txt("exercise_name") ?: "Exercise",style=MaterialTheme.typography.titleMedium)
                 if (editing == id) {
-                    SlotFields(row,version,"$path/exercises/$id",busy,save)
+                    SlotFields(row, null, version,"$path/exercises/$id",busy,save)
                     TextButton(onClick={editing=null}) { Text("Close editor") }
                 } else TextButton(onClick={editing=id}) { Text("Edit prescription") }
             }
         }
     }
     if (editing == "+") {
-        SlotFields(null,version,"$path/exercises",busy,save)
+        CatalogSlot(loadCatalog,version,"$path/exercises",busy,save)
         TextButton(onClick={editing=null}) { Text("Cancel") }
     } else OutlinedButton(onClick={editing="+"}) { Text("Add exercise") }
 }
 
 @Composable
-private fun SlotFields(slot:JsonObject?,version:Int,path:String,busy:Boolean,save:(String,JsonObject)->Unit) {
-    var exercise by remember { mutableStateOf(slot?.txt("exercise_name").orEmpty()) }
-    var sets by remember { mutableStateOf(slot?.txt("target_sets") ?: "3") }
-    var reps by remember { mutableStateOf(slot?.txt("target_reps") ?: "8") }
+private fun CatalogSlot(load: suspend () -> List<JsonObject>, version: Int, path: String,
+                        busy: Boolean, save: (String, JsonObject) -> Unit) {
+    var catalog by remember { mutableStateOf<List<JsonObject>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<JsonObject?>(null) }
+    LaunchedEffect(attempt) {
+        try { failed = false; catalog = load() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
+    }
+    when {
+        failed -> TextButton(onClick = { attempt++ }) { Text("Retry loading exercises") }
+        catalog == null -> CircularProgressIndicator()
+        selected == null -> {
+            OutlinedTextField(query, { query = it }, label = { Text("Find an exercise") }, singleLine = true)
+            val matches = catalog.orEmpty().filter { item ->
+                listOf("name","aliases").any { item.txt(it)?.contains(query.trim(), ignoreCase = true) == true }
+            }
+            matches.take(12).forEach { item ->
+                TextButton(onClick = { selected = item }) { Text(item.txt("name").orEmpty()) }
+            }
+            if (matches.isEmpty()) Text("No matching exercises.")
+        }
+        else -> {
+            TextButton(onClick = { selected = null }) { Text(requireNotNull(selected).txt("name").orEmpty() + " · Change") }
+            key(selected?.txt("id")) { SlotFields(null,selected,version,path,busy,save) }
+        }
+    }
+}
+
+@Composable
+private fun SlotFields(slot: JsonObject?, exercise: JsonObject?, version: Int, path: String,
+                       busy: Boolean, save: (String, JsonObject) -> Unit) {
+    val modality = slot?.txt("exercise_modality") ?: exercise?.txt("modality").orEmpty()
+    val cardio = modality == "cardio"
+    val requiresTime = cardio || modality == "timed"
+    val grouped = slot?.txt("group_id") != null
+    var sets by remember { mutableStateOf(slot?.txt("target_sets") ?: if (cardio) "1" else "3") }
+    var reps by remember { mutableStateOf(slot?.txt("target_reps") ?: if (cardio) "1" else "8") }
     var maxReps by remember { mutableStateOf(slot?.txt("target_reps_max").orEmpty()) }
     var rpe by remember { mutableStateOf(slot?.txt("target_rpe").orEmpty()) }
-    var duration by remember { mutableStateOf(slot?.txt("target_duration_s").orEmpty()) }
+    var timed by remember { mutableStateOf(requiresTime || slot?.txt("target_duration_s") != null) }
+    var duration by remember { mutableStateOf(slot?.txt("target_duration_s")
+        ?: if (modality == "timed") slot?.txt("target_reps") ?: "30" else if (cardio) "600" else "30") }
     var rest by remember { mutableStateOf(slot?.txt("rest_seconds") ?: "90") }
-    var load by remember { mutableStateOf(slot?.txt("target_weight").orEmpty()) }
-    var unit by remember { mutableStateOf(slot?.txt("target_weight_unit") ?: "lb") }
+    var load by remember { mutableStateOf(SlotLoad(slot?.txt("target_weight").orEmpty(), slot?.txt("target_weight_unit") ?: "lb")) }
     var cues by remember { mutableStateOf(slot?.txt("cues").orEmpty()) }
-    var warm by remember { mutableStateOf(slot?.txt("is_warmup") == "1") }
+    var warm by remember { mutableStateOf(slot?.txt("is_warmup") in listOf("1","true")) }
     var remove by remember { mutableStateOf(false) }
-    if (slot==null) OutlinedTextField(exercise,{exercise=it},label={Text("Exercise name")},singleLine=true)
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(sets,{sets=it},Modifier.weight(1f),label={Text("Sets")},singleLine=true)
+    if (!requiresTime) Choice(if (timed) "Time" else "Reps", listOf("Reps","Time"), "Measure") { timed = it == "Time" }
+    if (!cardio && !grouped) OutlinedTextField(sets,{sets=it},label={Text("Sets")},singleLine=true)
+    if (timed) OutlinedTextField(duration,{duration=it},label={Text("Duration (seconds)")},singleLine=true)
+    else Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(reps,{reps=it},Modifier.weight(1f),label={Text("Reps")},singleLine=true)
+        OutlinedTextField(maxReps,{maxReps=it},Modifier.weight(1f),label={Text("Max reps")},singleLine=true)
     }
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(maxReps, {maxReps=it}, Modifier.weight(1f), label={Text("Max reps")}, singleLine=true)
-        OutlinedTextField(rpe, {rpe=it}, Modifier.weight(1f), label={Text("Target RPE")}, singleLine=true)
+    if (!cardio || load.raw.isNotBlank() || rpe.isNotBlank()) {
+        OutlinedTextField(rpe, {rpe=it}, label={Text("Target RPE")}, singleLine=true)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(load.text,{load=SlotLoad(it,load.unit)},Modifier.weight(1f),label={Text("Load")},singleLine=true)
+            Choice(load.unit,listOf("lb","kg"),"Load unit") { if (load.raw.isBlank() || load.value != null) load=load.copy(unit=it) }
+        }
+        if (!load.valid(modality)) Text("Enter a valid load for this exercise.")
     }
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(load,{load=it},Modifier.weight(1f),label={Text("Load")},singleLine=true)
-        Choice(unit,listOf("lb","kg"),"Load unit") {unit=it}
-    }
-    OutlinedTextField(duration,{duration=it},label={Text("Timed set (seconds, optional)")},singleLine=true)
-    OutlinedTextField(rest,{rest=it},label={Text("Rest (seconds)")},singleLine=true)
+    if (!grouped) OutlinedTextField(rest,{rest=it},label={Text("Rest (seconds)")},singleLine=true)
     OutlinedTextField(cues,{cues=it},label={Text("Cues")})
     Row { Checkbox(warm,{warm=it}); Text("Warm-up",Modifier.padding(top=12.dp)) }
-    val valid = sets.toIntOrNull()?.let{it>0}==true && reps.toIntOrNull()?.let{it>=0}==true &&
-        rest.toIntOrNull()?.let{it>=0}==true && (load.isBlank() || load.toDoubleOrNull()?.isFinite()==true) &&
-        (duration.isBlank() || duration.toIntOrNull()?.let{it>0}==true) &&
-        (maxReps.isBlank() || maxReps.toIntOrNull()?.let { it >= (reps.toIntOrNull() ?: 0) } == true) &&
-        (rpe.isBlank() || rpe.toDoubleOrNull()?.let { it in 1.0..10.0 } == true)
-    Button(enabled=!busy && valid && exercise.isNotBlank(),onClick={
-        val body=buildJsonObject {
-            if(slot==null) put("exercise",exercise.trim())
-            put("target_sets",sets.toInt());put("target_reps",reps.toInt());put("target_reps_max", maxReps.toIntOrNull())
-            put("target_rpe", rpe.toDoubleOrNull());put("rest_seconds",rest.toInt())
-            put("target_weight",load.toDoubleOrNull());put("target_weight_unit",unit);put("target_duration_s",duration.toIntOrNull())
-            put("cues",cues);put("is_warmup",warm);put("expected_version",version)
+    val draft = SlotDraft(sets,reps,maxReps,rpe,rest,duration,timed,load,cues,warm)
+    val original = remember { draft.fields(modality,grouped) }
+    val fields = draft.fields(modality,grouped)?.filter { (key,value) -> slot == null || original?.get(key) != value }
+    Button(enabled=!busy && !fields.isNullOrEmpty(),onClick={
+        val body = buildJsonObject {
+            requireNotNull(fields).forEach { (key, value) -> put(key,value) }
+            if (slot == null) put("exercise",requireNotNull(exercise?.txt("id")))
+            put("expected_version",version)
         }
         save("Save exercise",planWrite(if(slot==null) "POST" else "PATCH",path,body))
     }) { Text("Save exercise") }

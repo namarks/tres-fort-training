@@ -38,13 +38,13 @@ internal class SessionStorage(context: Context) {
     }
 
     fun read(name: String): JsonObject? = synchronized(lock) {
-        val bytes = try { file(name).readFully() } catch (_: FileNotFoundException) { return null }
+        val bytes = try { file(name).readFully() } catch (_: FileNotFoundException) { return@synchronized null }
         require(bytes.size > 12 + 16)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
         cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
         val plain = cipher.doFinal(bytes, 12, bytes.size - 12)
-        return Json.parseToJsonElement(plain.toString(Charsets.UTF_8)).jsonObject
+        Json.parseToJsonElement(plain.toString(Charsets.UTF_8)).jsonObject
     }
 
     fun write(name: String, value: JsonObject) = synchronized(lock) {

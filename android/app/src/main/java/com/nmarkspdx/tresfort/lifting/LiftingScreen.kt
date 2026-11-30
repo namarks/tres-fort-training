@@ -26,7 +26,8 @@ import kotlinx.serialization.json.*
 @Composable
 fun LiftingScreen(accountId: String, date: LocalDate, slot: Int, planId: String, planVersion: Int,
                   workout: JsonObject?, session: JsonObject?, sets: List<JsonObject>, certified: Boolean,
-                  request: LiftRequest, refresh: suspend () -> Unit, onBack: () -> Unit) {
+                  request: LiftRequest, refresh: suspend () -> Unit, onBack: () -> Unit,
+                  plan: JsonObject? = null, observedAt: Long = 0L) {
     val context = LocalContext.current
     val scope = remember(accountId, date, slot) { LiftScope(accountId, date.toString(), slot) }
     val store = remember(scope) { LiftStore(context, scope) }
@@ -63,11 +64,11 @@ fun LiftingScreen(accountId: String, date: LocalDate, slot: Int, planId: String,
         }
     }
     // A full certified pull may refresh the same attempt's presentation. It cannot drain the outbox.
-    LaunchedEffect(store, certified, session, sets, entry?.sessionId) {
+    LaunchedEffect(store, certified, session, sets, observedAt, entry?.sessionId) {
         val saved = entry ?: return@LaunchedEffect
         if (certified && session != null && saved.accepts(session) && saved.sessionId == session.id()) {
             runCatching { store.edit(saved.identity) {
-                val merged = it.observed(sets)
+                val merged = it.observed(sets, observedAt)
                 if ((session.long("updated_at") ?: -1) >= (it.session?.long("updated_at") ?: -1)) merged.copy(session = session) else merged
             } }.onSuccess { entry = it }.onFailure { problem = it.localizedMessage }
         }
@@ -82,9 +83,9 @@ fun LiftingScreen(accountId: String, date: LocalDate, slot: Int, planId: String,
         } catch (e: Exception) { problem = e.localizedMessage ?: "Could not save the change." }
     }
     val saved = entry
-    val mismatch = saved != null && (planId != saved.planId || !certified ||
+    val mismatch = saved != null && (planId != saved.planId || !certified || workout != saved.workout ||
         session == null && (saved.scope.slot != 0 || saved.sessionId != null && mountedIdentity != saved.identity) ||
-        session != null && !saved.pendingRestart(session) && (!scope.owns(session) || session.long("attempt") != saved.attempt ||
+        session != null && !saved.pendingRestart(session) && (!scope.owns(session) || session.string("plan_id") != saved.planId || session.string("kind") == "freestyle" || session.long("attempt") != saved.attempt ||
             (saved.sessionId != null && session.string("id") != saved.sessionId) ||
             session.string("workout_id")?.let { it != saved.workout.id() } == true ||
             session.string("status") !in setOf("planned", "in_progress")))
@@ -97,7 +98,7 @@ fun LiftingScreen(accountId: String, date: LocalDate, slot: Int, planId: String,
             var restartDialog by rememberSaveable { mutableStateOf(false) }
             fun start(restart: Boolean) {
                 try {
-                    entry = store.start(LiftJournal.start(scope, planId, planVersion, requireNotNull(workout), session, sets, certified, restart))
+                    entry = store.start(LiftJournal.start(scope, planId, planVersion, requireNotNull(workout), session, sets, certified, restart, plan))
                     mountedIdentity = entry?.identity
                     wake.trySend(Unit); problem = null
                 } catch (e: Exception) { problem = "This workout cannot start from the current plan. Refresh and try again." }
@@ -194,7 +195,7 @@ private fun RunnerControls(saved: LiftJournal, edit: EditLift, swap: (String, St
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) showRest(context, latest.scope, latest.restUntil)
     }
-    fun draft(key: String, value: String) = edit(false) { it.copy(drafts = it.drafts + (key to value)) }
+    fun draft(key: String, value: String) = edit(false) { it.draft(key, value) }
     if (saved.restUntil > now.longValue) {
         val seconds = (saved.restUntil - now.longValue + 999) / 1000
         Text("Rest · ${seconds}s", style = MaterialTheme.typography.titleLarge)

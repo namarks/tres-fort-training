@@ -47,7 +47,6 @@ internal fun GroupPanel(access: MemberAccess, invite: MemberLink.Invite?, action
             previewGroup = null
             try { preview(invite.code) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { inviteStatus = "Couldn’t check this invite. Try again." }
-            acknowledgeInvite()
         }
     }
     val group = selected
@@ -82,14 +81,14 @@ internal fun GroupPanel(access: MemberAccess, invite: MemberLink.Invite?, action
     }) { Text("Preview invite") }
     if (inviteStatus.isNotBlank()) Text(inviteStatus)
     previewGroup?.let { (checkedCode, groupName) ->
-        AlertDialog(onDismissRequest = { if (!busy) previewGroup = null },
+        AlertDialog(onDismissRequest = { if (!busy) { previewGroup = null; acknowledgeInvite() } },
             title = { Text("Join $groupName?") },
             text = { Text("Members can see your shared training in the group feed.") },
             confirmButton = { TextButton(enabled = !busy, onClick = { action {
                 access.request("POST","/api/groups/join",buildJsonObject { put("code",checkedCode) })
-                previewGroup = null; code = ""; load()
+                previewGroup = null; code = ""; acknowledgeInvite(); load()
             } }) { Text("Join group") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { previewGroup = null }) { Text("Cancel") } })
+            dismissButton = { TextButton(enabled = !busy, onClick = { previewGroup = null; acknowledgeInvite() }) { Text("Cancel") } })
     }
 }
 

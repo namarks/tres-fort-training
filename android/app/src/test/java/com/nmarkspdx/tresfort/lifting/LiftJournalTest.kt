@@ -91,10 +91,58 @@ class LiftJournalTest {
         assertFails { acknowledge(first, first.operations.single(), session()) }
     }
 
+    @Test fun discardSupersedesUnsentWorkAndRestartBindsOnlyTheNextAttempt() {
+        val first = journal(observed = session(attempt = 4))
+        val logged = first.log(first.next()!!.id(), 8, 0.0, null, 599L).finish("note", null, true)
+        val discarding = logged.discard()
+        assertEquals(listOf("start", "discard"), discarding.operations.map { it.action })
+        val claimed = acknowledge(discarding, discarding.operations.first(), session(attempt = 4))
+        val old = session(attempt = 4, status = "discarded")
+        assertTrue(acknowledge(claimed, claimed.operations.single(), old).finished)
+        val restart = LiftJournal.start(scope, "plan", 5, workout(), old, emptyList(), true, restartDiscarded = true)
+        assertTrue(restart.pendingRestart(old))
+        assertFalse(restart.pendingRestart(session(slot = 1, attempt = 4, status = "discarded")))
+        assertEquals(5L, restart.attempt)
+        assertEquals(4L, restart.operations.first().body.long("expected_attempt"))
+        assertFails { acknowledge(restart, restart.operations.first(), session(attempt = 4)) }
+        assertEquals(5L, acknowledge(restart, restart.operations.first(), session(attempt = 5)).attempt)
+    }
+
+    @Test fun fullSnapshotRemovesAbsentSetsOnlyAfterTheirAcknowledgementWatermark() {
+        val start = journal(observed = session())
+        val row = buildJsonObject {
+            put("id", "set"); put("user_id", scope.account); put("session_id", "session"); put("updated_at", 200)
+        }
+        val saved = start.observed(listOf(row))
+        assertEquals(1, saved.observed(emptyList(), 199).visibleSets().size)
+        val removed = saved.observed(emptyList(), 300)
+        assertTrue(removed.visibleSets().isEmpty())
+        assertTrue(removed.observed(listOf(row)).visibleSets().isEmpty())
+    }
+
+    @Test fun movementSwapClearsOriginalLoadAndIgnoresAnEditedBaseSlot() {
+        val original = workout().rows("exercises")[2]
+        val replacement = JsonObject(original + buildJsonObject {
+            put("exercise_id", "ex_pushup"); put("exercise_name", "Push-Up"); put("target_weight", JsonNull)
+        })
+        val swaps = buildJsonObject {
+            put("attempt", 0); put("revision", 1); put("entries", JsonArray(listOf(buildJsonObject {
+                put("original", original); put("replacement", replacement)
+            })))
+        }
+        val source = JsonObject(session() + ("exercise_swaps" to JsonPrimitive(swaps.toString())))
+        val saved = journal(observed = source)
+        assertEquals(replacement, saved.effective(original))
+        val edited = JsonObject(original + ("rest_seconds" to JsonPrimitive(1200)))
+        assertEquals(edited, saved.effective(edited))
+    }
+
     @Test fun terminalFeedbackIsGuardedAndSurvivesRestart() {
         val start = journal()
         val state = acknowledge(start, start.operations.single(), session())
-        val finishing = state.finish("Challenging", 7, true)
+        val draft = state.draft("notes", "Challenging")
+        val changedElsewhere = JsonObject(session() + ("notes" to JsonPrimitive("Another device")))
+        val finishing = draft.copy(session = changedElsewhere).finish("Challenging", 7, true)
         val op = finishing.operations.single()
         assertTrue(finishing.closing)
         assertFails { finishing.log(finishing.next()!!.id(), 10, 0.0, null, 123L) }

@@ -379,11 +379,26 @@ jobs:
     name: Android build + tests
     if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Select Android emulator coverage
+        id: coverage
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          emulator=false
+          case "$EVENT" in
+            schedule|workflow_dispatch) emulator=true ;;
+            pull_request)
+              if ! git diff --quiet HEAD^1 HEAD -- android/app/src/androidTest android/check.sh; then
+                emulator=true
+              fi ;;
+          esac
+          echo "emulator=$emulator" >> "$GITHUB_OUTPUT"
       - name: Select the hosted JDK 17
         run: |
           test -x "$JAVA_HOME_17_X64/bin/java"
@@ -400,10 +415,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Enable the emulator accelerator
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: steps.coverage.outputs.emulator == 'true'
         run: sudo chmod a+rw /dev/kvm
       - name: Run the release smoke journey on Android
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: steps.coverage.outputs.emulator == 'true'
         working-directory: android
         run: ./check.sh emulator
       - name: Retain Android test reports

@@ -3,7 +3,6 @@ package com.nmarkspdx.tresfort
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import java.net.URLEncoder
 import java.net.URI
 import java.net.URL
 import java.util.TimeZone
@@ -28,13 +27,29 @@ class MemberAccess internal constructor(
             { output -> output.write(it.toString().toByteArray(Charsets.UTF_8)) }
         })
 
-    suspend fun report(fields: Map<String, String>): JsonObject =
-        send("POST", "/api/me/problem-reports", "application/x-www-form-urlencoded; charset=utf-8") { output ->
-            val body = fields.entries.joinToString("&") { (k, v) ->
-                URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
+    suspend fun report(fields: Map<String, String>, screenshot: ByteArray? = null): JsonObject {
+        require(screenshot == null || screenshot.size in 1..1_000_000)
+        val boundary = UUID.randomUUID().toString()
+        return send("POST", "/api/me/problem-reports", "multipart/form-data; boundary=$boundary") { output ->
+            fun line(value: String) = output.write((value + "\r\n").toByteArray(Charsets.UTF_8))
+            fields.forEach { (key, value) ->
+                require(key.matches(Regex("[a-z_]+")))
+                line("--$boundary")
+                line("Content-Disposition: form-data; name=\"$key\"")
+                line("")
+                line(value)
             }
-            output.write(body.toByteArray(Charsets.UTF_8))
+            if (screenshot != null) {
+                line("--$boundary")
+                line("Content-Disposition: form-data; name=\"screenshot\"; filename=\"screenshot.jpg\"")
+                line("Content-Type: image/jpeg")
+                line("")
+                output.write(screenshot)
+                line("")
+            }
+            line("--$boundary--")
         }.jsonObject
+    }
 
     suspend fun upload(path: String, file: File, mimeType: String, fields: Map<String, String> = emptyMap()): JsonObject {
         require(mimeType.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+")))
@@ -88,6 +103,7 @@ internal object WorkerHttp {
             connection.readTimeout = 45_000
             connection.useCaches = false
             connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "TresFort/${BuildConfig.VERSION_CODE} Android/${android.os.Build.VERSION.SDK_INT}")
             connection.setRequestProperty("X-Device-TZ", TimeZone.getDefault().id)
             connection.setRequestProperty("X-TresFort-Capabilities", "groups")
             if (deletionKey != null) {
