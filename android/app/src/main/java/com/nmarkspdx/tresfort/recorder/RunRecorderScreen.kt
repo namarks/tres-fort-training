@@ -42,15 +42,24 @@ private fun distanceLabel(meters: Double) = "%.2f km".format(Locale.getDefault()
 fun RunRecorderScreen(
     accountId: String, plannedSteps: JsonElement?,
     upload: suspend (File, Map<String,String>) -> JsonObject, onSaved: () -> Unit
-) = key(accountId) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val store = remember { RunStore.of(context) }
+) {
     val permit = remember(accountId) { RunRecordingService.permit(accountId) }
     if (permit == null) {
         Text("Sign in again to open the recorder.")
-        return@key
+    } else {
+        key(accountId) { MemberRecorder(permit, plannedSteps, upload, onSaved) }
     }
+}
+
+@Composable
+private fun MemberRecorder(
+    permit: RunPermit, plannedSteps: JsonElement?,
+    upload: suspend (File, Map<String,String>) -> JsonObject, onSaved: () -> Unit
+) {
+    val accountId = permit.owner
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { RunStore.of(context) }
     val revision by store.revision.collectAsState()
     val live by RunRecordingService.active.collectAsState()
     val hr by RunRecordingService.bpm.collectAsState()
@@ -81,13 +90,15 @@ fun RunRecorderScreen(
         catch (_: Exception) { error = "Your recordings couldn’t be opened." }
     }
     fun perform(block: suspend () -> Unit) {
-        if (busy) return
-        busy = true; error = null
-        scope.launch {
-            try { RunRecordingService.checkPermit(permit); block() }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Couldn’t finish that action. Your saved recording is available here." }
-            finally { busy = false }
+        if (!busy) {
+            busy = true
+            error = null
+            scope.launch {
+                try { RunRecordingService.checkPermit(permit); block() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error = "Couldn’t finish that action. Your saved recording is available here." }
+                finally { busy = false }
+            }
         }
     }
     fun startOrResume(id: String) = perform {
@@ -101,9 +112,10 @@ fun RunRecorderScreen(
     }
     val locationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val id = pendingLocation; pendingLocation = null
-        if (locationGeneration != permit.generation) return@rememberLauncherForActivityResult
-        if (id != null && context.allowed(Manifest.permission.ACCESS_FINE_LOCATION)) startOrResume(id)
-        else error = "Allow precise location to record a GPS run."
+        if (locationGeneration == permit.generation) {
+            if (id != null && context.allowed(Manifest.permission.ACCESS_FINE_LOCATION)) startOrResume(id)
+            else error = "Allow precise location to record a GPS run."
+        }
     }
     fun requestStart(id: String) {
         val perms = buildList {
@@ -115,14 +127,16 @@ fun RunRecorderScreen(
         if (perms.isEmpty()) startOrResume(id) else { locationGeneration = permit.generation; pendingLocation = id; locationRequest.launch(perms.toTypedArray()) }
     }
     val bluetoothRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (bluetoothGeneration != permit.generation) return@rememberLauncherForActivityResult
-        if (granted.values.all { it }) showDevices = true else error = "Bluetooth permission is needed to choose a strap."
+        if (bluetoothGeneration == permit.generation) {
+            if (granted.values.all { it }) showDevices = true else error = "Bluetooth permission is needed to choose a strap."
+        }
     }
     val healthRequest = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { grants ->
         val id = pendingHealth; pendingHealth = null
-        if (healthGeneration != permit.generation) return@rememberLauncherForActivityResult
-        if (id != null && grants.isNotEmpty()) perform { exportRun(context,permit,id,pendingRoute) }
-        else error = "Health Connect export was cancelled."
+        if (healthGeneration == permit.generation) {
+            if (id != null && grants.isNotEmpty()) perform { exportRun(context,permit,id,pendingRoute) }
+            else error = "Health Connect export was cancelled."
+        }
     }
     val rows = runs.orEmpty()
     val current = rows.firstOrNull { it.phase != RunPhase.FINISHED }
@@ -132,8 +146,9 @@ fun RunRecorderScreen(
         Text("Record a run", style = MaterialTheme.typography.headlineMedium)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         serverError?.takeIf { it.first == accountId }?.let { Text(it.second, color = MaterialTheme.colorScheme.error) }
-        if (runs == null) { CircularProgressIndicator(); return@Column }
-        if (current == null) {
+        if (runs == null) {
+            CircularProgressIndicator()
+        } else if (current == null) {
             if (parsedSteps.isFailure) Text("The planned steps couldn’t be read.", color = MaterialTheme.colorScheme.error)
             parsedSteps.getOrNull()?.takeIf { it.isNotEmpty() }?.let { Text("${it.size} planned steps · ${it.first().instruction}") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
