@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { androidAssetLinks } from './assetLinks.mjs';
 import { homePage } from './home.mjs';
 import { PRIVACY_HTML } from './privacy.mjs';
 
@@ -13,6 +14,16 @@ const server = createServer(async (req, res) => {
   } else if (path === '/privacy' || path === '/privacy/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(PRIVACY_HTML);
+  } else if (path === '/.well-known/assetlinks.json') {
+    const body = androidAssetLinks(process.env.ANDROID_CERT_SHA256);
+    res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json' });
+    res.end(body ?? '{}');
+  } else if (path === '/coach/authorize') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
+    res.end(await readFile(new URL('./public/coach/authorize/index.html', import.meta.url)));
+  } else if (/^\/join\/[^/]+$/.test(path)) {
+    res.writeHead(302, { Location: 'https://tres-fort.nmarkspdx.workers.dev' + path });
+    res.end();
   } else if (/^\/assets\/[a-zA-Z0-9._-]+$/.test(path)) {
     try {
       const body = await readFile(new URL(path.slice('/assets/'.length), assetRoot));

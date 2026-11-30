@@ -60,11 +60,18 @@ build and test it; no Mac or self-hosted runner is involved.
     unlink Google), the `android` client claim and audit actor, export and
     deletion of identities, and Google accounts kept out of the owner
     paths (`test/auth_google.test.ts`, PR #45 merged).
-  - PR #46 adds "Continue with Google" to the web sign-in page and serves
+  - Merged PR #46 adds "Continue with Google" to the web sign-in page and serves
     Android App Links for group invites on the API host. Live sign-in needs
     the owner's Google client IDs. Invite verification needs the Android
-    signing certificate fingerprint. Apply migration 0079 before deploying
-    the API Worker, then deploy the web, each on the owner's go-ahead.
+    signing certificate fingerprint. Before deploying PR #48, apply migrations
+    0079 (Google identities) and 0080 (Android usage). The owner authorizes
+    the production migration and the API, web and public-site deployments.
+  - Built 2026-11-30 (linking from the web): Settings → "Sign-in methods"
+    on the web adds Apple or Google to the signed-in account and removes
+    Google, and `POST /auth/google` makes a new account only with
+    `create: true` after the member chose one (otherwise 404 `no_account`),
+    so an existing member never ends up with an empty Google account
+    (spec.md items 4, 6, 7 and 9).
   - One account can hold several sign-in identities. Apple stays in
     `users.apple_sub`, untouched; a migration adds `user_identities` for
     Google, and a Google-first account holds a reserved
@@ -77,8 +84,8 @@ build and test it; no Mac or self-hosted runner is involved.
   - Owner decision, 2026-11-30: Google is the Android app's only sign-in
     method. An existing Apple member moving to Android first links Google
     while signed in to the same account on the web, then uses that Google
-    account on Android. The web's "Sign-in methods" setting is still to
-    build. Linking uses verified identities and never matches email.
+    account on Android. PR #48 includes the web linking work from PR #47.
+    Links are established by a verified identity and explicit member consent.
   - The web gains "Sign in with Google" through the same gateway, so a
     member without any Apple device can plan on the web too.
   - `/.well-known/assetlinks.json` beside the AASA file, so `/join/:code`
@@ -86,6 +93,15 @@ build and test it; no Mac or self-hosted runner is involved.
   - Everything is additive: App Store builds 55 and 70 and current
     TestFlight builds keep signing in with Apple unchanged.
 - [ ] **P2 — Android app shell, sync and CI**
+  - The implementation in [PR #48](https://github.com/namarks/tres-fort-training/pull/48) adds
+    Credential Manager Google sign-in, per-account encrypted snapshots, Today,
+    the calendar and the Gradle build. The Kotlin, Swift and TypeScript run-plan
+    tests share the recorder fixture. The debug APK, release bundle, lint, unit tests
+    and signed-out and saved-account emulator checks passed in
+    [hosted run 46488288989](https://github.com/namarks/tres-fort-training/actions/runs/46488288989).
+    Live sign-in needs a
+    configured Google client and a registered Android signing certificate.
+
   - Design options first, through the HTML mock kit in
     `docs/DESIGN-SYSTEM.md` (navy and orange, orange only for the next
     action and where you are). Decided by the owner on 2026-11-29: look C,
@@ -105,6 +121,13 @@ build and test it; no Mac or self-hosted runner is involved.
     lint, unit tests (including the shared rule fixtures) and a debug
     build. An emulator smoke journey joins the nightly release check.
 - [ ] **P3 — Lifting on Android**
+  - PR #48 implements the lifting runner, persisted UUID outbox, exact-slot
+    recovery and rest notifications. On a Pixel API 35 emulator, the offline
+    journey logged a set, reopened the saved workout in another process and
+    retried after a lost acknowledgement. The synthetic server received the
+    same UUID both times and retained one set. See
+    [the emulator check](https://github.com/namarks/tres-fort-training/actions/runs/46490478649).
+    Rest notifications still need verification on a locked phone.
   - Start or resume a workout, the set-by-set runner with rest timer (a
     notification while the screen is off), timed and cardio sets, warm-ups,
     supersets and circuits, swaps and corrections, finish with feedback.
@@ -114,6 +137,9 @@ build and test it; no Mac or self-hosted runner is involved.
     before an offline start), and ordered workouts per date by
     `(date, slot)`.
 - [ ] **P4 — Health Connect and activities**
+  - PR #48 adds Health Connect imports, route consent, activity charts and
+    manual entry. The API tests cover source deduplication and sharing.
+    Permission grants, partial grants and route consent need device acceptance.
   - Read workouts from Health Connect (exercise sessions with heart rate,
     power, cadence, distance, elevation and, with the member's consent, the
     route; swim laps and strokes where present) and weight, the Android
@@ -125,10 +151,15 @@ build and test it; no Mac or self-hosted runner is involved.
     runs, rides, swims, walks and other sports, `.fit` import and the effort
     rating, all through existing endpoints.
 - [ ] **P5 — Plan changes on the phone**
+  - PR #48 adds date assignment, moving and skipping, date-only editing, the
+    workout editor, weekly schedules and run-step prescriptions.
   - Change, skip or move a date, add to a day, one-time workouts, workout
     and slot editing, the weekly schedule and the run step editor, matching
     the iPhone's Plan tab. Deep plan design stays on the web.
 - [ ] **P6 — Run recorder**
+  - PR #48 adds the recording service, local recovery, TCX upload and optional
+    Health Connect export. Acceptance requires a real GPS run and a paired
+    heart-rate strap, including time with the screen locked.
   - A foreground location service (Kotlin, independent of the screen)
     records GPS with auto-pause, a Bluetooth
     heart-rate strap (standard heart-rate service), planned steps with
@@ -137,11 +168,18 @@ build and test it; no Mac or self-hosted runner is involved.
     as TCX to `POST /api/activities/recordings`, like the iPhone recorder,
     and is offered to Health Connect.
 - [ ] **P7 — The rest of the app**
+  - PR #48 adds member settings, group feeds and invites, provider connection
+    confirmation, coach approvals, reminders, a widget, reports and deletion.
+    Verify App Links with the certificate used on the installed build.
   - Groups (feed, invites through App Links), connections (intervals.icu and
     WHOOP; Garmin no earlier than 2026-12-08 and behind the same switch as
     iOS), approving an AI coach connection from the phone, reminders,
     a home screen widget, problem reports and account deletion.
 - [ ] **P8 — Google Play release**
+  - PR #48 adds the [candidate build and Play release packet](../../../android/release/README.md),
+    including local AAB signing and verification, store copy and data flows for
+    the Play declarations. The listing and release tracks await owner setup,
+    signed-candidate evidence and permission to upload.
   - The owner sets up a Google Play developer account, personal or
     organization (see notes).
   - Internal testing, then a closed test, then production, each upload on
@@ -153,6 +191,12 @@ build and test it; no Mac or self-hosted runner is involved.
 
 - P1
 - P2
+- P3
+- P4
+- P5
+- P6
+- P7
+- P8
 
 ## Dependencies
 
@@ -171,11 +215,13 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@agent):** Build P2's app shell in look C and verify Google sign-in
-on an Android device. Add P1's web "Sign-in methods" setting so existing
-members can link Google before their first Android sign-in.
-**Then (@owner):** create the Google Cloud sign-in client IDs (spec.md,
-"Owner setup") before P1 can be used.
+**Now (@agent):** Verify the native implementation in PR #48 against the
+Worker tests, Android unit and lint checks, and the hosted emulator. Exercise
+sign-in and health, location and Bluetooth permissions on the signed device
+build with an Android tester. Verify web account linking alongside PR #47.
+**Then (@owner):** Configure the Google client IDs and the certificate for the
+test build. Choose a Play Console account and approve each distribution step
+after reviewing the candidate and test results.
 
 ## Notes / open questions
 

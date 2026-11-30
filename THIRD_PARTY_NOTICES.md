@@ -64,11 +64,17 @@ and license text accompany their copies:
 
 | Copy | Bebas Neue | JetBrains Mono |
 | --- | --- | --- |
+| Android | [OFL-BebasNeue.txt](android/app/src/main/assets/licenses/OFL-BebasNeue.txt) | — |
 | iOS | [OFL-BebasNeue.txt](ios/TresFort/Fonts/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](ios/TresFort/Fonts/OFL-JetBrainsMono.txt) |
 | Web app | [OFL-BebasNeue.txt](web/public/assets/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](web/public/assets/OFL-JetBrainsMono.txt) |
 | Website | [OFL-BebasNeue.txt](website/public/assets/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](website/public/assets/OFL-JetBrainsMono.txt) |
 
 ## Package dependencies and provider names
+
+The Android build includes the upstream Gradle 8.13 wrapper. Its scripts and
+JAR retain the [upstream license and notices](android/gradle/wrapper/LICENSE.txt).
+The Google sign-in mark identifies Google’s authentication service. Its use is
+subject to the [Google sign-in branding guidelines](https://developers.google.com/identity/branding-guidelines).
 
 The vendored planning compiler embeds `marked` and `yaml`. Their copyright
 and license notices are included beside it: [Marked's MIT and Markdown

@@ -118,10 +118,9 @@ What it shows, per member, newest use first:
 ### Where use comes from
 
 Migration 0078 adds `member_app_use` (member, client, build: first and last
-seen, iOS version) and `member_active_days` (member, UTC day, client).
+seen, OS version) and `member_active_days` (member, UTC day, client).
 `recordAppUse` (`src/services/memberUsage.ts`) writes them from
-`requireAppJwt` for every signed-in `/api` request (`ios`, or `web` for a
-web session) and from `/mcp` for a coaching connection (`coach`), at most
+`requireAppJwt` for every signed-in `/api` request (`ios`, `android` or `web`) and from `/mcp` for a coaching connection (`coach`), at most
 once per member, client and build every five minutes per isolate. A failed
 write is logged and never fails the request, so the Worker can ship before
 the migration.
@@ -129,7 +128,9 @@ the migration.
 The build and iOS version come from the User-Agent iOS sends by default
 (`TresFort/81 CFNetwork/… Darwin/25.1.0`), so every build, including App
 Store builds 55 and 70, reports it with no app update. The iOS version is
-derived from Darwin's and can read a point release low. Web and coach rows
+derived from Darwin's and can read a point release low. Migration 0080 adds
+the Android client to both tables. Android sends its numeric version code and
+API level, for example `TresFort/1 Android/35`. Web and coach rows
 have no build. Nothing records request paths, screens or IP addresses.
 
 Use before the release is not in these tables: the page says from when app

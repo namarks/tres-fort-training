@@ -37,6 +37,7 @@ function MemberDetail({ member, days, onClose }: { member: MemberUsage; days: nu
     ['Sets logged', r.sets_logged, t.sets_logged],
     ['Runs recorded in the app', r.runs_recorded, t.runs_recorded],
     ['Apple Health workouts', r.apple_health_workouts, t.apple_health_workouts],
+    ['Health Connect workouts', r.health_connect_workouts ?? 0, t.health_connect_workouts ?? 0],
     ['.fit files imported', r.fit_imports, t.fit_imports],
     ['intervals.icu activities', r.intervals_activities, t.intervals_activities],
     ['Activities logged by hand', r.manual_activities, t.manual_activities],
@@ -78,7 +79,7 @@ function MemberDetail({ member, days, onClose }: { member: MemberUsage; days: nu
         )}
       <p className="muted">
         Active on {member.active_days.any} of the last {days} days
-        {member.active_days.any > 0 && ` (app ${member.active_days.ios}, web ${member.active_days.web}, AI coach ${member.active_days.coach})`}.
+        {member.active_days.any > 0 && ` (iOS ${member.active_days.ios}, Android ${member.active_days.android ?? 0}, web ${member.active_days.web}, AI coach ${member.active_days.coach})`}.
       </p>
 
       <h4>What they do</h4>
@@ -139,7 +140,10 @@ export function MembersPage({ onSignedOut }: { onSignedOut: () => void }) {
   const body = load.kind === 'ready' ? load.body : null;
   const members = body?.members ?? [];
   const opened = members.find((m) => m.user_id === openId) ?? null;
-  const builds = buildsInUse(members);
+  const builds = [
+    ...buildsInUse(members).map((row) => ({ ...row, label: describeBuild(row.build) })),
+    ...buildsInUse(members, 'android').map((row) => ({ ...row, label: `Android build ${row.build ?? 'unknown'}` })),
+  ];
 
   return (
     <main className="diagnostics members">
@@ -173,7 +177,7 @@ export function MembersPage({ onSignedOut }: { onSignedOut: () => void }) {
             <div className="grow">
               <span className="muted">Latest app build</span>
               <span>{builds.length === 0 ? 'None seen yet'
-                : builds.map((b) => `${describeBuild(b.build)}: ${b.members} member${b.members === 1 ? '' : 's'}`).join(' · ')}</span>
+                : builds.map((b) => `${b.label}: ${b.members} member${b.members === 1 ? '' : 's'}`).join(' · ')}</span>
             </div>
           </section>
 
@@ -202,7 +206,10 @@ export function MembersPage({ onSignedOut }: { onSignedOut: () => void }) {
                       {m.is_test_member && <span className="muted"> · test</span>}
                     </td>
                     <td title={m.last_seen_at === null ? undefined : dateTime(m.last_seen_at)}>{relativeTime(m.last_seen_at)}</td>
-                    <td>{m.app.ios ? `${m.app.ios.build ?? '?'}${m.app.ios.os_version ? ` · ${m.app.ios.os_version}` : ''}` : '–'}</td>
+                    <td>{(['ios', 'android'] as const).flatMap((client) => {
+                      const app = m.app[client];
+                      return app ? [`${client === 'ios' ? 'iOS' : 'Android'} ${app.build ?? '?'}${app.os_version ? ` · ${app.os_version}` : ''}`] : [];
+                    }).join(' / ') || '–'}</td>
                     <td>{m.active_days.any}</td>
                     <td className="uses">{clientsUsed(m)}</td>
                     <td>{m.recent.workouts_completed}</td>

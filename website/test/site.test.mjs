@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { buildWebsite } from '../build.mjs';
 import { PRIVACY_HTML } from '../privacy.mjs';
 import { MCP_URL, SHARED_DATA } from '../connect.mjs';
 
@@ -79,4 +83,30 @@ test('the published terms are linked where app directories and members find them
   const manifest = JSON.parse(await readFile(new URL('../plugins/tres-fort/.codex-plugin/plugin.json', root), 'utf8'));
   assert.equal(manifest.interface.termsOfServiceURL, 'https://tresfort.app/terms');
   assert.equal(manifest.interface.privacyPolicyURL, 'https://tresfort.app/privacy');
+});
+
+test('Android coach and invite links use the configured app-signing certificates, with browser fallbacks', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'tres-fort-links-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dist = pathToFileURL(dir + '/');
+  const file = new URL('.well-known/assetlinks.json', dist);
+  const first = Array(32).fill('af').join(':');
+  const second = Array(32).fill('bc').join(':');
+  await buildWebsite(dist, first + ', ' + second);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'com.nmarkspdx.tresfort',
+      sha256_cert_fingerprints: [first.toUpperCase(), second.toUpperCase()] },
+  }]);
+  const headers = await readFile(new URL('_headers', dist), 'utf8');
+  assert.match(headers, /\/\.well-known\/assetlinks\.json\n\s+Content-Type: application\/json/);
+  assert.equal((await readFile(new URL('_redirects', dist), 'utf8')).trim(),
+    '/join/:code https://tres-fort.nmarkspdx.workers.dev/join/:code 302');
+  assert.match(await readFile(new URL('coach/authorize/index.html', dist), 'utf8'), /No access has been granted/);
+
+  // An unconfigured rebuild must remove the previously built association.
+  for (const setting of [undefined, first + ',invalid']) {
+    await buildWebsite(dist, setting);
+    await assert.rejects(stat(file), { code: 'ENOENT' });
+  }
 });

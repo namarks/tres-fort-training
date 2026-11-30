@@ -374,3 +374,68 @@ jobs:
             run) test "$RESULT" = success ;;
             *) exit 1 ;;
           esac
+
+  android:
+    name: Android build + tests
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Select Android emulator coverage
+        id: coverage
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          emulator=false
+          case "$EVENT" in
+            schedule|workflow_dispatch) emulator=true ;;
+            pull_request)
+              if ! git diff --quiet HEAD^1 HEAD -- android/app/src/androidTest android/check.sh; then
+                emulator=true
+              fi ;;
+          esac
+          echo "emulator=$emulator" >> "$GITHUB_OUTPUT"
+      - name: Select the hosted JDK 17
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Build the debug APK and run Android checks
+        working-directory: android
+        run: ./check.sh build
+      - name: Retain the debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tres-fort-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enable the emulator accelerator
+        if: steps.coverage.outputs.emulator == 'true'
+        run: sudo chmod a+rw /dev/kvm
+      - name: Run the release smoke journey on Android
+        if: steps.coverage.outputs.emulator == 'true'
+        working-directory: android
+        run: ./check.sh emulator
+      - name: Retain screenshots of the synthetic training account
+        if: steps.coverage.outputs.emulator == 'true' && success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-emulator-screenshots
+          path: android/app/build/outputs/managed_device_android_test_additional_output/**/*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Retain Android test reports
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/outputs/androidTest-results/
+            android/core/build/reports/tests/
+          retention-days: 7

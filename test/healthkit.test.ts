@@ -55,6 +55,45 @@ const workout = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+describe('Health Connect import', () => {
+  it('retains the source, syncs idempotently and reconciles with Apple Health', async () => {
+    const jwt = await devJwt();
+    const input = workout({ kind: 'ride', sport: 'ride', name: 'Trainer', average_watts: 200 });
+    const push = (source: string, data: Record<string, unknown>) => SELF.fetch(
+      `${BASE}/api/activities/${source}`, { method: 'POST', headers: auth(jwt), body: JSON.stringify(data) });
+    const first = await push('health-connect', input);
+    expect(first.status).toBe(201);
+    const row = await first.json<{ id: string; source: string; synced_at: number }>();
+    expect(row.source).toBe('health_connect');
+    expect(row.id).toMatch(/^health_connect:activity:/);
+    const retry = await push('health-connect', input);
+    expect(await retry.json()).toMatchObject({ id: row.id, synced_at: row.synced_at, sport: 'ride' });
+    const hk = await push('healthkit', { ...input, id: uuid(), average_watts: null });
+    expect(await hk.json()).toMatchObject({ source: 'healthkit', canonical: 0, duplicate_of: row.id });
+    expect((await push('health-connect', { ...input, sport: 'mystery' })).status).toBe(400);
+  });
+
+  it('keeps a ride route private and permits replacing it only through its own source', async () => {
+    const jwt = await devJwt();
+    const input = workout({ kind: 'ride', sport: 'ride' });
+    const posted = await SELF.fetch(`${BASE}/api/activities/health-connect`, {
+      method: 'POST', headers: auth(jwt), body: JSON.stringify(input),
+    });
+    expect(posted.status).toBe(201);
+    const row = await posted.json<{ id: string }>();
+    const route = { v: 1, start_ms: 1750000000000, dt: [0, 1000], dlat: [45000000, 1],
+      dlon: [-122000000, 1], alt: [null, null], breaks: [] };
+    for (const [source, expected] of [['healthkit', 404], ['health-connect', 200]] as const) {
+      const response = await SELF.fetch(`${BASE}/api/activities/${source}/${input.id}/route`, {
+        method: 'PUT', headers: auth(jwt), body: JSON.stringify({ route }),
+      });
+      expect(response.status).toBe(expected);
+    }
+    const result = await SELF.fetch(`${BASE}/api/activities/${encodeURIComponent(row.id)}/route`, { headers: auth(jwt) });
+    expect(await result.json()).toMatchObject({ source: 'health_connect', recording_id: null, route });
+  });
+});
+
 describe('POST /api/activities/healthkit — Apple Health push ingest', () => {
   it('requires auth', async () => {
     const r = await SELF.fetch(`${BASE}/api/activities/healthkit`, {

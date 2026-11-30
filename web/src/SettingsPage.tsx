@@ -4,7 +4,9 @@ import {
   connectionWrites,
   fetchCoachGrants,
   fetchMe,
+  fetchSignIns,
   fetchWhoopStatus,
+  removeGoogleSignIn,
   SignedOutError,
   type CoachGrant,
   type ConnectProvider,
@@ -24,17 +26,20 @@ import {
   whoopLine,
   type ConnectionLine,
 } from './connections';
+import { AppleLogo, GoogleLogo, useGoogleSignIn } from './App';
+import { SIGN_IN_HASH, signInResultFrom, signInRows, type SignInIdentity } from './signInMethods';
 import './settings.css';
 
-export type SettingsSection = 'connections' | 'coach';
+export type SettingsSection = 'connections' | 'coach' | 'sign-in';
 
 /**
  * Settings (owner, 2026-11-21: the web had no place to connect AI or any
  * integration). Connections connects intervals.icu (where Zwift rides come
  * from) and WHOOP from the web, and says plainly that Apple Health connects
  * on the iPhone. AI coach lists and removes AI apps' access and starts the
- * same connect flow as the iPhone. Garmin stays hidden here until it opens
- * to members.
+ * same connect flow as the iPhone. Sign-in methods adds Apple or Google to
+ * the account (for the Android app, 2026-11-29). Garmin stays hidden here
+ * until it opens to members.
  */
 export function SettingsPage({ accountId, section, refresh, onSignedOut }: {
   /** The account this tab shows; every read and write is bound to it. */
@@ -50,11 +55,14 @@ export function SettingsPage({ accountId, section, refresh, onSignedOut }: {
         <p className="kicker">Settings</p>
         <a href="#settings/connections" aria-current={section === 'connections' ? 'page' : undefined}>Connections</a>
         <a href="#settings/coach" aria-current={section === 'coach' ? 'page' : undefined}>AI coach</a>
+        <a href={SIGN_IN_HASH} aria-current={section === 'sign-in' ? 'page' : undefined}>Sign-in methods</a>
       </nav>
       <div className="settings-body">
         {section === 'connections'
           ? <ConnectionsSettings accountId={accountId} refresh={refresh} onSignedOut={onSignedOut} />
-          : <CoachSettings accountId={accountId} onSignedOut={onSignedOut} />}
+          : section === 'coach'
+            ? <CoachSettings accountId={accountId} onSignedOut={onSignedOut} />
+            : <SignInSettings accountId={accountId} onSignedOut={onSignedOut} />}
       </div>
     </main>
   );
@@ -165,7 +173,7 @@ export function ConnectionRows({ status, onSignedOut, detailed = false, onLeavin
         <label className="check settings-switch">
           <input type="checkbox" checked={!!me.value.health?.sharing_in_group} disabled={working !== null}
             onChange={(event) => run('health', () => connectionWrites.setHealthSharing(event.target.checked, accountId), 'That setting didn’t save. Try again.')} />
-          Show my Apple Health workouts to my group
+          Share my Apple Health and Health Connect workouts with my groups
         </label>
       )}
       {problem && <p className="problem" role="alert">{problem}</p>}
@@ -316,6 +324,80 @@ function CoachSettings({ accountId, onSignedOut }: { accountId: string; onSigned
           <p className="fine">It can also change your plan and record training when you ask. It can’t see your Sign in with Apple email, your routes or heart-rate readings, or your Apple Health weight. Your AI app handles what it reads under its own terms.</p>
         </details>
       </div>
+    </section>
+  );
+}
+
+// ---- Sign-in methods ------------------------------------------------------------
+
+function SignInSettings({ accountId, onSignedOut }: { accountId: string; onSignedOut: (error?: unknown) => void }) {
+  const [identities, setIdentities] = useState<Loaded<SignInIdentity[]>>({ kind: 'loading' });
+  const [tick, setTick] = useState(0);
+  const [removing, setRemoving] = useState<'confirm' | 'working' | null>(null);
+  // A return from Apple or Google, read once and taken out of the address.
+  const [result, setResult] = useState(() => signInResultFrom(window.location.hash));
+  const googleOffered = useGoogleSignIn();
+  useEffect(() => {
+    if (window.location.hash !== SIGN_IN_HASH && signInResultFrom(window.location.hash)) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${SIGN_IN_HASH}`);
+    }
+  }, []);
+  useEffect(() => {
+    let live = true;
+    fetchSignIns(accountId).then((value) => live && setIdentities({ kind: 'ready', value }))
+      .catch((error: unknown) => { if (!live) return; if (error instanceof SignedOutError) onSignedOut(error); else setIdentities({ kind: 'error' }); });
+    return () => { live = false; };
+  }, [accountId, tick, onSignedOut]);
+  const removeGoogle = async () => {
+    setRemoving('working'); setResult(null);
+    try {
+      await removeGoogleSignIn(accountId);
+      setResult({ kind: 'done', text: 'Google removed. Sign in with Apple from now on.' });
+      setTick((value) => value + 1);
+    } catch (error) {
+      if (error instanceof SignedOutError) onSignedOut(error);
+      else setResult({ kind: 'error', text: 'Google couldn’t be removed. Nothing changed; try again.' });
+    } finally { setRemoving(null); }
+  };
+  const rows = identities.kind === 'ready' ? signInRows(identities.value, googleOffered) : [];
+  const hasApple = rows.some((row) => row.provider === 'apple' && row.added);
+
+  return (
+    <section aria-labelledby="sign-in-title">
+      <h1 id="sign-in-title">Sign-in methods</h1>
+      <p className="muted">Each one signs in to this same account, with the same plan and history.</p>
+      {result && <p className={result.kind === 'done' ? 'fine' : 'problem'} role={result.kind === 'done' ? 'status' : 'alert'}>{result.text}</p>}
+      {identities.kind === 'loading' && <p className="muted">Checking…</p>}
+      {identities.kind === 'error' && <p role="alert" className="problem">Your sign-ins couldn’t be read. Refresh to try again.</p>}
+      <div className="connection-rows">
+        {rows.map((row) => (
+          <div key={row.provider} className="connection-row" role="group" aria-label={row.name}>
+            <span className="connection-logo sign-in" aria-hidden="true">{row.provider === 'apple' ? <AppleLogo /> : <GoogleLogo />}</span>
+            <div className="connection-text">
+              <strong>{row.name}</strong>
+              <small>{row.added ? (row.email ?? 'Added') : 'Not added'}</small>
+            </div>
+            <div className="connection-actions">
+              {row.addHref && <a className="ghost connect button-link" href={row.addHref}>Add {row.name}</a>}
+              {row.removable && (removing === 'confirm'
+                ? <span className="connection-confirm">
+                  <span className="fine">Stop signing in with Google?</span>
+                  <button type="button" className="ghost small danger" onClick={removeGoogle}>Remove</button>
+                  <button type="button" className="ghost small" onClick={() => setRemoving(null)}>Keep</button>
+                </span>
+                : <button type="button" className="ghost small danger" disabled={removing !== null}
+                  aria-label="Remove Google sign-in" onClick={() => setRemoving('confirm')}>
+                  {removing === 'working' ? 'Removing…' : 'Remove'}
+                </button>)}
+              {row.added && !row.removable && <span className="connection-done">✓ Added</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {identities.kind === 'ready' && !hasApple && (
+        <p className="fine">The iPhone app signs in with Apple only. Add Apple to use this account there.</p>
+      )}
+      <p className="fine">A sign-in that already belongs to another Très Fort account can’t be added here.</p>
     </section>
   );
 }

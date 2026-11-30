@@ -774,8 +774,8 @@ describe('group feed: display name resolution', () => {
   });
 });
 
-describe('group feed: Apple Health opt-in gating (Codex P1 / migration 0028)', () => {
-  it("hides a member's healthkit activity until they opt in; intervals always shows", async () => {
+describe('group feed: device health opt-in gating (Codex P1 / migration 0028)', () => {
+  it.each(['healthkit', 'health_connect'])("hides a member's %s activity until they opt in; intervals always shows", async (source) => {
     const owner = await devJwt();
     const member = await makeUser('hkmember');
     const groupId = await createGroup(owner.jwt, 'Fam');
@@ -787,14 +787,14 @@ describe('group feed: Apple Health opt-in gating (Codex P1 / migration 0028)', (
       date: '2026-06-18',
       syncedAt: Date.parse('2026-06-18T10:00:00Z'),
     });
-    const hkId = `healthkit:activity:${member.id}:${crypto.randomUUID()}`;
+    const hkId = `${source}:activity:${member.id}:${crypto.randomUUID()}`;
     await env.DB.prepare(
       `INSERT INTO external_activities
          (id,user_id,source,external_id,date,kind,name,start_date_local_ms,
           synced_at,deleted_at,canonical,duplicate_of)
-       VALUES (?1,?2,'healthkit',?3,?4,'run','Treadmill',?5,?5,NULL,1,NULL)`,
+       VALUES (?1,?2,?6,?3,?4,'run','Treadmill',?5,?5,NULL,1,NULL)`,
     )
-      .bind(hkId, member.id, 'hk1', '2026-06-18', Date.parse('2026-06-18T11:00:00Z'))
+      .bind(hkId, member.id, 'hk1', '2026-06-18', Date.parse('2026-06-18T11:00:00Z'), source)
       .run();
 
     const feedIds = async (): Promise<string[]> => {

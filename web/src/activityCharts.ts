@@ -11,7 +11,7 @@ export type { ActivityStreams };
 /** `GET /api/activities/:id/streams`. */
 export interface ActivityStreamsResponse {
   activity_id: string;
-  source: 'intervals' | 'recording' | 'healthkit' | 'fit';
+  source: 'intervals' | 'recording' | 'healthkit' | 'health_connect' | 'fit';
   streams: ActivityStreams;
 }
 
@@ -34,7 +34,7 @@ const POWER_SOURCES = new Set(['healthkit', 'fit', 'garmin']);
 export function chartableActivities(state: StateResponse): Map<string, string> {
   return new Map(state.external_activities
     .filter((a) => a.deleted_at === null
-      && (a.source === 'intervals' || (a.kind === 'run' && ROUTE_SOURCES.has(a.source))
+      && (a.source === 'intervals' || a.source === 'health_connect' || (a.kind === 'run' && ROUTE_SOURCES.has(a.source))
         || (HEART_RATE_SOURCES.has(a.source) && a.average_hr !== null && a.average_hr !== undefined)
         || (POWER_SOURCES.has(a.source) && a.kind === 'ride')))
     .map((a) => [a.id, a.kind]));

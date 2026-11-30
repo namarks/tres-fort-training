@@ -1,3 +1,4 @@
+import { issueAppJwt } from '../src/auth';
 import { openCredential } from '../src/credentials';
 import { env, applyD1Migrations, fetchMock, SELF } from 'cloudflare:test';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -194,6 +195,21 @@ describe('sessions, idempotent set logging, history, volume', () => {
       .bind('2026-05-17')
       .first<{ n: number }>();
     expect(persisted?.n).toBe(0);
+  });
+
+  it('retains Android attribution on a set when another client retries its UUID', async () => {
+    const ios = auth(await devJwt());
+    await SELF.fetch(`${BASE}/api/plan`, { method: 'POST', headers: ios, body: JSON.stringify({ name: 'Lift' }) });
+    const session = await (await SELF.fetch(`${BASE}/api/sessions`, {
+      method: 'POST', headers: ios, body: JSON.stringify({ date: '2026-11-30' }),
+    })).json<{ id: string; user_id: string }>();
+    const android = auth(await issueAppJwt(session.user_id, env.APP_JWT_SECRET, { client: 'android' }));
+    const body = JSON.stringify({ id: crypto.randomUUID(), exercise_id: 'ex_bench', set_index: 1, reps: 5, weight: 75 });
+    for (const [headers, status] of [[android, 201], [ios, 200]] as const) {
+      const response = await SELF.fetch(`${BASE}/api/sessions/${session.id}/sets`, { method: 'POST', headers, body });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ set: { source: 'android' } });
+    }
   });
 
   it('logs sets idempotently and computes history + volume', async () => {

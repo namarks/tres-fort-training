@@ -86,6 +86,16 @@ describe('members page helpers', () => {
     ]);
   });
 
+  it('shows Android independently when the same build number was used on iOS', () => {
+    const build = { build: '70', os_version: 'Android API 35', last_seen_at: NOW };
+    const active = member({ app: { ...member().app, android: build },
+      active_days: { ...member().active_days, any: 1, android: 1 } });
+    expect(describeBuildRow({ ...build, client: 'android', first_seen_at: NOW })).toBe('Android build 70 · Android API 35');
+    expect(buildsInUse([active], 'android')).toEqual([{ build: '70', members: 1 }]);
+    expect(buildsInUse([active], 'ios')).toEqual([]);
+    expect(clientsUsed(active)).toBe('Android');
+  });
+
   it('describes setup and connections', () => {
     const m = member({
       setup: { ...member().setup, workouts: 1, weekly_routine: true, groups: 2, garmin: 'needs_reconnect', ai_coach_connections: 1 },

@@ -135,7 +135,7 @@ function renderJoinPage(
   const inner = valid
     ? `<p class="lead">You've been invited to join</p>
       <p class="group">${safeName}</p>
-      <p class="hint">If the app didn't open automatically, open <b>Très Fort</b> on your iPhone and enter this code on the Join screen:</p>
+      <p class="hint">If the app didn't open automatically, open <b>Très Fort</b> on your phone and enter this code on the Join screen:</p>
       <p class="code">${escapeHtml(code)}</p>`
     : `<p class="lead">This invite link is no longer valid</p>
       <p class="hint">${invalidReason(preview.status)} Ask whoever invited you for a fresh link.</p>`;

@@ -88,10 +88,18 @@ describe('POST /auth/google', () => {
     expect(r.json.error).toBe('google_sign_in_disabled');
   });
 
-  it('creates a Google account once, as an Android sign-in, and signs it in again', async () => {
+  it('creates an account only when asked, as an Android sign-in, and signs it in again', async () => {
     const sub = `g-${crypto.randomUUID()}`;
     const { routes, verifyGoogle } = routesWith({ tok: { sub, email: 'member@example.com' } });
-    const first = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', fullName: 'Sam' });
+    const unknown = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', fullName: 'Sam' });
+    expect(unknown.status).toBe(404);
+    expect(unknown.json.error).toBe('no_account');
+    expect((await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: 'yes' })).status).toBe(400);
+    const none = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_identities WHERE subject = ?1')
+      .bind(sub).first<{ n: number }>();
+    expect(none!.n).toBe(0);
+
+    const first = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', fullName: 'Sam', create: true });
     expect(first.status).toBe(200);
     expect(verifyGoogle).toHaveBeenCalledWith('tok', [
       'web-client.apps.googleusercontent.com',
@@ -107,6 +115,8 @@ describe('POST /auth/google', () => {
 
     const again = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' });
     expect(again.json.user.id).toBe(first.json.user.id);
+    const retried = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: true });
+    expect(retried.json.user.id).toBe(first.json.user.id);
     const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM user_identities WHERE subject = ?1')
       .bind(sub).first<{ n: number }>();
     expect(count!.n).toBe(1);
@@ -114,7 +124,7 @@ describe('POST /auth/google', () => {
 
   it('marks a web sign-in as the web', async () => {
     const { routes } = routesWith({ tok: { sub: `g-${crypto.randomUUID()}` } });
-    const r = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', client: 'web' });
+    const r = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', client: 'web', create: true });
     expect(claimsOf(r.json.jwt).client).toBe('web');
   });
 
@@ -133,7 +143,7 @@ describe('POST /auth/google', () => {
   it('never makes a Google account the owner or blocks the Apple owner bootstrap', async () => {
     const { routes } = routesWith({ tok: { sub: `g-${crypto.randomUUID()}` } });
     await env.DB.prepare('DELETE FROM users').run();
-    await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' });
+    await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: true });
     expect(await findOwnerRow(env.DB, undefined)).toBeNull();
     expect(await isBootstrapClaimEligible(env.DB)).toBe(true);
     // The static MCP bearer still seeds the bootstrap owner beside it.
@@ -145,7 +155,7 @@ describe('POST /auth/google', () => {
     const unpinned = routeEnv({ OWNER_APPLE_SUB: undefined });
     const { routes } = routesWith({ tok: { sub: `g-${crypto.randomUUID()}` } });
     await env.DB.prepare('DELETE FROM users').run();
-    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' }, undefined, unpinned);
+    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: true }, undefined, unpinned);
     const owner = (await ensureOwnerUser(env.DB, undefined))!;
     const linked = await call(routes, 'POST', '/identities/apple',
       { identityToken: `apple:apple-${crypto.randomUUID()}` }, signIn.json.jwt, unpinned);
@@ -184,7 +194,7 @@ describe('/auth/identities', () => {
   it('refuses a Google identity another account holds, and a second Google', async () => {
     const taken = `g-${crypto.randomUUID()}`;
     const { routes } = routesWith({ taken: { sub: taken }, other: { sub: `g-${crypto.randomUUID()}` } });
-    await call(routes, 'POST', '/google', { idToken: 'taken', nonce: 'n-1' });
+    await call(routes, 'POST', '/google', { idToken: 'taken', nonce: 'n-1', create: true });
     const member = await upsertUser(env.DB, `apple-${crypto.randomUUID()}`, null, null);
     const jwt = await issueAppJwt(member.id, SECRET);
     const inUse = await call(routes, 'POST', '/identities/google', { idToken: 'taken', nonce: 'n-1' }, jwt);
@@ -199,7 +209,7 @@ describe('/auth/identities', () => {
 
   it('links Apple to a Google account, refusing an Apple identity already in use', async () => {
     const { routes } = routesWith({ tok: { sub: `g-${crypto.randomUUID()}` } });
-    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' });
+    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: true });
     const jwt = signIn.json.jwt as string;
 
     const existing = await upsertUser(env.DB, `apple-held-${crypto.randomUUID()}`, null, null);
@@ -231,7 +241,7 @@ describe('/auth/identities', () => {
 
   it('keeps the last sign-in and removes Google once Apple is linked', async () => {
     const { routes } = routesWith({ tok: { sub: `g-${crypto.randomUUID()}` } });
-    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' });
+    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: true });
     const jwt = signIn.json.jwt as string;
     const last = await call(routes, 'DELETE', '/identities/google', undefined, jwt);
     expect(last.status).toBe(409);
@@ -254,7 +264,7 @@ describe('account export and deletion', () => {
   it('exports sign-ins without the subject and deletes them with the account', async () => {
     const sub = `g-${crypto.randomUUID()}`;
     const { routes } = routesWith({ tok: { sub, email: 'g@example.com' } });
-    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' });
+    const signIn = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: true });
     const userId = signIn.json.user.id as string;
 
     const exported = await exportUserData(env.DB, userId);
@@ -269,7 +279,7 @@ describe('account export and deletion', () => {
     expect(left!.n).toBe(0);
 
     // The identity is free again: signing in creates a fresh account.
-    const fresh = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1' });
+    const fresh = await call(routes, 'POST', '/google', { idToken: 'tok', nonce: 'n-1', create: true });
     expect(fresh.json.user.id).not.toBe(userId);
   });
 });

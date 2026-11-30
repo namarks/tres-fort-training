@@ -160,6 +160,8 @@ describe('addresses', () => {
     expect(viewFromHash('#settings')).toEqual({ kind: 'settings', section: 'connections' });
     expect(viewFromHash('#settings/coach')).toEqual({ kind: 'settings', section: 'coach' });
     expect(viewFromHash('#settings/connections?provider=whoop&error=x')).toEqual({ kind: 'settings', section: 'connections' });
+    expect(viewFromHash('#settings/sign-in?linked=google')).toEqual({ kind: 'settings', section: 'sign-in' });
+    expect(hashFor({ kind: 'settings', section: 'sign-in' })).toBe('#settings/sign-in');
     expect(viewFromHash('#block/start')).toEqual({ kind: 'block', start: true });
     expect(hashFor({ kind: 'settings', section: 'coach' })).toBe('#settings/coach');
     expect(hashFor({ kind: 'block', start: true })).toBe('#block/start');

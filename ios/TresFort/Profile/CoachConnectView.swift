@@ -45,7 +45,7 @@ enum CoachSharing {
         "Training plan, schedule and plan history, plus races, trips, training blocks and other coaching settings",
         "Workout history: sessions, sets, weights, reps, durations, effort and fatigue ratings",
         "Saved workout feedback and notes",
-        "Activities imported from Apple Health or Intervals.icu, including heart-rate summaries, and planned Intervals.icu events",
+        "Activities imported from Apple Health, Health Connect or Intervals.icu, including heart-rate summaries, and planned Intervals.icu events",
         "Group activity and member names visible to you",
     ]
 
@@ -633,9 +633,9 @@ struct CoachConnectView: View {
 
     @ViewBuilder
     private var sharingDetails: some View {
-        Text("\(selectedApp.recipient) can read your training plan, workout history, saved feedback and available group information, including workouts imported from Apple Health or Intervals.icu. The connection also allows changes to your plan and training records.")
+        Text("\(selectedApp.recipient) can read your training plan, workout history, saved feedback and available group information, including workouts imported from Apple Health, Health Connect or Intervals.icu. The connection also allows changes to your plan and training records.")
             .font(.footnote)
-        Text("Disconnect AI apps in Profile to stop future access. Information already retrieved stays subject to the app and model provider’s policies and account settings. The Apple Health group-sharing switch does not limit your own coach’s access.")
+        Text("Disconnect AI apps in Profile to stop future access. Information already retrieved stays subject to the app and model provider’s policies and account settings. The health-workout group-sharing switch does not limit your own coach’s access.")
             .font(.footnote).foregroundStyle(.secondary)
         Text("Use your own AI account. Availability and usage limits depend on the provider.")
             .font(.footnote).foregroundStyle(.secondary)

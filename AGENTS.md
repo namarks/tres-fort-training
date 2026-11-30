@@ -31,7 +31,7 @@ Repository skills live in `.agents/skills` (`.claude/skills` links there), as
 plain Markdown any agent can read. Drive a PR by following
 `.agents/skills/codex-gate/SKILL.md`: Codex must review the exact head commit,
 after every fix push too, and `plan graph`, `typecheck + tests`,
-`iOS build + tests` and `contributor rights` must be green on that commit. Agents stop at ready to
+`Android build + tests`, `iOS build + tests` and `contributor rights` must be green on that commit. Agents stop at ready to
 merge; Nick merges.
 PRs run one iPhone smoke job; the full UI suite and the iPad Station and App
 Store jobs run as the nightly release check on `main`. Confirm the release
@@ -79,6 +79,16 @@ build carries it (`npm run ios:testflight` archives `project-watch.yml`)
 unless `TESTFLIGHT_WATCH=0` leaves it out; App Store builds never do, and
 the upload script refuses an archive whose Watch app doesn't match what
 the build should hold.
+
+## Android
+
+The native Kotlin/Compose client lives in `android/`. Android uses Google sign-in.
+Run `android/check.sh build` with a JDK 17 and Android SDK or use the hosted
+Android build job. Run `android/check.sh emulator` for the network-isolated
+instrumentation journeys. Kotlin calendar, program, run-step and workout
+presentation rules in `android/core/` use the shared fixtures under
+`ios/TresFortTests/Fixtures/`. The signed-bundle and Play steps live in
+`android/release/README.md`.
 
 ## Workout contract
 
@@ -339,9 +349,12 @@ owner; an OAuth access token maps to the user it was bound to at
   Google-first account holds the reserved `tres-fort:account:<id>` in
   `apple_sub` until it links Apple. A Google-first account is never the
   owner: `users.google_first` keeps it out of the owner fallback and
-  bootstrap checks even after it links Apple.
+  bootstrap checks even after it links Apple. An unknown Google identity
+  gets 404 `no_account` unless the member chose a new account
+  (`create: true`), so members link Google instead of getting an empty one.
   `/auth/identities` lists, links and unlinks sign-ins on the signed-in
-  account; nothing is matched by email. The app JWT's `client` claim is
+  account (the web's Settings → Sign-in methods, through the gateway's
+  link-mode redirects and `/account/sign-ins`); nothing is matched by email. The app JWT's `client` claim is
   `'web'` or `'android'` (absent for iOS) and becomes the audit `actor`.
   Google sign-in is off until `GOOGLE_CLIENT_IDS` is set. Android offers
   Google sign-in only. On the API host, `/.well-known/assetlinks.json`

@@ -4,7 +4,7 @@
 // /api/me/diagnostics/members. Pure helpers; the page is MembersPage.tsx.
 
 export type ConnectionState = 'connected' | 'needs_reconnect' | 'not_connected';
-export type UsageClient = 'ios' | 'web' | 'coach';
+export type UsageClient = 'ios' | 'android' | 'web' | 'coach';
 
 export interface MemberBuild {
   client: UsageClient;
@@ -23,11 +23,12 @@ export interface MemberUsage {
   last_seen_at: number | null;
   app: {
     ios: { build: string | null; os_version: string | null; last_seen_at: number } | null;
+    android?: { build: string | null; os_version: string | null; last_seen_at: number } | null;
     web_last_seen_at: number | null;
     coach_last_seen_at: number | null;
   };
   builds: MemberBuild[];
-  active_days: { any: number; ios: number; web: number; coach: number };
+  active_days: { any: number; ios: number; android?: number; web: number; coach: number };
   last_workout_at: number | null;
   last_set_at: number | null;
   last_activity_date: string | null;
@@ -38,6 +39,7 @@ export interface MemberUsage {
     sets_logged: number;
     runs_recorded: number;
     apple_health_workouts: number;
+    health_connect_workouts?: number;
     fit_imports: number;
     intervals_activities: number;
     manual_activities: number;
@@ -50,6 +52,7 @@ export interface MemberUsage {
     sets_logged: number;
     runs_recorded: number;
     apple_health_workouts: number;
+    health_connect_workouts?: number;
     fit_imports: number;
     intervals_activities: number;
     manual_activities: number;
@@ -61,6 +64,7 @@ export interface MemberUsage {
     event: boolean;
     groups: number;
     apple_health: boolean;
+    health_connect?: boolean;
     apple_health_group_sharing: boolean;
     intervals: ConnectionState;
     whoop: ConnectionState;
@@ -126,6 +130,7 @@ export function civilDate(date: string | null): string {
 export function clientsUsed(member: MemberUsage): string {
   const parts: string[] = [];
   if (member.active_days.ios) parts.push('iPhone/iPad');
+  if (member.active_days.android) parts.push('Android');
   if (member.active_days.web) parts.push('web');
   if (member.active_days.coach) parts.push('AI coach');
   return parts.join(', ') || '–';
@@ -135,7 +140,7 @@ export function clientsUsed(member: MemberUsage): string {
  * ones logged by hand. Recorded runs are their own column. */
 export function otherActivities(member: MemberUsage): number {
   const r = member.recent;
-  return r.apple_health_workouts + r.fit_imports + r.intervals_activities + r.manual_activities;
+  return r.apple_health_workouts + (r.health_connect_workouts ?? 0) + r.fit_imports + r.intervals_activities + r.manual_activities;
 }
 
 /** Plan changes in the window, by where they were made. */
@@ -167,6 +172,7 @@ export function describeConnections(member: MemberUsage): Array<{ name: string; 
   const s = member.setup;
   return [
     { name: 'Apple Health', state: s.apple_health ? 'workouts synced' : 'no workouts synced', on: s.apple_health },
+    ...(s.health_connect !== undefined ? [{ name: 'Health Connect', state: s.health_connect ? 'workouts synced' : 'no workouts synced', on: s.health_connect }] : []),
     { name: 'intervals.icu', state: CONNECTION_LABELS[s.intervals], on: s.intervals !== 'not_connected' },
     { name: 'WHOOP', state: CONNECTION_LABELS[s.whoop], on: s.whoop !== 'not_connected' },
     { name: 'Garmin', state: CONNECTION_LABELS[s.garmin], on: s.garmin !== 'not_connected' },
@@ -179,11 +185,11 @@ export function describeConnections(member: MemberUsage): Array<{ name: string; 
 }
 
 /** How many members' latest app build is each build, most members first. */
-export function buildsInUse(members: MemberUsage[]): Array<{ build: string | null; members: number }> {
+export function buildsInUse(members: MemberUsage[], client: 'ios' | 'android' = 'ios'): Array<{ build: string | null; members: number }> {
   const counts = new Map<string | null, number>();
   for (const m of members) {
-    if (!m.app.ios) continue;
-    counts.set(m.app.ios.build, (counts.get(m.app.ios.build) ?? 0) + 1);
+    const seen = m.app[client];
+    if (seen) counts.set(seen.build, (counts.get(seen.build) ?? 0) + 1);
   }
   return [...counts.entries()]
     .map(([build, n]) => ({ build, members: n }))
@@ -197,10 +203,11 @@ export function activeMembers(members: MemberUsage[]): number {
     m.recent.sets_logged > 0 || m.recent.runs_recorded > 0 || otherActivities(m) > 0).length;
 }
 
-const CLIENT_LABELS: Record<UsageClient, string> = { ios: 'App', web: 'Web', coach: 'AI coach' };
+const CLIENT_LABELS: Record<UsageClient, string> = { ios: 'App', android: 'Android', web: 'Web', coach: 'AI coach' };
 
 /** One build or client row: "App · Build 81 (TestFlight) · iOS 26.1". */
 export function describeBuildRow(row: MemberBuild): string {
+  if (row.client === 'android') return [row.build ? `Android build ${row.build}` : 'Android', row.os_version].filter(Boolean).join(' · ');
   if (row.client !== 'ios') return CLIENT_LABELS[row.client];
   return [CLIENT_LABELS.ios, describeBuild(row.build), row.os_version].filter(Boolean).join(' · ');
 }

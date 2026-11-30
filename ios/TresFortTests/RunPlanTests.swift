@@ -13,6 +13,21 @@ final class RunPlanTests: XCTestCase {
     {"kind":"cooldown","duration_s":600}]
     """
 
+    func testRecorderPlanMatchesAndroidAndWorker() throws {
+        struct Fixture: Decodable {
+            let kinds: [String]
+            let rounds: [Int?]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "RecorderPlan", withExtension: "json"))
+        let data = try Data(contentsOf: url)
+        let fixture = try JSONDecoder().decode(Fixture.self, from: data)
+        let document = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let raw = try JSONSerialization.data(withJSONObject: try XCTUnwrap(document["steps"]))
+        let plan = try XCTUnwrap(RunPlan(json: String(decoding: raw, as: UTF8.self)))
+        XCTAssertEqual(plan.expandedSteps.map { $0.step.kind.rawValue }, fixture.kinds)
+        XCTAssertEqual(plan.expandedSteps.map { $0.round }, fixture.rounds)
+    }
+
     func testReadsStepsAndRepeats() throws {
         let plan = try XCTUnwrap(RunPlan(json: intervals))
         XCTAssertEqual(plan.items, [

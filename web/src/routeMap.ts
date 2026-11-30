@@ -17,7 +17,7 @@ export interface ActivityRouteResponse {
   activity_id: string;
   /** A run recorded in the app, a track intervals.icu sent, or the route
    * Apple Health saved with another app's run. */
-  source?: 'recording' | 'intervals' | 'healthkit';
+  source?: 'recording' | 'intervals' | 'healthkit' | 'health_connect';
   /** The run recorded in the app; null otherwise. */
   recording_id: string | null;
   /** Null for a run recorded without GPS fixes. */
@@ -67,7 +67,7 @@ const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit']);
  */
 export function routableActivityIds(state: StateResponse): Set<string> {
   return new Set(state.external_activities
-    .filter((a) => a.deleted_at === null && ((a.kind === 'run' && ROUTE_SOURCES.has(a.source))
+    .filter((a) => a.deleted_at === null && (a.source === 'health_connect' || (a.kind === 'run' && ROUTE_SOURCES.has(a.source))
       // An open-water swim's track (sport-activities P4): the Apple Health
       // route, also behind the copy it was matched to, or intervals.icu's.
       || (a.kind === 'swim' && (a.distance_m ?? 0) > 0)))

@@ -6,6 +6,7 @@
 // The webhook route authenticates incoming notifications and queues activity
 // files for later download. Fetches use bounded timeouts and approved hosts.
 import type { Fetcher } from './intervals';
+import type { AppClient, Env } from './types';
 
 export const GARMIN_AUTHORIZE_URL = 'https://connect.garmin.com/oauth2Confirm';
 export const GARMIN_TOKEN_URL = 'https://diauth.garmin.com/di-oauth2-service/oauth/token';
@@ -22,6 +23,14 @@ export const GARMIN_ACTIVITY_PERMISSION = 'ACTIVITY_EXPORT';
 
 function base64Url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** All clients use the same operational switch. The public Android app also has a
+ * release floor evaluated by the Worker so changing the device clock cannot enable it. */
+export function garminStartAvailable(env: Env, client: AppClient, at = Date.now()):
+    env is Env & { GARMIN_CLIENT_ID: string; GARMIN_CLIENT_SECRET: string; GARMIN_PUSH_SECRET: string } {
+  return Boolean(env.GARMIN_CLIENT_ID && env.GARMIN_CLIENT_SECRET && env.GARMIN_PUSH_SECRET)
+    && (client !== 'android' || at >= Date.UTC(2026, 11, 8));
 }
 
 /** A PKCE code verifier: 64 URL-safe characters (Garmin accepts 43 to 128). */

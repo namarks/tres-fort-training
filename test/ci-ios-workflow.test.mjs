@@ -345,16 +345,16 @@ test('aggregate commands reject failed, canceled or missing coverage', () => {
 });
 
 test('actions are immutable and checkouts do not retain credentials', () => {
-  let checkouts = 0;
-  for (const job of Object.values(workflow.jobs)) {
+  const checkoutJobs = [];
+  for (const [name, job] of Object.entries(workflow.jobs)) {
     for (const value of job.steps) {
       if (!value.uses) continue;
       assert.match(value.uses, /^actions\/[a-z-]+@[0-9a-f]{40}$/);
       if (value.uses.startsWith('actions/checkout@')) {
-        checkouts++;
+        checkoutJobs.push(name);
         assert.equal(value.with['persist-credentials'], false);
       }
     }
   }
-  assert.equal(checkouts, 3);
+  assert.deepEqual(checkoutJobs.sort(), ['android', 'backend-tests', 'ios-tests', 'plans']);
 });

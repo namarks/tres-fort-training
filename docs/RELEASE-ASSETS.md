@@ -26,3 +26,9 @@ Never commit the supplied image sets or include them in public CI artifacts.
 
 Signing keys, Apple account details and provider credentials stay outside Git.
 Fastlane can read the owner's Apple account from `APPLE_ID` when needed.
+
+For an official Android candidate with Garmin Connect enabled, supply the
+unchanged licensed 90 × 90 PNG through `TF_GARMIN_CONNECT_TILE`. The
+[Android signing procedure](../android/release/README.md) uses a temporary
+release resource overlay. Public Android debug builds use a neutral drawable.
+Release builds without that tile keep the Garmin connection disabled.

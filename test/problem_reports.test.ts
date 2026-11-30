@@ -85,6 +85,11 @@ describe('report format', () => {
     expect(parsed.input.context.platform).toBe('ios');
   });
 
+  it('preserves Android as the reporting platform', () => {
+    const parsed = parseProblemReport({ ...fields(), platform: 'android' });
+    expect(parsed).toMatchObject({ ok: true, input: { context: { platform: 'android' } } });
+  });
+
   it('refuses a report it cannot keep', () => {
     const cases: [Record<string, unknown>, string][] = [
       [{ ...fields(), id: 'nope' }, 'invalid_id'],

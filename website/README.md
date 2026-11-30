@@ -31,6 +31,12 @@ and HTTPS certificate. Preserve the existing iCloud MX, SPF, DKIM, and Apple
 verification records. Check the homepage, `/privacy`, an asset, and a missing
 URL after deployment; compare the email DNS records before and after.
 
+## Android App Links
+
+Group invites use the API host. Coach approval links use `https://tresfort.app/coach/authorize`. To enable verified links on both hosts, configure the API Worker’s public `ANDROID_CERT_SHA256` binding and provide the same environment variable when building and deploying this website. Use the SHA-256 fingerprint shown under **Play Console → App integrity → App signing key certificate** for the installed Play app. A comma-separated list can include multiple active app-signing certificates during key rotation.
+
+Each host serves `/.well-known/assetlinks.json` as JSON when configured. A website build with an empty or malformed setting removes the association. Preserve the build variable on subsequent deployments. After deployment, verify a direct HTTP 200 with the expected package and fingerprints on both hosts. Opening a coach link requires the signed-in member to approve access. In a browser, public-site invites forward to the API's invite preview.
+
 ## App download and web app links
 
 Très Fort 1.0 went live on the US App Store on 2026-11-08, free, for iPhone and
@@ -69,6 +75,8 @@ Disclosures were checked against source at `69729d6`:
   iOS version, first/last seen, UTC days) and the owner-only Members summary,
   which leaves Garmin and WHOOP data out and never opens to the diagnostics
   token. In the account export, deleted with the account.
+
+Android-specific disclosures in the candidate policy follow the credential and session flows in `android/app`, Health Connect import and weight access in `activity/HealthImport.kt`, the explicit recorder upload and Health Connect export in `recorder`, and the profile support and deletion actions in `member`.
 
 Repository behavior is not proof that the newest app Worker or iPhone build
 has been released. No new consent or retention policy is activated by this

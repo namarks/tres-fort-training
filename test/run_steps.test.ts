@@ -1,3 +1,4 @@
+import recorderPlan from '../ios/TresFortTests/Fixtures/RecorderPlan.json';
 import { env, applyD1Migrations, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { comparePlanSnapshots, parsePlanSnapshot, serializePlanSnapshot } from '../src/planSnapshots';
@@ -58,6 +59,12 @@ beforeAll(async () => {
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: 'test-dev' }) });
   jwt = (await auth.json<any>()).jwt;
   await ok('plan', 'POST', { name: 'Runs' });
+});
+
+it('stores the step prescription read by the Android and iOS recorders', () => {
+  const result = parseRunSteps(recorderPlan.steps);
+  expect(result.ok).toBe(true);
+  if (result.ok) expect(result.items).toEqual(recorderPlan.steps);
 });
 
 describe('run step format', () => {

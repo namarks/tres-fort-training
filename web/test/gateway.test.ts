@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { GOOGLE_SIGNIN_COOKIE, handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
+import { GOOGLE_SIGNIN_COOKIE, handle, LINK_PAGE_TOKENS, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
 
 const ORIGIN = 'https://app.tresfort.app';
 
@@ -306,6 +307,193 @@ describe('Sign in with Google', () => {
     const off = await handle(googleCallback({ state, id_token: 't' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
     expect(off.headers.get('location')).toBe('/?signin=unavailable#block');
     expect(cookieValue(off, SESSION_COOKIE)).toBeUndefined();
+  });
+});
+
+describe('A Google account with no Très Fort account', () => {
+  function env(api: (request: Request) => Promise<Response> | Response) {
+    const made = makeEnv(api);
+    made.env.GOOGLE_WEB_CLIENT_ID = 'web-client.apps.googleusercontent.com';
+    return made;
+  }
+  async function finish(made: ReturnType<typeof env>, start: string) {
+    const started = await handle(new Request(`${ORIGIN}${start}`), made.env);
+    const pending = cookieValue(started, GOOGLE_SIGNIN_COOKIE)!;
+    const state = new URL(started.headers.get('location')!).searchParams.get('state')!;
+    const done = await handle(new Request(`${ORIGIN}/auth/google/callback`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://accounts.google.com', cookie: `${GOOGLE_SIGNIN_COOKIE}=${pending}` },
+      body: new URLSearchParams({ state, id_token: 'google-id-token' }).toString(),
+    }), made.env);
+    return { pending, state, done };
+  }
+
+  it('asks the member before making an account, keeping where sign-in was going', async () => {
+    const made = env(() => Response.json({ error: 'no_account' }, { status: 404 }));
+    const { done } = await finish(made, `/auth/google/start?return=${encodeURIComponent('/#block')}`);
+    expect(done.headers.get('location')).toBe('/?signin=no_account#block');
+    expect(cookieValue(done, SESSION_COOKIE)).toBeUndefined();
+    expect(await (made.apiFetch.mock.calls[0]![0] as Request).json()).not.toHaveProperty('create');
+  });
+
+  it('brings the no-account answer back to an AI connection request', async () => {
+    const made = env(() => Response.json({ error: 'no_account' }, { status: 404 }));
+    const request = `/coach/authorize?request=${'ab'.repeat(32)}`;
+    const { done } = await finish(made, `/auth/google/start?return=${encodeURIComponent(request)}`);
+    expect(done.headers.get('location')).toBe(`${request}&signin=no_account`);
+  });
+
+  it('makes the account only when the member chose a new one', async () => {
+    const made = env(() => Response.json({ jwt: 'new-jwt', user: { id: 'u1' } }));
+    const { pending, state, done } = await finish(made, `/auth/google/start?create=1&return=${encodeURIComponent('/#block')}`);
+    expect(pending.split('.')).toEqual([state, expect.any(String), 'create', base64url('/#block')]);
+    expect(done.headers.get('location')).toBe('/#block');
+    expect(cookieValue(done, SESSION_COOKIE)).toBe('new-jwt');
+    expect(await (made.apiFetch.mock.calls[0]![0] as Request).json()).toMatchObject({ client: 'web', create: true });
+  });
+});
+
+describe('Adding a sign-in from Settings', () => {
+  const ACCOUNT = 'user-1';
+  const session = `${SESSION_COOKIE}=${WEB_JWT}`;
+  function env(api: (request: Request) => Promise<Response> | Response = () => Response.json({ linked: true, identities: [] })) {
+    const made = makeEnv(api);
+    made.env.GOOGLE_WEB_CLIENT_ID = 'web-client.apps.googleusercontent.com';
+    return made;
+  }
+  async function startLink(made: ReturnType<typeof env>, provider: 'apple' | 'google', cookie = session) {
+    const response = await handle(new Request(`${ORIGIN}/auth/${provider}/start?link=1`, { headers: { cookie } }), made.env);
+    const name = provider === 'apple' ? SIGNIN_COOKIE : GOOGLE_SIGNIN_COOKIE;
+    const location = response.headers.get('location')!;
+    const params = location.startsWith('https://') ? new URL(location).searchParams : null;
+    return { response, name, pending: cookieValue(response, name), state: params?.get('state') ?? '', nonce: params?.get('nonce') ?? '' };
+  }
+  function providerPost(provider: 'apple' | 'google', fields: Record<string, string>, cookie: string) {
+    return new Request(`${ORIGIN}/auth/${provider}/callback`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: provider === 'apple' ? 'https://appleid.apple.com' : 'https://accounts.google.com', cookie },
+      body: new URLSearchParams(fields).toString(),
+    });
+  }
+  function pagePost(provider: 'apple' | 'google', fields: Record<string, string>, cookie: string, origin = ORIGIN) {
+    return new Request(`${ORIGIN}/auth/${provider}/link`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin, 'sec-fetch-site': 'same-origin', cookie },
+      body: new URLSearchParams(fields).toString(),
+    });
+  }
+
+  it('starts only from a web session, binding the attempt to its account', async () => {
+    const made = env();
+    for (const provider of ['apple', 'google'] as const) {
+      const { response, pending, state, nonce } = await startLink(made, provider);
+      expect(response.status).toBe(302);
+      expect(pending).toBe(`${state}.${nonce}.link.${ACCOUNT}`);
+      const signedOut = await startLink(made, provider, '');
+      expect(signedOut.response.headers.get('location')).toBe('/?signin=failed');
+      expect(signedOut.pending).toBeUndefined();
+      const iPhone = await startLink(made, provider, `${SESSION_COOKIE}=${APP_JWT}`);
+      expect(iPhone.pending).toBeUndefined();
+    }
+  });
+
+  it('carries the provider\'s answer to this site, where the session is sent, and links it there', async () => {
+    for (const provider of ['apple', 'google'] as const) {
+      const made = env();
+      const { name, pending, state, nonce } = await startLink(made, provider);
+      // The cross-site callback has no session cookie: it only hands the answer on.
+      const page = await handle(providerPost(provider, { state, id_token: 'id"<token>' }, `${name}=${pending}`), made.env);
+      expect(page.status).toBe(200);
+      expect(made.apiFetch).not.toHaveBeenCalled();
+      expect(cookieValue(page, name)).toBeUndefined();
+      const html = await page.text();
+      expect(html).toContain(`action="/auth/${provider}/link"`);
+      expect(html).toContain('value="id&quot;&lt;token&gt;"');
+      const script = /<script>([^<]*)<\/script>/.exec(html)![1]!;
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script));
+      const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+      const csp = page.headers.get('content-security-policy')!;
+      expect(csp).toContain(`'sha256-${hash}'`);
+      expect(csp).toContain("form-action 'self'");
+      // no-referrer would make the browser send `Origin: null` with the form's POST.
+      expect(page.headers.get('referrer-policy')).toBe('same-origin');
+      expect(html).toContain('<meta name="referrer" content="same-origin">');
+      expect(html).not.toContain('no-referrer');
+
+      const done = await handle(pagePost(provider, { state, id_token: 'id-token' }, `${name}=${pending}; ${session}`), made.env);
+      expect(done.status).toBe(303);
+      expect(done.headers.get('location')).toBe(`/#settings/sign-in?linked=${provider}`);
+      expect(cookieValue(done, name)).toBe('');
+      const sent = made.apiFetch.mock.calls[0]![0] as Request;
+      expect(new URL(sent.url).pathname).toBe(`/auth/identities/${provider}`);
+      expect(sent.headers.get('authorization')).toBe(`Bearer ${WEB_JWT}`);
+      expect(await sent.json()).toEqual(provider === 'apple' ? { identityToken: 'id-token', nonce } : { idToken: 'id-token', nonce });
+    }
+  });
+
+  it('refuses another site, a forged state, a switched account and a missing session, without calling the API', async () => {
+    const made = env();
+    const { name, pending, state } = await startLink(made, 'google');
+    const forged = await handle(providerPost('google', { state: 'forged', id_token: 't' }, `${name}=${pending}`), made.env);
+    expect(forged.headers.get('location')).toBe('/#settings/sign-in?link=failed');
+    const cancelled = await handle(providerPost('google', { state, error: 'access_denied' }, `${name}=${pending}`), made.env);
+    expect(cancelled.headers.get('location')).toBe('/#settings/sign-in?link=cancelled');
+
+    expect((await handle(pagePost('google', { state, id_token: 't' }, `${name}=${pending}; ${session}`, 'https://evil.example'), made.env)).status).toBe(403);
+    const wrongState = await handle(pagePost('google', { state: 'forged', id_token: 't' }, `${name}=${pending}; ${session}`), made.env);
+    expect(wrongState.headers.get('location')).toBe('/#settings/sign-in?link=failed');
+    const other = fakeJwt({ sub: 'user-2', client: 'web', iat: 1, exp: 2 });
+    const switched = await handle(pagePost('google', { state, id_token: 't' }, `${name}=${pending}; ${SESSION_COOKIE}=${other}`), made.env);
+    expect(switched.headers.get('location')).toBe('/#settings/sign-in?link=failed');
+    const signedOut = await handle(pagePost('google', { state, id_token: 't' }, `${name}=${pending}`), made.env);
+    expect(signedOut.headers.get('location')).toBe('/?signin=failed');
+    // A sign-in attempt's cookie never links.
+    const signIn = await handle(new Request(`${ORIGIN}/auth/google/start`), made.env);
+    const signInPending = cookieValue(signIn, GOOGLE_SIGNIN_COOKIE)!;
+    const signInState = new URL(signIn.headers.get('location')!).searchParams.get('state')!;
+    const crossed = await handle(pagePost('google', { state: signInState, id_token: 't' }, `${name}=${signInPending}; ${session}`), made.env);
+    expect(crossed.headers.get('location')).toBe('/#settings/sign-in?link=failed');
+    expect(made.apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('colors the hand-on page with the web design tokens, light and dark', async () => {
+    const css = readFileSync(decodeURIComponent(new URL('../src/styles.css', import.meta.url).pathname), 'utf8');
+    const block = (start: number) => css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
+    const darkStart = css.indexOf('@media (prefers-color-scheme: dark)');
+    const light = block(css.indexOf(':root'));
+    const dark = block(css.indexOf(':root', darkStart));
+    for (const [name, value] of Object.entries(LINK_PAGE_TOKENS.light)) expect(light).toContain(`${name}: ${value};`);
+    for (const [name, value] of Object.entries(LINK_PAGE_TOKENS.dark)) expect(dark).toContain(`${name}: ${value};`);
+  });
+
+  it('reports a sign-in another account uses, one already added, and an expired session', async () => {
+    const answers: [Response, string][] = [
+      [Response.json({ error: 'identity_in_use' }, { status: 409 }), '/#settings/sign-in?link=in_use'],
+      [Response.json({ error: 'provider_already_linked' }, { status: 409 }), '/#settings/sign-in?link=already'],
+      [Response.json({ error: 'google_verification_failed' }, { status: 401 }), '/#settings/sign-in?link=failed'],
+      [Response.json({ error: 'invalid_token' }, { status: 401 }), '/?signin=failed'],
+    ];
+    for (const [answer, location] of answers) {
+      const made = env(() => answer);
+      const { name, pending, state } = await startLink(made, 'google');
+      const done = await handle(pagePost('google', { state, id_token: 't' }, `${name}=${pending}; ${session}`), made.env);
+      expect(done.headers.get('location')).toBe(location);
+      expect(cookieValue(done, SESSION_COOKIE)).toBe(location.startsWith('/?') ? '' : undefined);
+    }
+  });
+
+  it('lists and removes sign-ins for the page, under the API forwarding checks', async () => {
+    const made = env(() => Response.json({ identities: [] }));
+    const headers = { cookie: session, 'x-tres-fort-web': '1', 'x-tresfort-account': ACCOUNT };
+    await handle(new Request(`${ORIGIN}/account/sign-ins`, { headers }), made.env);
+    await handle(new Request(`${ORIGIN}/account/sign-ins/google`, { method: 'DELETE', headers: { ...headers, origin: ORIGIN } }), made.env);
+    const [list, remove] = made.apiFetch.mock.calls.map(([request]) => request as Request);
+    expect([list!.method, new URL(list!.url).pathname]).toEqual(['GET', '/auth/identities']);
+    expect([remove!.method, new URL(remove!.url).pathname]).toEqual(['DELETE', '/auth/identities/google']);
+    expect(remove!.headers.get('x-tresfort-account')).toBe(ACCOUNT);
+    expect((await handle(new Request(`${ORIGIN}/account/sign-ins/google`, { method: 'DELETE', headers }), made.env)).status).toBe(403);
+    expect((await handle(new Request(`${ORIGIN}/account/sign-ins/apple`, { method: 'DELETE', headers: { ...headers, origin: ORIGIN } }), made.env)).status).toBe(404);
+    expect(made.apiFetch).toHaveBeenCalledTimes(2);
   });
 });
 

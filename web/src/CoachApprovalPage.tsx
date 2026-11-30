@@ -9,7 +9,8 @@ import {
   type Me,
 } from './api';
 import { AppleLogo, GoogleLogo, useGoogleSignIn } from './App';
-import { httpsReturn, recipientFor, SHARED_DATA, signInHref } from './coachApproval';
+import { COACH_APPROVAL_PATH, httpsReturn, recipientFor, SHARED_DATA, signInHref } from './coachApproval';
+import { createWithGoogleHref } from './signInMethods';
 
 type Step =
   | { kind: 'loading' }
@@ -23,6 +24,7 @@ const SIGNIN_PROBLEMS: Record<string, string> = {
   cancelled: 'Sign in was cancelled.',
   failed: 'Sign in didn’t work. Please try again.',
   unavailable: 'This account can’t be used right now.',
+  no_account: 'No Très Fort account uses that Google account yet.',
 };
 
 const EXPIRED = 'This connection request has expired or was already answered. Start connecting again in your AI app.';
@@ -143,6 +145,14 @@ function SignedOut({ requestId }: { requestId: string }) {
             : 'Sign in to review this request. Use the same Apple account as the Très Fort app on your iPhone.'}
         </p>
         {problem && SIGNIN_PROBLEMS[problem] && <p role="alert" className="problem">{SIGNIN_PROBLEMS[problem]}</p>}
+        {problem === 'no_account' && google && (
+          <div className="no-account">
+            <p className="muted">Already use Très Fort? Sign in with Apple, then add Google in Settings → Sign-in methods.</p>
+            <a className="google-button" href={createWithGoogleHref(`${COACH_APPROVAL_PATH}?request=${requestId}`)}>
+              <GoogleLogo /> Create account with Google
+            </a>
+          </div>
+        )}
         <a className="apple-button" href={signInHref(requestId)}><AppleLogo /> Sign in with Apple</a>
         {google && <a className="google-button" href={signInHref(requestId, 'google')}><GoogleLogo /> Sign in with Google</a>}
         <p className="fine">Nothing is shared until you choose Allow on the next screen.</p>

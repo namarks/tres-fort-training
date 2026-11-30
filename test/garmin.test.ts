@@ -4,7 +4,7 @@
 import {
   applyD1Migrations, createExecutionContext, env, fetchMock, waitOnExecutionContext,
 } from 'cloudflare:test';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker, { runGarminCron } from '../src/index';
 import { issueAppJwt } from '../src/auth';
 import {
@@ -169,6 +169,37 @@ describe('Garmin adapter', () => {
 });
 
 describe('Garmin connect', () => {
+  it('allows Android only from December 8 UTC with the configured provider, including on callback completion', async () => {
+    const release = Date.UTC(2026, 11, 8);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(release - 1);
+      const user = await member();
+      const jwt = await issueAppJwt(user.id, 'test-secret', { client: 'android', sessionId: user.sessionId });
+      const auth = headers(jwt);
+      const completion = await createGarminOAuthCompletion(env.DB, user.id, user.sessionId, {
+        accessToken: 'access', refreshToken: 'refresh', expiresAt: null, providerUserId: user.id, permissions: [],
+      }, env.CREDENTIAL_ENCRYPTION_KEY);
+      const finish = { method: 'POST', headers: auth, body: JSON.stringify({ completion }) };
+      expect(await (await request('https://test/api/me/garmin', { headers: auth })).json())
+        .toMatchObject({ configured: true, android_available: false });
+      expect((await request('https://test/auth/garmin/start', { method: 'POST', headers: auth })).status).toBe(503);
+      expect((await request('https://test/auth/garmin/finish', finish)).status).toBe(503);
+      vi.setSystemTime(release);
+      const missing = { ...env, GARMIN_PUSH_SECRET: undefined };
+      for (const [path, init] of [['/auth/garmin/start', { method: 'POST', headers: auth }], ['/auth/garmin/finish', finish]] as const) {
+        const context = createExecutionContext();
+        expect((await worker.fetch(new Request('https://test' + path, init), missing, context)).status).toBe(503);
+        await waitOnExecutionContext(context);
+      }
+      expect(await (await request('https://test/api/me/garmin', { headers: auth })).json())
+        .toMatchObject({ configured: true, android_available: true });
+      expect((await request('https://test/auth/garmin/start', { method: 'POST', headers: auth })).status).toBe(200);
+      expect(await (await request('https://test/auth/garmin/finish', finish)).json())
+        .toMatchObject({ connected: true, activity_permission: false });
+    } finally { vi.useRealTimers(); }
+  });
+
   it('connects through start, callback and finish with PKCE', async () => {
     const user = await member();
     const start = await request('https://test/auth/garmin/start', { method: 'POST', headers: headers(user.jwt) });
