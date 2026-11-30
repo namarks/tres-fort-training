@@ -1,6 +1,6 @@
 # Plan on the web
 
-Slug: web-app · Status: active · Updated: 2026-11-21 · Theme: platform
+Slug: web-app · Status: active · Updated: 2026-11-30 · Theme: platform
 
 ## Goal
 
@@ -539,15 +539,13 @@ production web bundle or API version.
 
 - Not in scope: workout runner, run recorder, Apple Health import (a browser
   cannot read HealthKit), iPad Station, partner training, group feed, offline
-  use, phone-sized layouts beyond "usable", and sign-in without an Apple ID.
-  People without an iPhone would need another sign-in method and a way to log
-  workouts; that is a separate decision.
-- Adding Android or non-Apple sign-in later is contained: all data hangs off
-  Tres Fort's own user ID, and Apple's `sub` is one column on `users`. A
-  later migration would let one account hold several sign-in identities and
-  add a "link another sign-in" screen. Sign in with Apple also works on
-  Android through the same Services ID. Members who used Hide My Email cannot
-  be matched by email, so linking happens while signed in.
+  use and phone-sized layouts beyond "usable".
+- The Android app uses Google sign-in only (owner, 2026-11-30). The web
+  supports Sign in with Apple and gains Google sign-in under
+  [Tres Fort on Android, P1](../android-app/plan.md#phases). The planned web
+  "Sign-in methods" setting lets an existing Apple member link Google to
+  their account before signing in on Android. Linking requires a signed-in
+  member and a verified identity because email addresses can differ.
 - People without an iPhone (owner reviewed 2026-11-16, decided to leave it
   for now; since 2026-11-29 [Tres Fort on Android](../android-app/plan.md)
   covers it, including Google sign-in on the web). Today they can create an Apple Account on the

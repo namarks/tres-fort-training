@@ -546,8 +546,7 @@ export function createAuthRoutes(
     } catch {
       return c.json({ error: 'apple_verification_failed' }, 401);
     }
-    // A token issued to the web Services ID (the web, and Android through the
-    // web redirect) must carry the nonce that flow bound, as at sign-in.
+    // A token issued to the web Services ID must carry the web sign-in nonce.
     if (webServicesId && claims.audience === webServicesId &&
         (typeof body.nonce !== 'string' || body.nonce.length === 0 || claims.nonce !== body.nonce)) {
       return c.json({ error: 'apple_verification_failed' }, 401);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
+import { GOOGLE_SIGNIN_COOKIE, handle, isAllowedWrite, isWebSession, safeReturnPath, SESSION_COOKIE, SIGNIN_COOKIE, type Fetchable, type GatewayEnv } from '../worker/gateway';
 
 const ORIGIN = 'https://app.tresfort.app';
 
@@ -230,6 +230,82 @@ describe('Sign in with Apple', () => {
     }),env);
     expect(response.status).toBe(502);
     expect(cookieValue(response,SESSION_COOKIE)).toBeUndefined();
+  });
+});
+
+describe('Sign in with Google', () => {
+  const CLIENT_ID = 'web-client.apps.googleusercontent.com';
+  function googleEnv(api?: (request: Request) => Promise<Response> | Response) {
+    const made = makeEnv(api);
+    made.env.GOOGLE_WEB_CLIENT_ID = CLIENT_ID;
+    return made;
+  }
+  function googleCallback(fields: Record<string, string>, cookie?: string) {
+    return new Request(`${ORIGIN}/auth/google/callback`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        origin: 'https://accounts.google.com',
+        ...(cookie ? { cookie } : {}),
+      },
+      body: new URLSearchParams(fields).toString(),
+    });
+  }
+
+  it('is hidden and answers nothing until a web client ID is set', async () => {
+    const { env } = makeEnv();
+    const providers = await handle(new Request(`${ORIGIN}/auth/providers`), env);
+    expect(await providers.json()).toEqual({ apple: true, google: false });
+    expect((await handle(new Request(`${ORIGIN}/auth/google/start`), env)).status).toBe(404);
+    expect((await handle(googleCallback({ state: 's', id_token: 't' }), env)).status).toBe(404);
+  });
+
+  it('starts Google\'s redirect with a fresh state and nonce, and finishes with the API as the web', async () => {
+    const { env, apiFetch } = googleEnv(() => Response.json({ jwt: 'google-jwt', user: { id: 'u1' } }));
+    expect(await (await handle(new Request(`${ORIGIN}/auth/providers`), env)).json()).toEqual({ apple: true, google: true });
+
+    const start = await handle(new Request(`${ORIGIN}/auth/google/start`), env);
+    expect(start.status).toBe(302);
+    const location = new URL(start.headers.get('location')!);
+    expect(location.origin + location.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+    expect(location.searchParams.get('client_id')).toBe(CLIENT_ID);
+    expect(location.searchParams.get('redirect_uri')).toBe(`${ORIGIN}/auth/google/callback`);
+    expect(location.searchParams.get('response_type')).toBe('id_token');
+    expect(location.searchParams.get('response_mode')).toBe('form_post');
+    const state = location.searchParams.get('state')!;
+    const nonce = location.searchParams.get('nonce')!;
+    expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const pending = cookieValue(start, GOOGLE_SIGNIN_COOKIE)!;
+    expect(pending).toBe(`${state}.${nonce}`);
+    expect(setCookies(start).find((c) => c.startsWith(GOOGLE_SIGNIN_COOKIE))).toContain('SameSite=None');
+
+    const forged = await handle(googleCallback({ state: 'forged', id_token: 't' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(forged.headers.get('location')).toBe('/?signin=failed');
+    // Apple's pending cookie never finishes a Google sign-in.
+    const crossed = await handle(googleCallback({ state, id_token: 't' }, `${SIGNIN_COOKIE}=${pending}`), env);
+    expect(crossed.headers.get('location')).toBe('/?signin=failed');
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    const done = await handle(googleCallback({ state, id_token: 'google-id-token' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(done.status).toBe(303);
+    expect(done.headers.get('location')).toBe('/');
+    expect(cookieValue(done, SESSION_COOKIE)).toBe('google-jwt');
+    expect(cookieValue(done, GOOGLE_SIGNIN_COOKIE)).toBe('');
+    const sent = apiFetch.mock.calls[0]![0] as Request;
+    expect(new URL(sent.url).pathname).toBe('/auth/google');
+    expect(await sent.json()).toEqual({ idToken: 'google-id-token', nonce, client: 'web' });
+  });
+
+  it('keeps an allowed return path and reports cancellation and refusals', async () => {
+    const { env } = googleEnv(() => Response.json({ error: 'google_sign_in_disabled' }, { status: 404 }));
+    const start = await handle(new Request(`${ORIGIN}/auth/google/start?return=${encodeURIComponent('/#block')}`), env);
+    const pending = cookieValue(start, GOOGLE_SIGNIN_COOKIE)!;
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const cancelled = await handle(googleCallback({ state, error: 'access_denied' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(cancelled.headers.get('location')).toBe('/?signin=cancelled#block');
+    const off = await handle(googleCallback({ state, id_token: 't' }, `${GOOGLE_SIGNIN_COOKIE}=${pending}`), env);
+    expect(off.headers.get('location')).toBe('/?signin=unavailable#block');
+    expect(cookieValue(off, SESSION_COOKIE)).toBeUndefined();
   });
 });
 

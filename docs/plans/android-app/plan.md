@@ -1,11 +1,11 @@
 # Tres Fort on Android
 
-Slug: android-app · Status: active · Updated: 2026-11-29 · Theme: platform
+Slug: android-app · Status: active · Updated: 2026-11-30 · Theme: platform
 
 ## Goal
 
 A member with an Android phone installs Tres Fort from Google Play, signs in
-without an Apple ID, and trains from the same plan as an iPhone member: sees
+with Google, and trains from the same plan as an iPhone member: sees
 Today and the calendar, runs a lifting workout set by set (offline included),
 brings workouts in from Health Connect, records a run with GPS, a heart-rate
 strap and the planned steps, and makes everyday plan changes on the phone.
@@ -59,11 +59,12 @@ build and test it; no Mac or self-hosted runner is involved.
     `POST /auth/google`, `/auth/identities` (list, link Google or Apple,
     unlink Google), the `android` client claim and audit actor, export and
     deletion of identities, and Google accounts kept out of the owner
-    paths (`test/auth_google.test.ts`). Left: Google on the web gateway,
-    Sign in with Apple on Android through the gateway handoff,
-    `assetlinks.json`, and the owner's Google client IDs. Production needs
-    migration 0079 applied before the Worker deploy, each on the owner's
-    go-ahead.
+    paths (`test/auth_google.test.ts`, PR #45 merged).
+  - PR #46 adds "Continue with Google" to the web sign-in page and serves
+    Android App Links for group invites on the API host. Live sign-in needs
+    the owner's Google client IDs. Invite verification needs the Android
+    signing certificate fingerprint. Apply migration 0079 before deploying
+    the API Worker, then deploy the web, each on the owner's go-ahead.
   - One account can hold several sign-in identities. Apple stays in
     `users.apple_sub`, untouched; a migration adds `user_identities` for
     Google, and a Google-first account holds a reserved
@@ -73,11 +74,11 @@ build and test it; no Mac or self-hosted runner is involved.
     the configured client IDs, with the same nonce, invite code and
     session-family rules as `/auth/apple`, and issues the same app JWT with
     a `client: 'android'` claim, audited as `actor='android'`.
-  - Sign in with Apple on Android uses the existing web Services ID through
-    a browser redirect, so an iPhone member moving to Android keeps their
-    account. A signed-in member can link another sign-in from Settings
-    (app and web); linking never happens by matching email, because Hide My
-    Email addresses do not match.
+  - Owner decision, 2026-11-30: Google is the Android app's only sign-in
+    method. An existing Apple member moving to Android first links Google
+    while signed in to the same account on the web, then uses that Google
+    account on Android. The web's "Sign-in methods" setting is still to
+    build. Linking uses verified identities and never matches email.
   - The web gains "Sign in with Google" through the same gateway, so a
     member without any Apple device can plan on the web too.
   - `/.well-known/assetlinks.json` beside the AASA file, so `/join/:code`
@@ -95,7 +96,7 @@ build and test it; no Mac or self-hosted runner is involved.
     `BrandPalette`/`Theme`.
   - The app lives in `android/` (Gradle, Kotlin, Jetpack Compose, minimum
     Android 9 so Health Connect is available): an `app` module and the pure
-    `core` module of ported rules. It signs in (P1), pulls
+    `core` module of ported rules. It signs in with Google (P1), pulls
     `GET /api/state?since=&sets_since=` into an account-scoped local store,
     and shows Today and the calendar read-only. The calendar projection,
     program weeks and targets and block layers are ported first, with the
@@ -170,8 +171,9 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@agent):** P1's web gateway Google sign-in and the Android Apple
-handoff, and P2's app shell in look C.
+**Now (@agent):** Build P2's app shell in look C and verify Google sign-in
+on an Android device. Add P1's web "Sign-in methods" setting so existing
+members can link Google before their first Android sign-in.
 **Then (@owner):** create the Google Cloud sign-in client IDs (spec.md,
 "Owner setup") before P1 can be used.
 

@@ -22,9 +22,9 @@ export function coachRequestId(pathname: string, search: string): string | null 
   return id !== null && /^[a-f0-9]{64}$/.test(id) ? id : null;
 }
 
-/** Where Sign in with Apple starts so it comes back to this request. */
-export function signInHref(requestId: string): string {
-  return `/auth/apple/start?return=${encodeURIComponent(`${COACH_APPROVAL_PATH}?request=${requestId}`)}`;
+/** Where Sign in with Apple (or Google) starts so it comes back to this request. */
+export function signInHref(requestId: string, provider: 'apple' | 'google' = 'apple'): string {
+  return `/auth/${provider}/start?return=${encodeURIComponent(`${COACH_APPROVAL_PATH}?request=${requestId}`)}`;
 }
 
 /** The AI app's return address, only when it's a plain HTTPS URL. */

@@ -21,6 +21,7 @@ import { Hono } from 'hono';
 import type { HonoEnv } from '../types';
 import { getInvitePreview } from '../db';
 import { JOIN_CARD_PNG_BASE64 } from '../ogImage';
+import { assetLinksResponse } from '../assetLinks';
 
 export const inviteLinkRoutes = new Hono<HonoEnv>();
 
@@ -50,6 +51,11 @@ function serveAasa(): Response {
 
 inviteLinkRoutes.get('/.well-known/apple-app-site-association', () => serveAasa());
 inviteLinkRoutes.get('/apple-app-site-association', () => serveAasa());
+
+// The Android counterpart of the AASA: lets the Android app open /join/*
+// links (src/assetLinks.ts). 404 until ANDROID_CERT_SHA256 is set.
+inviteLinkRoutes.get('/.well-known/assetlinks.json', (c) =>
+  assetLinksResponse(c.env.ANDROID_CERT_SHA256) ?? c.json({ error: 'not_found' }, 404));
 
 // Brand card used as the og:image for /join/* links — this is what gives a
 // shared invite a rich preview thumbnail in Messages/Mail. Static art,

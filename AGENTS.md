@@ -343,7 +343,10 @@ owner; an OAuth access token maps to the user it was bound to at
   `/auth/identities` lists, links and unlinks sign-ins on the signed-in
   account; nothing is matched by email. The app JWT's `client` claim is
   `'web'` or `'android'` (absent for iOS) and becomes the audit `actor`.
-  Off until `GOOGLE_CLIENT_IDS` is set.
+  Google sign-in is off until `GOOGLE_CLIENT_IDS` is set. Android offers
+  Google sign-in only. On the API host, `/.well-known/assetlinks.json`
+  (`src/assetLinks.ts`) associates group invite links with the Android app
+  when `ANDROID_CERT_SHA256` is set.
 - `POST /auth/dev` exists **only** when `DEV_AUTH_SECRET` is set (local + the
   vitest config) — never enabled in production.
 

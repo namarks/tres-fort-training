@@ -1,12 +1,10 @@
 /**
  * Same-origin gateway for the Tres Fort web app (docs/plans/web-app).
  *
- * The page never sees an app JWT. Sign in with Apple finishes here, the JWT
- * lives in an HttpOnly cookie, and `/api/*` is forwarded to the API Worker
- * over a service binding with the bearer added. Nothing here depends on the
- * sign-in provider beyond the two `/auth/apple/*` routes, so another provider
- * later only adds routes. `/maps/token` hands a signed-in page the site's
- * MapKit JS token for the route map.
+ * Apple and Google web sign-ins finish here. The gateway keeps the app JWT
+ * in an HttpOnly cookie and forwards `/api/*` to the API Worker with the
+ * bearer added. `/maps/token` hands a signed-in page the site's MapKit JS
+ * token for the route map.
  */
 
 export interface Fetchable {
@@ -20,6 +18,11 @@ export interface GatewayEnv {
   API: Fetchable;
   /** Sign in with Apple Services ID (client_id for the web). */
   APPLE_WEB_SERVICES_ID: string;
+  /**
+   * Google OAuth web client ID (public). Unset hides Sign in with Google; the
+   * API must also list it in GOOGLE_CLIENT_IDS.
+   */
+  GOOGLE_WEB_CLIENT_ID?: string;
   /** The public origin, e.g. https://app.tresfort.app. */
   WEB_ORIGIN: string;
   /** Local development only: enables /auth/dev through the API's dev sign-in. */
@@ -34,10 +37,12 @@ export interface GatewayEnv {
 
 export const SESSION_COOKIE = '__Host-tf_session';
 export const SIGNIN_COOKIE = '__Host-tf_siwa';
+export const GOOGLE_SIGNIN_COOKIE = '__Host-tf_gsi';
 /** Matches the API's app JWT lifetime (APP_JWT_TTL_SECONDS). */
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 60;
 const SIGNIN_MAX_AGE = 60 * 10;
 const APPLE_AUTHORIZE = 'https://appleid.apple.com/auth/authorize';
+const GOOGLE_AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth';
 const API_ORIGIN = 'https://api.tres-fort.internal';
 /** Header the page sends on every API call; a cross-site form cannot set it. */
 export const WEB_HEADER = 'x-tres-fort-web';
@@ -128,6 +133,11 @@ export async function handle(request: Request, env: GatewayEnv): Promise<Respons
 
   if (path === '/auth/apple/start' && request.method === 'GET') return startAppleSignIn(env, safeReturnPath(url.searchParams.get('return')));
   if (path === '/auth/apple/callback' && request.method === 'POST') return finishAppleSignIn(request, env);
+  if (path === '/auth/providers' && request.method === 'GET') return json({ apple: true, google: !!env.GOOGLE_WEB_CLIENT_ID }, 200);
+  if (path === '/auth/google/start' && request.method === 'GET' && env.GOOGLE_WEB_CLIENT_ID) {
+    return startGoogleSignIn(env, env.GOOGLE_WEB_CLIENT_ID, safeReturnPath(url.searchParams.get('return')));
+  }
+  if (path === '/auth/google/callback' && request.method === 'POST' && env.GOOGLE_WEB_CLIENT_ID) return finishGoogleSignIn(request, env);
   if (path === '/auth/signout' && request.method === 'POST') return signOut(request, env);
   if (path === '/auth/dev' && request.method === 'POST' && env.DEV_AUTH_SECRET) return devSignIn(request, env);
   if (path.startsWith('/auth/')) return json({ error: 'not_found' }, 404);
@@ -227,6 +237,72 @@ async function finishAppleSignIn(request: Request, env: GatewayEnv): Promise<Res
     return redirectHome('failed', [clearPending]);
   }
   return redirectHome(null, [clearPending, cookie(SESSION_COOKIE, body.jwt, SESSION_MAX_AGE, 'Lax')]);
+}
+
+// ---- Sign in with Google ----------------------------------------------------
+
+function googleCallbackUrl(env: GatewayEnv): string {
+  return `${env.WEB_ORIGIN}/auth/google/callback`;
+}
+
+/**
+ * Google's OpenID Connect redirect, posting an ID token back like Apple
+ * does. The same short-lived state and nonce cookie guards the return; the
+ * API verifies the token, its audience and the nonce (`POST /auth/google`).
+ */
+function startGoogleSignIn(env: GatewayEnv, clientId: string, returnPath: string | null): Response {
+  const state = randomToken();
+  const nonce = randomToken();
+  const authorize = new URL(GOOGLE_AUTHORIZE);
+  authorize.search = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: googleCallbackUrl(env),
+    response_type: 'id_token',
+    response_mode: 'form_post',
+    scope: 'openid email profile',
+    prompt: 'select_account',
+    state,
+    nonce,
+  }).toString();
+  const headers = new Headers({ location: authorize.toString(), 'cache-control': 'no-store' });
+  const pending = returnPath ? `${state}.${nonce}.${base64UrlEncode(returnPath)}` : `${state}.${nonce}`;
+  headers.append('set-cookie', cookie(GOOGLE_SIGNIN_COOKIE, pending, SIGNIN_MAX_AGE, 'None'));
+  return new Response(null, { status: 302, headers });
+}
+
+async function finishGoogleSignIn(request: Request, env: GatewayEnv): Promise<Response> {
+  const pending = readCookie(request, GOOGLE_SIGNIN_COOKIE);
+  const clearPending = cookie(GOOGLE_SIGNIN_COOKIE, '', 0, 'None');
+  const [expectedState, nonce, encodedReturn] = (pending ?? '').split('.');
+  const returnPath = safeReturnPath(encodedReturn ? base64UrlDecode(encodedReturn) : null);
+  const finish = (problem: string | null, cookies: string[]) => redirectAfterSignIn(returnPath, problem, cookies);
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return finish('failed', [clearPending]);
+  }
+  const state = form.get('state');
+  if (!expectedState || !nonce || typeof state !== 'string' || !sameText(state, expectedState)) {
+    return finish('failed', [clearPending]);
+  }
+  if (form.get('error')) return finish('cancelled', [clearPending]);
+  const idToken = form.get('id_token');
+  if (typeof idToken !== 'string' || idToken.length === 0) return finish('failed', [clearPending]);
+
+  const apiResponse = await env.API.fetch(new Request(`${API_ORIGIN}/auth/google`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ idToken, nonce, client: 'web' }),
+  }));
+  if (!apiResponse.ok) {
+    // 404: Google sign-in is off at the API; 409: the account is being deleted.
+    const reason = apiResponse.status === 404 || apiResponse.status === 409 ? 'unavailable' : 'failed';
+    return finish(reason, [clearPending]);
+  }
+  const body = (await apiResponse.json().catch(() => null)) as { jwt?: unknown } | null;
+  if (!body || typeof body.jwt !== 'string' || body.jwt.length === 0) return finish('failed', [clearPending]);
+  return finish(null, [clearPending, cookie(SESSION_COOKIE, body.jwt, SESSION_MAX_AGE, 'Lax')]);
 }
 
 async function devSignIn(request: Request, env: GatewayEnv): Promise<Response> {

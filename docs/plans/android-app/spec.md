@@ -5,7 +5,7 @@ plan.
 
 ## P1 — Sign in without Apple
 
-### What exists
+### Before migration 0079
 
 - `users.apple_sub TEXT UNIQUE NOT NULL` (migration 0001) is the only sign-in
   key. About 60 references in `src/db.ts`, `src/auth.ts`, `src/oauth.ts`,
@@ -87,24 +87,24 @@ Keep Apple exactly where it is, and add other providers beside it.
    `/auth/google` so the provider verifiers are shared and injectable in
    tests; the web gateway forwards them when the web's Settings gains
    "Sign-in methods".
-6. **Sign in with Apple on Android.** There is no Apple SDK on Android. The
-   app opens a Custom Tab on the web gateway's existing Apple redirect
-   (Services ID `com.nmarkspdx.tresfort.web`) with a `platform=android`
-   start parameter and a PKCE `code_challenge`. After Apple's `form_post`
-   the gateway does not set its cookie; it mints a single-use, 60-second
-   handoff code bound to the challenge and redirects to the App Link
-   `https://app.tresfort.app/android/signed-in?code=…`. The app exchanges
-   the code and its verifier at `POST /auth/handoff` for the JWT. The Apple
-   return URL is unchanged, so the owner registers nothing new at Apple.
+6. **Google is the only Android sign-in.** The app uses Android Credential
+   Manager to obtain a Google ID token and sends it with the original nonce
+   to `POST /auth/google`. To keep an existing Apple account, the member
+   first signs in to that account on the web and links Google from the
+   planned "Sign-in methods" setting. The linked Google identity then opens
+   the same training history on Android.
 7. **Google on the web.** The gateway gains `/auth/google/start` and a
    `form_post` callback (`response_type=id_token`, fresh state and nonce in
-   the same 10-minute `__Host-` cookie as Apple), then calls
-   `/auth/google` with `client: 'web'`. Settings shows "Sign-in methods"
-   with Link Google or Link Apple.
-8. **App Links.** `/.well-known/assetlinks.json` on `app.tresfort.app` (and
-   the invite host) lists the Android package and its signing certificate
-   fingerprints, so `/join/:code` invites and the sign-in handoff open the
-   app.
+   a 10-minute `__Host-tf_gsi` cookie built like Apple's), then calls
+   `/auth/google` with `client: 'web'`. Both answer 404 until the gateway's
+   public `GOOGLE_WEB_CLIENT_ID` is set; `GET /auth/providers` tells the
+   sign-in page whether to show "Continue with Google". Later, Settings
+   shows "Sign-in methods" with Link Google or Link Apple.
+8. **Group invite App Links.** The API host serves
+   `/.well-known/assetlinks.json` for `/join/:code` invites. The document
+   lists the Android package and the signing certificate fingerprints from
+   the API Worker's public `ANDROID_CERT_SHA256` setting
+   (`src/assetLinks.ts`).
 
 ### Owner setup (when the PR needs it)
 
@@ -115,6 +115,10 @@ Keep Apple exactly where it is, and add other providers beside it.
   `wrangler.jsonc`; no secret is needed for ID-token sign-in.
 - The Android package name. Proposed: `com.nmarkspdx.tresfort`, the same as
   the iOS bundle ID.
+- Settings to turn it on, all public: the API's `GOOGLE_CLIENT_IDS` (web and
+  Android client IDs) and the web's `GOOGLE_WEB_CLIENT_ID`; once the app is
+  signed, `ANDROID_CERT_SHA256` on the API Worker for group invites. The Google web client lists
+  `https://app.tresfort.app/auth/google/callback` as a redirect URI.
 
 ### Tests
 
