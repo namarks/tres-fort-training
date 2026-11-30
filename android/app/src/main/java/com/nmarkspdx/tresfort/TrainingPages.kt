@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,10 +25,11 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlinx.serialization.json.*
 
-private fun JsonObject.records(key: String): List<JsonObject> =
+internal fun JsonObject.records(key: String): List<JsonObject> =
     (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
 
-private data class AgendaEntry(val title: String, val label: String, val workout: JsonObject? = null, val slot: Int? = null)
+private data class AgendaEntry(val title: String, val label: String, val workout: JsonObject? = null, val slot: Int? = null, val canStart: Boolean = false)
+internal typealias StartWorkout = (date: LocalDate, workout: JsonObject, slot: Int?) -> Unit
 private fun String.words() = replace('_', ' ').replaceFirstChar { it.titlecase() }
 
 private fun TrainingSnapshot.entries(day: CalendarDay): List<AgendaEntry> = buildList {
@@ -39,7 +39,7 @@ private fun TrainingSnapshot.entries(day: CalendarDay): List<AgendaEntry> = buil
         val exercises = workout?.records("exercises")
         val count = exercises?.size
         val label = listOfNotNull(status.words(), count?.let { if (it == 1) "1 exercise" else "$it exercises" }).joinToString(" · ")
-        add(AgendaEntry(workout?.text("name") ?: "Workout", label, workout, slot))
+        add(AgendaEntry(workout?.text("name") ?: "Workout", label, workout, slot, status == "in_progress" || (day.date == LocalDate.now() && status == "planned")))
     }
     if (day.workoutId != null || day.primary != null) {
         addWorkout(day.workoutId, if (day.status == "projected") "planned" else day.status, 0)
@@ -61,7 +61,7 @@ private fun TrainingSnapshot.entries(day: CalendarDay): List<AgendaEntry> = buil
         }
     }
     state.records("activities").filter { it.text("date") == day.date.toString() }.forEach { row ->
-        add(AgendaEntry(row.text("activity_type")?.words() ?: "Activity", "Logged"))
+        add(AgendaEntry(row.text("title") ?: row.text("type")?.words() ?: "Activity", "Logged"))
     }
 }
 
@@ -73,7 +73,8 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
     else -> "No training recorded"
 }
 
-@Composable internal fun TodayPage(snapshot: TrainingSnapshot, today: LocalDate, openCalendar: (LocalDate) -> Unit) {
+@Composable internal fun TodayPage(snapshot: TrainingSnapshot, today: LocalDate, openCalendar: (LocalDate) -> Unit, startWorkout: StartWorkout, record: () -> Unit,
+    pending: List<Pair<LocalDate, Int>>, resume: (LocalDate, Int) -> Unit) {
     val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val days = remember(snapshot, today) { snapshot.calendar(monday, today.plusDays(28), today).associateBy { it.date } }
     val day = days[today]
@@ -82,7 +83,7 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
     val upcoming = remember(snapshot, today) {
         days.values.filter { it.date > today }.map { it.date to snapshot.entries(it) }.filter { it.second.isNotEmpty() }.take(3)
     }
-    var details by remember(snapshot) { mutableStateOf<JsonObject?>(null) }
+    var details by remember(snapshot) { mutableStateOf<AgendaEntry?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text(today.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -94,11 +95,23 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
                         fontFamily = displayFace, style = MaterialTheme.typography.headlineLarge)
                     next?.let { Text(it.label) }
                     next?.workout?.let { workout ->
-                        Button(onClick = { details = workout }, colors = ButtonDefaults.buttonColors(
+                        Button(onClick = { if (next.canStart) startWorkout(today, workout, next.slot) else details = next }, colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary)) {
-                            Text("View workout")
+                            Text(if (next.canStart) "Open workout" else "View workout")
                         }
                     }
+                }
+            }
+        }
+        item {
+            OutlinedButton(onClick = record, modifier = Modifier.fillMaxWidth()) { Text("Record a run") }
+        }
+        if (pending.isNotEmpty()) item {
+            SectionTitle("Saved workouts")
+            pending.forEach { (date, slot) ->
+                TextButton(onClick = { resume(date, slot) }) {
+                    Text("Resume " + date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) +
+                        if (slot == 0) "" else " · workout ${slot + 1}")
                 }
             }
         }
@@ -135,14 +148,18 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
             }
         }
     }
-    details?.let { WorkoutDetails(it) { details = null } }
+    details?.let { entry -> entry.workout?.let { workout ->
+        WorkoutDetails(workout, close = { details = null }, start = if (entry.canStart) {{
+            details = null; startWorkout(today, workout, entry.slot)
+        }} else null)
+    } }
 }
 
-@Composable internal fun TrainingCalendar(snapshot: TrainingSnapshot, today: LocalDate, selected: LocalDate, onDate: (LocalDate) -> Unit) {
+@Composable internal fun TrainingCalendar(snapshot: TrainingSnapshot, today: LocalDate, selected: LocalDate, onDate: (LocalDate) -> Unit, startWorkout: StartWorkout) {
     val month = YearMonth.from(selected)
     val days = remember(snapshot, month, today) { snapshot.calendar(month.atDay(1), month.atEndOfMonth(), today).associateBy { it.date } }
     val day = days[selected]
-    var details by remember(snapshot, selected) { mutableStateOf<JsonObject?>(null) }
+    var details by remember(snapshot, selected) { mutableStateOf<AgendaEntry?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -151,7 +168,7 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
                 TextButton(onClick = { onDate(selected.plusMonths(1)) }, modifier = Modifier.semantics { contentDescription = "Next month" }) { Text("›") }
             }
             Row {
-                DayOfWeek.entries.forEach { Text(it.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
+                DayOfWeek.values().forEach { Text(it.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) }
             }
             val offset = month.atDay(1).dayOfWeek.value - 1
@@ -185,7 +202,11 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
             else Agenda(entries) { details = it }
         }
     }
-    details?.let { WorkoutDetails(it) { details = null } }
+    details?.let { entry -> entry.workout?.let { workout ->
+        WorkoutDetails(workout, close = { details = null }, start = if (entry.canStart) {{
+            details = null; startWorkout(selected, workout, entry.slot)
+        }} else null)
+    } }
 }
 
 @Composable private fun SectionTitle(title: String) {
@@ -193,14 +214,14 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
         modifier = Modifier.padding(vertical = 8.dp).semantics { heading() })
 }
 
-@Composable private fun Agenda(entries: List<AgendaEntry>, onOpen: (JsonObject) -> Unit) {
+@Composable private fun Agenda(entries: List<AgendaEntry>, onOpen: (AgendaEntry) -> Unit) {
     entries.forEach { entry ->
         ListItem(headlineContent = { Text(entry.title) }, supportingContent = { Text(entry.label) },
-            modifier = entry.workout?.let { Modifier.clickable { onOpen(it) } } ?: Modifier)
+            modifier = entry.workout?.let { Modifier.clickable { onOpen(entry) } } ?: Modifier)
     }
 }
 
-@Composable private fun WorkoutDetails(workout: JsonObject, close: () -> Unit) {
+@Composable private fun WorkoutDetails(workout: JsonObject, close: () -> Unit, start: (() -> Unit)?) {
     val slots = workout.records("exercises")
     AlertDialog(onDismissRequest = close, title = { Text(workout.text("name") ?: "Workout", fontFamily = displayFace) },
         text = {
@@ -220,5 +241,7 @@ private fun emptyLabel(day: CalendarDay?) = when (day?.status) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } })
+        confirmButton = { if (start != null) TextButton(onClick = start) { Text("Open workout") }
+            else TextButton(onClick = close) { Text("Done") } },
+        dismissButton = { if (start != null) TextButton(onClick = close) { Text("Close") } })
 }

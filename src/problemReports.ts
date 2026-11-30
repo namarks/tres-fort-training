@@ -24,7 +24,7 @@ export const PROBLEM_REPORT_LIMITS = {
 
 /** The app and device a report came from, so support needn't ask. */
 export interface ProblemReportContext {
-  platform: 'ios' | 'web' | null;
+  platform: 'ios' | 'android' | 'web' | null;
   app_version: string | null;
   build: string | null;
   os_version: string | null;
@@ -96,7 +96,7 @@ export function parseProblemReport(fields: Record<string, unknown>): ParsedProbl
     }
     activityId = fields.activity_id;
   }
-  const platform = fields.platform === 'ios' || fields.platform === 'web' ? fields.platform : null;
+  const platform = fields.platform === 'ios' || fields.platform === 'android' || fields.platform === 'web' ? fields.platform : null;
   const context: ProblemReportContext = {
     platform,
     app_version: contextValue(fields.app_version),

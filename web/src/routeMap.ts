@@ -17,7 +17,7 @@ export interface ActivityRouteResponse {
   activity_id: string;
   /** A run recorded in the app, a track intervals.icu sent, or the route
    * Apple Health saved with another app's run. */
-  source?: 'recording' | 'intervals' | 'healthkit';
+  source?: 'recording' | 'intervals' | 'healthkit' | 'health_connect';
   /** The run recorded in the app; null otherwise. */
   recording_id: string | null;
   /** Null for a run recorded without GPS fixes. */
@@ -56,7 +56,7 @@ export function recoveryText(recovery: HeartRateRecovery | null | undefined): st
 }
 
 /** Where a run's route can come from (docs/plans/run-recorder P5 and P6). */
-const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit']);
+const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit' | 'health_connect']);
 
 /**
  * The activities whose card may show a route: runs recorded in the app,

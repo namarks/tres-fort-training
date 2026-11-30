@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {"kind":"warmup","duration_s":120},
+    {"repeat":2,"steps":[
+      {"kind":"work","distance_m":200,"target":{"type":"pace","fastest_s_per_km":250,"slowest_s_per_km":275}},
+      {"kind":"recovery","duration_s":60,"target":{"type":"heart_rate","min_bpm":100,"max_bpm":140}}
+    ]},
+    {"kind":"cooldown","distance_m":350}
+  ],
+  "kinds": ["warmup","work","recovery","work","recovery","cooldown"],
+  "rounds": [null,1,1,2,2,null]
+}

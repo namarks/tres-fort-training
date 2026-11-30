@@ -165,7 +165,7 @@ export function ConnectionRows({ status, onSignedOut, detailed = false, onLeavin
         <label className="check settings-switch">
           <input type="checkbox" checked={!!me.value.health?.sharing_in_group} disabled={working !== null}
             onChange={(event) => run('health', () => connectionWrites.setHealthSharing(event.target.checked, accountId), 'That setting didn’t save. Try again.')} />
-          Show my Apple Health workouts to my group
+          Share my Apple Health and Health Connect workouts with my groups
         </label>
       )}
       {problem && <p className="problem" role="alert">{problem}</p>}

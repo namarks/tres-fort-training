@@ -5987,7 +5987,7 @@ export async function logSet(
      * an observed attempt but never claims the client protocol. */
     claim_attempt_protocol?: boolean;
     prescription?: SetPrescriptionContext;
-    source: 'ios' | 'mcp';
+    source: AppClient | 'mcp';
   },
 ): Promise<{ set: SetLogRow; deduped: boolean; session: SessionRow }> {
   // Guard + migration compatibility: the requested id must resolve to this
@@ -6556,7 +6556,7 @@ export async function patchSet(
  * enforced in the same transaction as the audit. No log or plan is rewritten. */
 export async function swapSessionExercise(db: D1Database, userId: string, sessionId: string,
   slotId: string, input: { to_exercise: string; expected_attempt: number;
-    expected_version: number; expected_revision: number }) {
+    expected_version: number; expected_revision: number }, actor: AppClient = 'ios') {
   const session = await db.prepare('SELECT * FROM sessions WHERE id=?1 AND user_id=?2')
     .bind(sessionId, userId).first<SessionRow>();
   if (!session) return { error: 'not_found' as const };
@@ -6598,8 +6598,8 @@ export async function swapSessionExercise(db: D1Database, userId: string, sessio
       RETURNING *`).bind(sessionId, userId, next, now(), input.expected_attempt,
         session.exercise_swaps ?? null, plan.id, input.expected_version),
     db.prepare(`INSERT INTO audit_log(id,user_id,actor,tool,args,result,created_at)
-      SELECT ?1,?2,'ios','swap_session_exercise',?3,?4,?5 WHERE changes()>0`)
-      .bind(auditID, userId, JSON.stringify({ session_id: sessionId, slot_id: slotId, ...input }), next, now()),
+      SELECT ?1,?2,?6,'swap_session_exercise',?3,?4,?5 WHERE changes()>0`)
+      .bind(auditID, userId, JSON.stringify({ session_id: sessionId, slot_id: slotId, ...input }), next, now(), actor),
   ]);
   const updated = results[0]?.results[0] as SessionRow | undefined;
   return updated ?? { error: 'swap_conflict' as const };
@@ -10570,11 +10570,10 @@ export async function getProjectedCalendar(
 
 
 
-/** A completed activity pushed from the iOS app's HealthKit reader. Mirrors
- *  the intervals-derived CompletedActivity shape but `id` is the CLIENT-supplied
- *  idempotency key (the HKWorkout UUID), not a provider-side external id. */
+export type DeviceHealthSource = 'healthkit' | 'health_connect';
+/** Device-local workout with the stable client UUID used for idempotent imports. */
 export interface HealthKitActivityInput {
-  id: string; // client UUID = HKWorkout.uuid = idempotency key
+  id: string; // source-scoped workout UUID
   date: string; // device-local YYYY-MM-DD (workout start), verbatim
   // UTC-like encoding of that same local wall clock; its date must agree.
   start_date_local_ms: number | null;
@@ -10595,6 +10594,8 @@ export interface HealthKitActivityInput {
    * Absent (an older app) keeps the stored summaries; present replaces them,
    * including with none when no stream is dense enough. */
   streams?: HealthKitStreams;
+  /** Canonical sport supplied by Health Connect. */
+  sport?: string;
   /** A swim's detail (src/swimDetail.ts): absent keeps what is stored, null
    * clears it, a detail replaces it. */
   swim?: SwimDetail | null;
@@ -10605,6 +10606,7 @@ export interface HealthKitActivityInput {
 export interface HealthKitStreams {
   heart_rate?: readonly Sample[];
   power?: readonly Sample[];
+  cadence?: readonly Sample[];
 }
 export {
   DIAGNOSTICS_EXCLUDED_SOURCES,
@@ -10751,7 +10753,7 @@ function reconcileNativeHealthKitStatement(
           AND i.deleted_at IS NULL AND i.kind = h.kind
       ) WHERE delta <= 120000 ORDER BY clock_priority, delta, candidate_start, id LIMIT 1
     )) AS winner
-    FROM external_activities h WHERE h.user_id = ?1 AND h.source = 'healthkit'
+    FROM external_activities h WHERE h.user_id = ?1 AND h.source IN ('healthkit', 'health_connect')
       AND (h.deleted_at IS NULL OR h.duplicate_of IS NOT NULL)
       AND (${native} IS NOT NULL OR h.duplicate_of LIKE 'session:%')
       ${requirePriorChange ? 'AND changes() > 0' : ''}
@@ -10813,9 +10815,14 @@ function keepSwimStatement(
  * effective load comes from refreshActivityLoads (migration 0060) using the
  * member's athlete_thresholds, and stays NULL without usable data.
  */
-export async function upsertHealthKitActivity(
+export function upsertHealthKitActivity(db: D1Database, userId: string, input: HealthKitActivityInput) {
+  return upsertDeviceHealthActivity(db, userId, 'healthkit', input);
+}
+
+export async function upsertDeviceHealthActivity(
   db: D1Database,
   userId: string,
+  source: DeviceHealthSource,
   input: HealthKitActivityInput,
 ): Promise<ExternalActivityRow> {
   if (!healthKitDateMatchesStart(input.date, input.start_date_local_ms)) {
@@ -10824,7 +10831,7 @@ export async function upsertHealthKitActivity(
   if (!validActivitySourceTime(input.start_date_utc_ms, input.source_timezone, input.date, input.start_date_local_ms)) {
     throw new Error('healthkit_source_time_invalid');
   }
-  const id = `healthkit:activity:${userId}:${input.id}`;
+  const id = `${source}:activity:${userId}:${input.id}`;
   const ts = now();
   // Reduced here, never stored as samples: refreshActivityLoads rescores
   // from these threshold-independent figures (migration 0061).
@@ -10835,7 +10842,8 @@ export async function upsertHealthKitActivity(
   // builds that only send a coarse kind still get named sports. Apple Health
   // workouts carry no name of their own; an older app called every other
   // sport "Workout", which gives way to the sport's name.
-  const sport = sportForHealthKitType(healthKitTypeOf(input.raw), input.kind);
+  const sport = source === 'health_connect' ? (input.sport ?? 'other')
+    : sportForHealthKitType(healthKitTypeOf(input.raw), input.kind);
   const name = (input.name === null || input.name === 'Workout') && sport !== 'other'
     ? sportLabel(sport) : input.name;
   // The heart rate is also kept as a series for the workout's chart
@@ -10844,8 +10852,8 @@ export async function upsertHealthKitActivity(
   const heartRate = streamsSent && input.streams?.heart_rate
     ? encodeHeartRate(input.streams.heart_rate, input.start_date_utc_ms ?? null) : null;
   // A ride's power is kept the same way (P7), on the same clock.
-  const powerSeries = streamsSent && input.kind === 'ride' && input.streams?.power
-    ? encodePowerSeries(input.streams.power, [], input.start_date_utc_ms ?? null) : null;
+  const powerSeries = streamsSent && input.kind === 'ride'
+    ? encodePowerSeries(input.streams?.power ?? [], input.streams?.cadence ?? [], input.start_date_utc_ms ?? null) : null;
   const heartRateStatements = [
     ...(heartRate ? [keepHeartRateStatement(db, userId, id, heartRate, { replace: true })] : []),
     ...(powerSeries ? [keepPowerSeriesStatement(db, userId, id, powerSeries, { replace: true })] : []),
@@ -10879,7 +10887,7 @@ export async function upsertHealthKitActivity(
           weighted_avg_watts,average_hr,max_hr,training_load,intensity,
           calories,elevation_gain_m,raw,synced_at,deleted_at,canonical,duplicate_of,start_date_utc_ms,source_timezone,
           stream_np_w,stream_hr_rms,stream_hr_sec,sport,provider_effort)
-       VALUES (?1,?2,'healthkit',?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12,?13,NULL,NULL,
+       VALUES (?1,?2,?27,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12,?13,NULL,NULL,
                ?14,?15,?16,?17,NULL,1,NULL,?18,?19,?20,?21,?22,?24,?25)
        ON CONFLICT(id) DO UPDATE SET
          start_date_utc_ms=COALESCE(external_activities.start_date_utc_ms, excluded.start_date_utc_ms),
@@ -10956,6 +10964,7 @@ export async function upsertHealthKitActivity(
       sport,
       input.provider_effort ?? null,
       input.provider_effort !== undefined ? 1 : 0,
+      source,
     ),
     reconcileNativeHealthKitStatement(db, userId, ts),
     ...heartRateStatements,
@@ -11521,7 +11530,7 @@ export interface StoredActivityRoute {
   /** The activity that carries the route: the recording, or the Apple
    * Health run, behind the activity asked for or the activity itself. */
   activity_id: string;
-  source: 'recording' | 'healthkit';
+  source: 'recording' | 'healthkit' | 'health_connect';
   /** The run recorded in the app; null for an Apple Health run. */
   recording_id: string | null;
   /** Null for a run recorded without GPS fixes. */
@@ -11559,14 +11568,14 @@ export async function getActivityRoute(
         WHERE a.user_id = ?1
           AND (a.id = ?2 OR a.duplicate_of = ?2)
           AND (a.deleted_at IS NULL OR a.duplicate_of IS NOT NULL)
-          AND (a.source = 'recording' OR (a.source = 'healthkit' AND r.route IS NOT NULL))
+          AND (a.source = 'recording' OR (a.source IN ('healthkit','health_connect') AND r.route IS NOT NULL))
         ORDER BY a.source = 'recording' DESC, a.id = ?2 DESC, r.route IS NOT NULL DESC, a.id
         LIMIT 1`,
     )
     .bind(userId, activityId)
     .first<{
       activity_id: string;
-      source: 'recording' | 'healthkit';
+      source: 'recording' | 'healthkit' | 'health_connect';
       external_id: string;
       route: string | null;
       recovery_hr_at_stop: number | null;
@@ -11626,11 +11635,11 @@ export async function getActivitySwim(
 }
 
 export type ActivityStreamsResult =
-  | { ok: true; activity_id: string; source: 'intervals' | 'recording' | 'healthkit' | 'fit' | 'garmin'; streams: ActivityStreams }
+  | { ok: true; activity_id: string; source: 'intervals' | 'recording' | 'healthkit' | 'health_connect' | 'fit' | 'garmin'; streams: ActivityStreams }
   | { ok: false; reason: 'not_found' | 'unavailable' };
 
 /** Sources whose workouts can have a heart-rate or power series kept. */
-type KeptSeriesSource = 'recording' | 'healthkit' | 'fit' | 'garmin' | 'intervals';
+type KeptSeriesSource = 'recording' | 'healthkit' | 'health_connect' | 'fit' | 'garmin' | 'intervals';
 
 /** intervals.icu rides whose series one sync keeps: each costs one request. */
 export const INTERVALS_RIDE_SERIES_PER_SYNC = 3;
@@ -11735,7 +11744,7 @@ async function getStoredHeartRate(
         WHERE a.user_id = ?1
           AND (a.id = ?2 OR a.duplicate_of = ?2)
           AND (a.deleted_at IS NULL OR a.duplicate_of IS NOT NULL)
-          AND a.source IN ('recording','fit','garmin','healthkit','intervals')
+          AND a.source IN ('recording','fit','garmin','healthkit','health_connect','intervals')
         ORDER BY a.id IS ?3 DESC, a.source = 'recording' DESC, a.source IN ('fit','garmin') DESC, a.id = ?2 DESC, a.id
         LIMIT 1`,
     )
@@ -11765,7 +11774,7 @@ async function getStoredPowerSeries(
         WHERE a.user_id = ?1
           AND (a.id = ?2 OR a.duplicate_of = ?2)
           AND (a.deleted_at IS NULL OR a.duplicate_of IS NOT NULL)
-          AND a.source IN ('fit','garmin','healthkit','intervals')
+          AND a.source IN ('fit','garmin','healthkit','health_connect','intervals')
         ORDER BY a.id IS ?3 DESC, a.source IN ('fit','garmin') DESC, a.id = ?2 DESC, a.id
         LIMIT 1`,
     )
@@ -11870,33 +11879,38 @@ export type HealthKitRouteResult =
  * send replaces it. Private to the member like a recorded route; the
  * account export includes it and account deletion removes it.
  */
-export async function saveHealthKitRoute(
+export function saveHealthKitRoute(db: D1Database, userId: string, id: string, route: EncodedRoute) {
+  return saveDeviceHealthRoute(db, userId, 'healthkit', id, route);
+}
+
+export async function saveDeviceHealthRoute(
   db: D1Database,
   userId: string,
+  source: DeviceHealthSource,
   healthWorkoutId: string,
   route: EncodedRoute,
 ): Promise<HealthKitRouteResult> {
   const encoded = encodeRoute(decodeRoute(route));
   if (!encoded) return { ok: false, error: 'invalid_route' };
   const find = `SELECT id, kind FROM external_activities
-                 WHERE user_id = ?1 AND source = 'healthkit' AND lower(external_id) = lower(?2)
+                 WHERE user_id = ?1 AND source = ?3 AND lower(external_id) = lower(?2)
                    AND (deleted_at IS NULL OR duplicate_of IS NOT NULL)`;
-  const found = await db.prepare(find).bind(userId, healthWorkoutId).first<{ id: string; kind: string }>();
+  const found = await db.prepare(find).bind(userId, healthWorkoutId, source).first<{ id: string; kind: string }>();
   if (!found) return { ok: false, error: 'not_found' };
-  if (found.kind !== 'run' && found.kind !== 'swim') return { ok: false, error: 'not_a_run' };
+  if (source === 'healthkit' && found.kind !== 'run' && found.kind !== 'swim') return { ok: false, error: 'not_a_run' };
   const pointCount = routePointCount(encoded);
   // Checked again in the write, so a run deleted in between keeps no route.
   const saved = await db
     .prepare(
       `INSERT INTO activity_routes (activity_id,user_id,point_count,route,created_at)
        SELECT a.id, a.user_id, ?3, ?4, ?5 FROM external_activities a
-        WHERE a.id = ?6 AND a.user_id = ?1 AND a.source = 'healthkit' AND a.kind IN ('run', 'swim')
+        WHERE a.id = ?6 AND a.user_id = ?1 AND a.source = ?7 AND (?7 = 'health_connect' OR a.kind IN ('run', 'swim'))
           AND (a.deleted_at IS NULL OR a.duplicate_of IS NOT NULL)
        ON CONFLICT(activity_id) DO UPDATE SET
          point_count = excluded.point_count, route = excluded.route, created_at = excluded.created_at
         WHERE activity_routes.user_id = excluded.user_id`,
     )
-    .bind(userId, healthWorkoutId, pointCount, JSON.stringify(encoded), now(), found.id)
+    .bind(userId, healthWorkoutId, pointCount, JSON.stringify(encoded), now(), found.id, source)
     .run();
   if (!saved.meta.changes) return { ok: false, error: 'not_found' };
   return { ok: true, activity_id: found.id, point_count: pointCount };
@@ -12080,14 +12094,16 @@ export async function dedupeHealthKitAgainstIntervals(
   const whoop = await retireWhoopDuplicates(db, userId);
   const healthKit = await retireSourceDuplicates(
     db, userId, 'healthkit', ['intervals', 'fit', 'recording', 'whoop', 'garmin'], window, expectedIntervalsFence);
-  // Last, the Apple Health rows still shown are matched with each other.
+  const healthConnect = await retireSourceDuplicates(
+    db, userId, 'health_connect', ['intervals', 'fit', 'recording', 'whoop', 'garmin'], window, expectedIntervalsFence);
+  // Phone health stores share one rank. Keep the richest copy across both.
   const copies = await retireHealthKitCopies(db, userId, window);
-  return recording + garmin + fit + whoop + healthKit + copies;
+  return recording + garmin + fit + whoop + healthKit + healthConnect + copies;
 }
 
 /** A `duplicate_of` naming another Apple Health row (retireHealthKitCopies). */
 function isHealthKitCopy(duplicateOf: string | null): boolean {
-  return duplicateOf !== null && duplicateOf.startsWith('healthkit:');
+  return duplicateOf !== null && (duplicateOf.startsWith('healthkit:') || duplicateOf.startsWith('health_connect:'));
 }
 
 /**
@@ -12126,9 +12142,9 @@ export async function retireHealthKitCopies(
               + (distance_m IS NOT NULL AND distance_m > 0) + (calories IS NOT NULL)
               + (average_watts IS NOT NULL) + (elevation_gain_m IS NOT NULL) AS richness
        FROM external_activities
-      WHERE user_id = ?1 AND source = 'healthkit'
+      WHERE user_id = ?1 AND source IN ('healthkit','health_connect')
         AND (start_date_local_ms IS NOT NULL OR start_date_utc_ms IS NOT NULL)
-        AND (deleted_at IS NULL OR duplicate_of LIKE 'healthkit:%')
+        AND (deleted_at IS NULL OR (duplicate_of GLOB 'healthkit:*' OR duplicate_of GLOB 'health_connect:*'))
         AND ${nativeHealthKitWinnerSQL('external_activities')} IS NULL${dateClause}`,
   );
   const rows = (
@@ -12223,11 +12239,11 @@ export async function retireHealthKitCopies(
                     synced_at = CASE WHEN ?3 > synced_at THEN ?3 ELSE synced_at + 1 END,
                     canonical = 0,
                     duplicate_of = ?4
-              WHERE id = ?1 AND user_id = ?2 AND source = 'healthkit'
-                AND (deleted_at IS NULL OR duplicate_of LIKE 'healthkit:%')
+              WHERE id = ?1 AND user_id = ?2 AND source IN ('healthkit','health_connect')
+                AND (deleted_at IS NULL OR (duplicate_of GLOB 'healthkit:*' OR duplicate_of GLOB 'health_connect:*'))
                 AND ${nativeHealthKitWinnerSQL('external_activities')} IS NULL
                 AND EXISTS (SELECT 1 FROM external_activities w
-                             WHERE w.id = ?4 AND w.user_id = ?2 AND w.source = 'healthkit'
+                             WHERE w.id = ?4 AND w.user_id = ?2 AND w.source IN ('healthkit','health_connect')
                                AND w.deleted_at IS NULL)`,
           )
           .bind(row.id, userId, ts, winner),
@@ -12243,8 +12259,8 @@ export async function retireHealthKitCopies(
                     synced_at = CASE WHEN ?3 > synced_at THEN ?3 ELSE synced_at + 1 END,
                     canonical = 1,
                     duplicate_of = NULL
-              WHERE id = ?1 AND user_id = ?2 AND source = 'healthkit'
-                AND deleted_at IS NOT NULL AND duplicate_of LIKE 'healthkit:%'`,
+              WHERE id = ?1 AND user_id = ?2 AND source IN ('healthkit','health_connect')
+                AND deleted_at IS NOT NULL AND (duplicate_of GLOB 'healthkit:*' OR duplicate_of GLOB 'health_connect:*')`,
           )
           .bind(row.id, userId, ts),
       );
@@ -12271,7 +12287,7 @@ export async function retireHealthKitCopies(
 async function retireSourceDuplicates(
   db: D1Database,
   userId: string,
-  loser: 'healthkit' | 'fit' | 'recording' | 'garmin',
+  loser: DeviceHealthSource | 'fit' | 'recording' | 'garmin',
   winners: readonly ('intervals' | 'fit' | 'recording' | 'whoop' | 'garmin')[],
   window?: ActivityDedupeWindow,
   expectedIntervalsFence?: { generation: number; attempt: number },
@@ -12921,7 +12937,7 @@ export async function getGroupFeed(
           -- private until they opt into group sharing. intervals rows are
           -- unaffected (its terms permit cross-user display).
           AND source NOT IN ('whoop', 'garmin') -- never shown to others (docs/plans/whoop, docs/plans/garmin).
-          AND (source <> 'healthkit'
+          AND (source NOT IN ('healthkit', 'health_connect')
                OR (SELECT share_health_activities FROM users
                      WHERE id = external_activities.user_id) = 1)
           AND (
@@ -13100,7 +13116,7 @@ export async function getGroupStats(
           WHERE user_id = ?1
             AND deleted_at IS NULL
             AND source NOT IN ('whoop', 'garmin') -- never shown to others (docs/plans/whoop, docs/plans/garmin).
-          AND (source <> 'healthkit'
+          AND (source NOT IN ('healthkit', 'health_connect')
                  OR (SELECT share_health_activities FROM users
                        WHERE id = external_activities.user_id) = 1)
             AND date >= ?2 AND date <= ?3 GROUP BY date`,
@@ -13260,7 +13276,7 @@ export async function getGroupActivitySeries(
           WHERE user_id = ?1
             AND deleted_at IS NULL
             AND source NOT IN ('whoop', 'garmin') -- never shown to others (docs/plans/whoop, docs/plans/garmin).
-          AND (source <> 'healthkit'
+          AND (source NOT IN ('healthkit', 'health_connect')
                  OR (SELECT share_health_activities FROM users
                        WHERE id = external_activities.user_id) = 1)
             AND date >= ?2 AND date <= ?3

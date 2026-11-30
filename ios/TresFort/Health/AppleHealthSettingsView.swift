@@ -149,7 +149,7 @@ struct AppleHealthSettingsView: View {
         } header: {
             Text("Workout sharing")
         } footer: {
-            Text("Off by default. When on, your Apple Health workouts appear to other members of your groups. Your lifting and intervals.icu activities are unaffected.")
+            Text("When you turn this on, members of your groups can see workouts you import from Apple Health or Health Connect. Workout sharing is off by default.")
         }
     }
 

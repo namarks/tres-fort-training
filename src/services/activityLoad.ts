@@ -155,7 +155,7 @@ export async function refreshActivityLoads(
              LEFT JOIN external_activities w
                ON w.id = e.duplicate_of AND w.user_id = e.user_id AND w.deleted_at IS NULL
             WHERE e.user_id = ?1
-              AND (e.deleted_at IS NULL OR (e.source IN ('healthkit', 'fit', 'recording', 'whoop', 'garmin') AND e.duplicate_of IS NOT NULL))
+              AND (e.deleted_at IS NULL OR (e.source IN ('healthkit', 'health_connect', 'fit', 'recording', 'whoop', 'garmin') AND e.duplicate_of IS NOT NULL))
               AND e.date >= ?2 AND e.date <= ?3`,
         )
         .bind(userId, window.fromDate ?? '0000-01-01', window.toDate ?? '9999-12-31')

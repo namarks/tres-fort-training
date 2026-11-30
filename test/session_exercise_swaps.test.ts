@@ -40,6 +40,15 @@ async function log(f: Awaited<ReturnType<typeof fixture>>, exerciseID: string, i
 }
 
 describe('workout-only exercise swaps', () => {
+  it('attributes an Android workout substitution to its authenticated client', async () => {
+    const f = await fixture();
+    f.headers.authorization = `Bearer ${await issueAppJwt(f.userID, 'test-secret', { client: 'android' })}`;
+    expect((await swap(f)).status).toBe(200);
+    const row = await env.DB.prepare("SELECT actor FROM audit_log WHERE user_id=?1 AND tool='swap_session_exercise'")
+      .bind(f.userID).first<{ actor: string }>();
+    expect(row?.actor).toBe('android');
+  });
+
   it('preserves routine and old sets, links the replacement and delayed original sets to only the selected slot', async () => {
     const f = await fixture();
     const original = await log(f, f.slot.exercise_id, 1);

@@ -11,7 +11,7 @@ export type { ActivityStreams };
 /** `GET /api/activities/:id/streams`. */
 export interface ActivityStreamsResponse {
   activity_id: string;
-  source: 'intervals' | 'recording' | 'healthkit' | 'fit';
+  source: 'intervals' | 'recording' | 'healthkit' | 'health_connect' | 'fit';
   streams: ActivityStreams;
 }
 
@@ -19,13 +19,13 @@ const METERS_PER_MILE = 1609.344;
 const FEET_PER_METER = 3.28084;
 /** Slower than this is standing still, not a pace to draw. */
 const SLOWEST_MOVING_MPS = 0.8;
-const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit']);
+const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit' | 'health_connect']);
 /** Sources whose heart-rate readings Tres Fort keeps (P3). */
-const HEART_RATE_SOURCES = new Set(['recording', 'healthkit', 'fit']);
+const HEART_RATE_SOURCES = new Set(['recording', 'healthkit' | 'health_connect', 'fit']);
 /** Sources whose rides may keep their power readings (P7). Apple Health
  * workouts carry no average power, so any ride from these sources asks;
  * the server answers with nothing to chart when none was kept. */
-const POWER_SOURCES = new Set(['healthkit', 'fit', 'garmin']);
+const POWER_SOURCES = new Set(['healthkit' | 'health_connect', 'fit', 'garmin']);
 
 /** The activities the server can chart, by id, with their kind: anything
  * from intervals.icu (its streams carry heart rate for any sport), every

@@ -15,6 +15,9 @@ import kotlinx.serialization.json.*
 
 /** Atomic, encrypted, non-backed-up files. Bind ciphertext to its purpose and account as GCM AAD. */
 internal class SessionStorage(context: Context) {
+    // Widgets, foreground services and activities can open the same AtomicFile through different instances.
+    private companion object { val lock = Any() }
+
     private val directory = File(context.noBackupFilesDir, "training")
     private val alias = "tresfort.training.v1"
 
@@ -34,7 +37,7 @@ internal class SessionStorage(context: Context) {
         return AtomicFile(File(directory, name))
     }
 
-    @Synchronized fun read(name: String): JsonObject? {
+    fun read(name: String): JsonObject? = synchronized(lock) {
         val bytes = try { file(name).readFully() } catch (_: FileNotFoundException) { return null }
         require(bytes.size > 12 + 16)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -44,7 +47,7 @@ internal class SessionStorage(context: Context) {
         return Json.parseToJsonElement(plain.toString(Charsets.UTF_8)).jsonObject
     }
 
-    @Synchronized fun write(name: String, value: JsonObject) {
+    fun write(name: String, value: JsonObject) = synchronized(lock) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(name.toByteArray(Charsets.UTF_8))
@@ -63,5 +66,5 @@ internal class SessionStorage(context: Context) {
         }
     }
 
-    @Synchronized fun delete(name: String) = file(name).delete()
+    fun delete(name: String) = synchronized(lock) { file(name).delete() }
 }

@@ -742,6 +742,14 @@ the historical timezone is unknown. Intervals keeps its provider-local date and
 stores an absolute instant only from an explicitly zoned timestamp; a corrected
 local start without a new instant clears the old instant.
 
+On Android, the member can import recent Health Connect exercises through
+`POST /api/activities/health-connect`. Rows carry `source='health_connect'`,
+the canonical sport, and a stable workout UUID scoped to the member and
+source. Both device health sources share the same cross-source dedup rank and
+group-sharing preference. Streams, swim detail and routes are private to the
+member. An explicit per-workout choice uploads the route through
+`PUT /api/activities/health-connect/:id/route`. Body weight stays on device.
+
 A HealthKit strength row is retired in favor of `session:<UUID>` only when one
 completed native session for the same user has recorded absolute start and end
 times both within two minutes. Missing or ambiguous timing stays visible. The

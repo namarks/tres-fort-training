@@ -14,3 +14,5 @@ The debug APK is in `app/build/outputs/apk/debug/`. The CI artifact is built wit
 The `core` JVM tests read shared fixtures from `ios/TresFortTests/Fixtures/`. On a host with emulator acceleration, run `./gradlew :app:pixelApi35DebugAndroidTest` for the clean-install sign-in smoke test. The nightly and manually dispatched release checks run this on a Linux runner. Live sign-in uses a Google account and a registered certificate. Health Connect, GPS, and Bluetooth require separate acceptance on an Android device.
 
 The Gradle wrapper scripts and JAR come from Gradle's `v8.13.0` tag. Their license is in [gradle/wrapper/LICENSE.txt](gradle/wrapper/LICENSE.txt). Bebas Neue is bundled with its [Open Font License](app/src/main/assets/licenses/OFL-BebasNeue.txt).
+
+See [Preparing a Google Play candidate](release/README.md) for the draft listing, signing inputs, verification and test-track steps.

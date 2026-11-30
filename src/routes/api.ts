@@ -20,6 +20,7 @@ import {
   RECORDING_DIAGNOSTICS_LIMITS,
   type RecordingDiagnostics,
 } from '../recordingDiagnostics';
+import { isSport } from '../sports';
 import { parseSwimDetail } from '../swimDetail';
 import { asEncodedRoute } from '../activityRoute';
 import { importFitActivity, deleteFitActivity, setActivityEffort } from '../db';
@@ -125,7 +126,7 @@ import {
   todayForUser,
   updateExercise,
   swapExercise,
-  upsertHealthKitActivity,
+  upsertDeviceHealthActivity,
   uploadRecordedRun,
   storeRecordedRun,
   type HeartRateRecovery,
@@ -133,7 +134,7 @@ import {
   getActivitySwim,
   getIntervalsActivityRoute,
   getActivityStreams,
-  saveHealthKitRoute,
+  saveDeviceHealthRoute,
   deleteRecordedRun,
   deleteRecordedRunUpload,
   getRecordedRun,
@@ -1050,7 +1051,7 @@ apiRoutes.post('/sessions/:id/exercises/:teId/swap', async (c) => {
   const result = await swapSessionExercise(c.env.DB, c.get('userId'), c.req.param('id'), c.req.param('teId'), {
     to_exercise: String(b.to_exercise), expected_attempt: Number(b.expected_attempt),
     expected_version: Number(b.expected_version), expected_revision: Number(b.expected_revision),
-  });
+  }, c.get('appClient'));
   if ('error' in result) return c.json(result, result.error === 'not_found' ? 404
     : ['exercise_not_found', 'incompatible_measure'].includes(result.error) ? 400 : 409);
   return c.json(result);
@@ -1582,7 +1583,7 @@ apiRoutes.post('/sessions/:id/sets', async (c) => {
       expected_attempt: b.expected_attempt as number | undefined,
       claim_attempt_protocol: protocolHeader.declared,
       prescription: b.prescription as { plan_id: string; version: number; day_id: string } | undefined,
-      source: 'ios',
+      source: c.get('appClient'),
     });
     return measuredJson(c, result, result.deduped ? 200 : 201);
   } catch (e) {
@@ -1761,16 +1762,10 @@ apiRoutes.delete('/activities/:id', async (c) => {
   return c.json({ ok: true });
 });
 
-// ---- Apple Health (HealthKit) workout push — iOS on-device → backend ------
-//
-// HealthKit lives ONLY on the phone; the Worker can never read it. The iOS app
-// reads HKWorkout and PUSHes each workout here, landing in the SAME
-// external_activities cache the intervals pull writes (source='healthkit').
-// Client-UUID idempotent (the HKWorkout uuid) — the iOS outbox / a re-anchored
-// sync re-POSTing the same workout lands on ON CONFLICT and updates in place.
-// The intervals reconcile is source-scoped (migration 0027), so it never
-// tombstones these pushed rows.
-apiRoutes.post('/activities/healthkit', async (c) => {
+// On-device health readers push a source-scoped workout UUID into the shared
+// activity cache. The original iOS route keeps its source and payload contract.
+apiRoutes.post('/activities/:deviceHealth{healthkit|health-connect}', async (c) => {
+  const source = c.req.param('deviceHealth') === 'health-connect' ? 'health_connect' : 'healthkit';
   const b = await c.req.json<{
     id?: string;
     date?: string;
@@ -1778,6 +1773,7 @@ apiRoutes.post('/activities/healthkit', async (c) => {
     start_date_utc_ms?: number | null;
     source_timezone?: string | null;
     kind?: string;
+    sport?: unknown;
     name?: string | null;
     moving_time_sec?: number | null;
     elapsed_time_sec?: number | null;
@@ -1818,7 +1814,8 @@ apiRoutes.post('/activities/healthkit', async (c) => {
   if (!validActivitySourceTime(b.start_date_utc_ms, b.source_timezone, b.date, startDateLocalMs)) {
     return c.json({ error: 'invalid_source_time' }, 400);
   }
-  const streams = parseHealthKitStreams(b.streams);
+  if (source === 'health_connect' && !isSport(b.sport)) return c.json({ error: 'invalid_sport' }, 400);
+  const streams = parseHealthKitStreams(b.streams, source === 'health_connect');
   if (streams === 'invalid') return c.json({ error: 'invalid_streams' }, 400);
   // A swim's detail (sport-activities P4): absent keeps what is stored, null
   // or a detail with nothing in it clears it.
@@ -1831,8 +1828,9 @@ apiRoutes.post('/activities/healthkit', async (c) => {
       && !(typeof providerEffort === 'number' && Number.isFinite(providerEffort) && providerEffort >= 1 && providerEffort <= 10)) {
     return c.json({ error: 'invalid_provider_effort' }, 400);
   }
-  const row = await upsertHealthKitActivity(c.env.DB, c.get('userId'), {
-    id: b.id,
+  const row = await upsertDeviceHealthActivity(c.env.DB, c.get('userId'), source, {
+    id: source === 'health_connect' ? b.id.toLowerCase() : b.id,
+    ...(source === 'health_connect' && isSport(b.sport) ? { sport: b.sport } : {}),
     date: b.date,
     start_date_local_ms: startDateLocalMs,
     start_date_utc_ms: b.start_date_utc_ms ?? null,
@@ -1847,7 +1845,7 @@ apiRoutes.post('/activities/healthkit', async (c) => {
     max_hr: intOrNull(b.max_hr),
     calories: intOrNull(b.calories),
     elevation_gain_m: numOrNull(b.elevation_gain_m),
-    raw: typeof b.raw === 'string' ? b.raw : null,
+    raw: source === 'healthkit' && typeof b.raw === 'string' ? b.raw : null,
     ...(streams === undefined ? {} : { streams }),
     ...(swim === undefined ? {} : { swim }),
     ...(providerEffort === undefined
@@ -1864,13 +1862,13 @@ const MAX_STREAM_POINTS = 86_400;
  * with parallel arrays, `t` in seconds from the workout start. Absent means an
  * app that sends no streams (keep what is stored); `null` or `{}` means none.
  */
-function parseHealthKitStreams(raw: unknown): HealthKitStreams | undefined | 'invalid' {
+function parseHealthKitStreams(raw: unknown, allowCadence: boolean): HealthKitStreams | undefined | 'invalid' {
   if (raw === undefined) return undefined;
   if (raw === null) return {};
   if (typeof raw !== 'object' || Array.isArray(raw)) return 'invalid';
   const out: HealthKitStreams = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (key !== 'heart_rate' && key !== 'power') return 'invalid';
+    if (key !== 'heart_rate' && key !== 'power' && !(allowCadence && key === 'cadence')) return 'invalid';
     if (value === null) continue;
     if (typeof value !== 'object' || Array.isArray(value)) return 'invalid';
     const { t, v } = value as { t?: unknown; v?: unknown };
@@ -2187,14 +2185,15 @@ apiRoutes.put('/activities/:id/effort', async (c) => {
 // for runs another app recorded. 404 until the run is stored, or for a run
 // the member deleted; 422 for a workout that isn't a run or a route with no
 // valid point. A later send replaces the route.
-apiRoutes.put('/activities/healthkit/:id/route', async (c) => {
+apiRoutes.put('/activities/:deviceHealth{healthkit|health-connect}/:id/route', async (c) => {
+  const source = c.req.param('deviceHealth') === 'health-connect' ? 'health_connect' : 'healthkit';
   const id = c.req.param('id');
   if (!UUID_RE.test(id)) return c.json({ error: 'invalid_id' }, 400);
   const parsed = await readMutationBody(c);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const route = asEncodedRoute(parsed.body.route);
   if (!route) return c.json({ error: 'invalid_route' }, 400);
-  const saved = await saveHealthKitRoute(c.env.DB, c.get('userId'), id, route);
+  const saved = await saveDeviceHealthRoute(c.env.DB, c.get('userId'), source, id, route);
   if (!saved.ok) return c.json({ error: saved.error }, saved.error === 'not_found' ? 404 : 422);
   return c.json(saved);
 });
@@ -2283,9 +2282,7 @@ apiRoutes.post('/activities/endurance', async (c) => {
   return c.json(result, result.deduplicated ? 200 : 201);
 });
 
-// PATCH /api/me/health-sharing — flip the Apple Health group-feed opt-in
-// (migration 0028). Off by default; the iOS Apple Health detail toggle calls
-// this. When off, the group feed/stats/series exclude this user's HealthKit rows.
+// The member controls group visibility for both device health stores (migration 0028).
 apiRoutes.patch('/me/health-sharing', async (c) => {
   const b = await c.req.json<{ enabled?: unknown }>();
   if (typeof b.enabled !== 'boolean') return c.json({ error: 'invalid_enabled' }, 400);

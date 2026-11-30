@@ -3,6 +3,7 @@ package com.nmarkspdx.tresfort
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.net.URLEncoder
 import java.net.URI
 import java.net.URL
 import java.util.TimeZone
@@ -26,6 +27,14 @@ class MemberAccess internal constructor(
         send(method, path, body?.let { "application/json; charset=utf-8" }, body?.let {
             { output -> output.write(it.toString().toByteArray(Charsets.UTF_8)) }
         })
+
+    suspend fun report(fields: Map<String, String>): JsonObject =
+        send("POST", "/api/me/problem-reports", "application/x-www-form-urlencoded; charset=utf-8") { output ->
+            val body = fields.entries.joinToString("&") { (k, v) ->
+                URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
+            }
+            output.write(body.toByteArray(Charsets.UTF_8))
+        }.jsonObject
 
     suspend fun upload(path: String, file: File, mimeType: String, fields: Map<String, String> = emptyMap()): JsonObject {
         require(mimeType.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+")))
@@ -53,7 +62,7 @@ class MemberAccess internal constructor(
 
     private suspend fun send(method: String, path: String, type: String?, write: ((OutputStream) -> Unit)?): JsonElement {
         try {
-            val result = WorkerHttp.send(method, path, token(), accountId, type, write)
+            val result = WorkerHttp.send(method, path, token(), accountId, type, write = write)
             token() // A late response for a signed-out session cannot update the new account's UI.
             return result
         } catch (error: ApiException) {
@@ -68,7 +77,7 @@ internal object WorkerHttp {
     private const val ORIGIN = "https://tres-fort.nmarkspdx.workers.dev"
 
     suspend fun send(method: String, path: String, jwt: String?, accountId: String?, type: String?,
-                     write: ((OutputStream) -> Unit)?): JsonElement = withContext(Dispatchers.IO) {
+                     deletionKey: String? = null, write: ((OutputStream) -> Unit)? = null): JsonElement = withContext(Dispatchers.IO) {
         val uri = URI(path)
         require(path.startsWith('/') && uri.rawAuthority == null && !uri.isAbsolute && uri.fragment == null)
         val connection = URL(ORIGIN + path).openConnection() as HttpsURLConnection
@@ -81,6 +90,10 @@ internal object WorkerHttp {
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("X-Device-TZ", TimeZone.getDefault().id)
             connection.setRequestProperty("X-TresFort-Capabilities", "groups")
+            if (deletionKey != null) {
+                require(method == "DELETE" && path == "/api/me")
+                connection.setRequestProperty("X-Account-Deletion-Key", deletionKey)
+            }
             if (jwt != null) connection.setRequestProperty("Authorization", "Bearer $jwt")
             if (accountId != null) connection.setRequestProperty("X-TresFort-Account", accountId)
             if (path.startsWith("/api/sessions")) connection.setRequestProperty("X-TresFort-Write-Protocol", "attempt-v1")

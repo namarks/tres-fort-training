@@ -54,7 +54,7 @@ export interface Me {
   coach?: { is_owner?: boolean; connected?: boolean };
   /** This member's intervals.icu connection (Settings → Connections). */
   intervals?: IntervalsStatus;
-  /** Whether this member's Apple Health workouts show in their group. */
+  /** Whether group members can see this member’s Apple Health and Health Connect workouts. */
   health?: { sharing_in_group?: boolean };
 }
 
