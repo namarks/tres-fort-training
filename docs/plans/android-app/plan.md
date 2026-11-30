@@ -77,8 +77,7 @@ build and test it; no Mac or self-hosted runner is involved.
   - Owner decision, 2026-11-30: Google is the Android app's only sign-in
     method. An existing Apple member moving to Android first links Google
     while signed in to the same account on the web, then uses that Google
-    account on Android. The web's "Sign-in methods" setting is still to
-    build. Linking uses verified identities and never matches email.
+    account on Android. PR #47 implements the web "Sign-in methods" setting. Linking uses verified identities and never matches email.
   - The web gains "Sign in with Google" through the same gateway, so a
     member without any Apple device can plan on the web too.
   - `/.well-known/assetlinks.json` beside the AASA file, so `/join/:code`
@@ -86,6 +85,12 @@ build and test it; no Mac or self-hosted runner is involved.
   - Everything is additive: App Store builds 55 and 70 and current
     TestFlight builds keep signing in with Apple unchanged.
 - [ ] **P2 — Android app shell, sync and CI**
+  - Native implementation in review: Google sign-in, account-scoped sync and
+    the read-only Today/calendar screens. The JVM core reads the same fixture
+    files as iOS. The Android CI job builds the debug APK and exercises core
+    rules. A successful hosted build and live Android acceptance are recorded
+    separately.
+
   - Design options first, through the HTML mock kit in
     `docs/DESIGN-SYSTEM.md` (navy and orange, orange only for the next
     action and where you are). Decided by the owner on 2026-11-29: look C,

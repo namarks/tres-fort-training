@@ -374,3 +374,45 @@ jobs:
             run) test "$RESULT" = success ;;
             *) exit 1 ;;
           esac
+
+  android:
+    name: Android build + tests
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Build the debug APK and run Android checks
+        working-directory: android
+        run: ./check.sh build
+      - name: Retain the debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tres-fort-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enable the emulator accelerator
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: sudo chmod a+rw /dev/kvm
+      - name: Run the release smoke journey on Android
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        working-directory: android
+        run: ./check.sh emulator
+      - name: Retain Android test reports
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/
+            android/app/build/outputs/androidTest-results/
+            android/core/build/reports/tests/
+          retention-days: 7

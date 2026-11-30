@@ -80,6 +80,14 @@ unless `TESTFLIGHT_WATCH=0` leaves it out; App Store builds never do, and
 the upload script refuses an archive whose Watch app doesn't match what
 the build should hold.
 
+## Android
+
+The native Kotlin/Compose client lives in `android/`. Android uses Google sign-in.
+Run `android/check.sh build` with a JDK 17 and Android SDK or use the hosted
+Android build job. Kotlin calendar and program rules in `android/core/` must
+match TypeScript and Swift against the shared fixtures under
+`ios/TresFortTests/Fixtures/`.
+
 ## Workout contract
 
 Storage, REST, MCP and iOS writes use `workouts` / `workout_id` exclusively.

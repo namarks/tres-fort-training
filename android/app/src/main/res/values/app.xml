@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Très Fort</string>
+    <color name="fort_navy">#15273E</color>
+    <color name="fort_orange">#ED4929</color>
+    <style name="Theme.TresFort" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fort_navy</item>
+        <item name="android:colorAccent">@color/fort_orange</item>
+    </style>
+</resources>
