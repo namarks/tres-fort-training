@@ -67,8 +67,8 @@ class OfflineLiftingJourneyTest {
         val scope = LiftScope(account, date.toString(), 0)
         val store = LiftStore(context, scope)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            awaitText("Open workout")
-            compose.onNodeWithText("Open workout").performClick()
+            awaitText("Start")
+            compose.onNodeWithText("Start").performClick()
             awaitText("Start workout")
             compose.onNodeWithText("Start workout").performClick()
             awaitText("Set 1 of 3")

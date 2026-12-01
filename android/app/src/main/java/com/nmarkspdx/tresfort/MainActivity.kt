@@ -3,18 +3,6 @@ package com.nmarkspdx.tresfort
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.compose.ui.platform.LocalContext
-import com.nmarkspdx.tresfort.activity.ActivityScreen
-import com.nmarkspdx.tresfort.lifting.*
-import com.nmarkspdx.tresfort.member.MemberScreen
-import com.nmarkspdx.tresfort.member.parseMemberLink
-import com.nmarkspdx.tresfort.plan.PlanScreen
-import com.nmarkspdx.tresfort.recorder.RunRecorderScreen
-import com.nmarkspdx.tresfort.recorder.RunRecordingService
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -22,26 +10,42 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nmarkspdx.tresfort.core.TrainingSnapshot
+import com.nmarkspdx.tresfort.activity.ActivityScreen
+import com.nmarkspdx.tresfort.lifting.*
+import com.nmarkspdx.tresfort.member.GroupTabScreen
+import com.nmarkspdx.tresfort.member.MemberLink
+import com.nmarkspdx.tresfort.member.MemberScreen
+import com.nmarkspdx.tresfort.member.parseMemberLink
+import com.nmarkspdx.tresfort.plan.PlanScreen
+import com.nmarkspdx.tresfort.recorder.RunRecorderScreen
+import com.nmarkspdx.tresfort.recorder.RunRecordingService
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
 
 class MainActivity : ComponentActivity() {
     private var incoming by mutableStateOf<Uri?>(null)
@@ -85,17 +89,26 @@ class MainActivity : ComponentActivity() {
                 val access = model.access
                 when {
                     model.starting -> LoadingTraining()
-                    access == null -> Welcome(model, onGoogle = { create ->
-                        scope.launch { store.signIn(this@MainActivity, create) }
-                    }, onLink = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://app.tresfort.app/#settings/sign-in"))) })
+                    access == null -> Welcome(
+                        model = model,
+                        onGoogle = { create -> scope.launch { store.signIn(this@MainActivity, create) } },
+                        onLink = { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://app.tresfort.app/#settings/sign-in"))) },
+                    )
                     else -> key(access) {
                         val matches = intendedAccount == null || intendedAccount == access.accountId
                         LaunchedEffect(access, incoming, openRun) {
                             if (!matches) handled()
                             else if (incoming != null || openRun) intendedAccount = access.accountId
                         }
-                        MemberHome(model, store, access, this@MainActivity,
-                            incoming.takeIf { matches }, openRun && matches, ::handled)
+                        MemberHome(
+                            model = model,
+                            store = store,
+                            access = access,
+                            activity = this@MainActivity,
+                            incoming = incoming.takeIf { matches },
+                            openRun = openRun && matches,
+                            handled = ::handled,
+                        )
                     }
                 }
             }
@@ -103,43 +116,109 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun Welcome(model: AppState, onGoogle: (Boolean) -> Unit, onLink: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Image(painterResource(R.drawable.fort_foreground), null,
-                Modifier.size(88.dp).clip(CircleShape).background(heroNavy))
-            Spacer(Modifier.height(20.dp))
-            Text("Très Fort", fontFamily = displayFace, style = MaterialTheme.typography.displayLarge)
-            Text("Everything you train. One plan.", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(46.dp))
-            model.message?.let { Text(it, textAlign = TextAlign.Center); Spacer(Modifier.height(12.dp)) }
-            OutlinedButton(onClick = { onGoogle(false) }, enabled = !model.busy && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank(),
-                modifier = Modifier.testTag("googleSignIn").fillMaxWidth().heightIn(min = 52.dp)) {
-                GoogleMark()
-                Spacer(Modifier.width(10.dp))
-                Text(if (model.busy) "Signing in…" else "Continue with Google")
-            }
-            if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank()) {
-                Text("Google sign-in is unavailable in this build.", modifier = Modifier.padding(top = 12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (model.unknownGoogle) {
-                Button(onClick = { onGoogle(true) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("Create a new account with Google")
+@Composable
+private fun Welcome(model: AppState, onGoogle: (Boolean) -> Unit, onLink: () -> Unit) {
+    val colors = TresFortTheme.colors
+    Surface(color = colors.bg, modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.safeDrawingPadding().fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 28.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 56.dp, bottom = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.fort_foreground),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(colors.fortNavy),
+                    )
+                    Spacer(Modifier.height(22.dp))
+                    Text(
+                        text = "Très Fort",
+                        fontFamily = displayFace,
+                        fontSize = 52.sp,
+                        lineHeight = 52.sp,
+                        color = colors.text,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Everything you train. One plan.",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.muted,
+                    )
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    model.message?.let {
+                        Text(it, textAlign = TextAlign.Center, color = colors.text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    OutlinedButton(
+                        onClick = { onGoogle(false) },
+                        enabled = !model.busy && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank(),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.surface,
+                            contentColor = colors.text,
+                        ),
+                        border = BorderStroke(1.dp, colors.dim),
+                        modifier = Modifier.testTag("googleSignIn").fillMaxWidth().heightIn(min = 52.dp),
+                    ) {
+                        GoogleMark()
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = if (model.busy) "Signing in…" else "Continue with Google",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp,
+                        )
+                    }
+                    if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank()) {
+                        Text(
+                            text = "Google sign-in is unavailable in this build.",
+                            color = colors.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (model.unknownGoogle) {
+                        SignalPillButton(
+                            onClick = { onGoogle(true) },
+                            enabled = !model.busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        ) {
+                            Text("Create a new account with Google", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Already use Très Fort with Apple? Link Google in your account settings on the web first to keep your plan and history.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.muted,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = onLink) {
+                        Text("Open sign-in settings on the web", color = colors.accent, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            Text("Already train with Très Fort? Link Google to your existing account before signing in here.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center)
-            TextButton(onClick = onLink) { Text("Open sign-in settings on the web") }
         }
     }
 }
 
-@Composable private fun GoogleMark() {
+@Composable
+private fun GoogleMark() {
     val paths = remember {
         listOf(
             Color(0xFFEA4335) to PathParser().parsePathString("M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z").toPath(),
@@ -155,29 +234,63 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun LoadingTraining() {
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+@Composable
+private fun LoadingTraining() {
+    Surface(Modifier.fillMaxSize(), color = TresFortTheme.colors.bg) {
         Box(contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.semantics { contentDescription = "Opening training" })
+            CircularProgressIndicator(
+                color = TresFortTheme.colors.accent,
+                modifier = Modifier.semantics { contentDescription = "Opening training" },
+            )
         }
     }
 }
 
-@Composable private fun MemberHome(model: AppState, store: TrainingStore, access: MemberAccess, activity: ComponentActivity,
-                                   incoming: Uri?, openRun: Boolean, handled: () -> Unit) {
+private data class NavTab(val key: String, val label: String, val icon: TrainingIcon)
+
+private val lookCTabs = listOf(
+    NavTab("Today", "Today", TrainingIcon.TODAY),
+    NavTab("Plan", "Plan", TrainingIcon.PLAN),
+    NavTab("Activity", "Activity", TrainingIcon.ACTIVITY),
+    NavTab("Group", "Group", TrainingIcon.GROUP),
+)
+
+@Composable
+private fun MemberHome(
+    model: AppState,
+    store: TrainingStore,
+    access: MemberAccess,
+    activity: ComponentActivity,
+    incoming: Uri?,
+    openRun: Boolean,
+    handled: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val colors = TresFortTheme.colors
+
     var today by remember { mutableStateOf(LocalDate.now()) }
     LaunchedEffect(Unit) { while (true) { today = LocalDate.now(); delay(30_000) } }
+
     var tab by rememberSaveable { mutableStateOf("Today") }
+    var calendarOpen by rememberSaveable { mutableStateOf(false) }
+    var accountOpen by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(today.toString()) }
+    var showAddSheet by rememberSaveable { mutableStateOf(false) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     var liftingDate by rememberSaveable { mutableStateOf<String?>(null) }
     var liftingSlot by rememberSaveable { mutableIntStateOf(0) }
     var recording by rememberSaveable { mutableStateOf(false) }
     var runSteps by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var allocating by remember { mutableStateOf(false) }
+    var mutating by remember { mutableStateOf(false) }
+
+    // Cross-tab handoff into Activity detail or prefilled manual activity log
+    var pendingActivityId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingLogSport by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingLogTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var openManualLog by rememberSaveable { mutableStateOf(false) }
+
     val request: LiftRequest = { method, path, body -> access.request(method, path, body).jsonObject }
     val refreshedState: suspend () -> JsonObject = {
         store.refresh(access)
@@ -185,151 +298,401 @@ class MainActivity : ComponentActivity() {
         if (published.access !== access) throw CancellationException("Session changed")
         requireNotNull(published.snapshot).state
     }
-    val openLift: (LocalDate, Int) -> Unit = { date, slot -> liftingSlot = slot; liftingDate = date.toString() }
+
+    val openLift: (LocalDate, Int) -> Unit = { date, slot ->
+        calendarOpen = false
+        accountOpen = false
+        liftingSlot = slot
+        liftingDate = date.toString()
+    }
+    val openRunRecorder: (JsonElement?) -> Unit = { steps ->
+        calendarOpen = false
+        accountOpen = false
+        runSteps = steps?.toString()
+        recording = true
+    }
+    val openManualActivity: (String?, String?) -> Unit = { sport, title ->
+        calendarOpen = false
+        accountOpen = false
+        pendingActivityId = null
+        pendingLogSport = sport
+        pendingLogTitle = title
+        openManualLog = true
+        tab = "Activity"
+    }
+    val openActivityDetail: (String) -> Unit = { activityId ->
+        calendarOpen = false
+        accountOpen = false
+        openManualLog = false
+        pendingActivityId = activityId
+        tab = "Activity"
+    }
+    val openCalendar: (LocalDate) -> Unit = { date ->
+        selected = date.toString()
+        accountOpen = false
+        calendarOpen = true
+    }
+
     val startWorkout: StartWorkout = { date, workout, slot ->
-        val outdoor = workout.records("exercises").firstOrNull { it.text("exercise_id") == "ex_outdoor_run" }
-        if (outdoor != null) {
-            runSteps = outdoor["run_steps"]?.toString(); recording = true
-        } else if (slot != null) openLift(date, slot)
-        else if (!allocating) {
-            val workoutId = workout.text("id")
-            val planId = workout.text("plan_id")
-            if (workoutId != null && planId != null) {
-                allocating = true; error = null
-                scope.launch {
-                    try {
-                        val receipt = withContext(Dispatchers.IO) {
-                            createAdditionalLift(context, access.accountId, date, planId, workoutId, request)
+        when (workoutKind(workout)) {
+            WorkoutKind.RUN -> {
+                val steps = workout.records("exercises").firstOrNull { it.text("exercise_id") == "ex_outdoor_run" }?.get("run_steps")
+                openRunRecorder(steps)
+            }
+            WorkoutKind.ACTIVITY -> {
+                val title = workout.text("name")
+                val sport = title?.let(::sportForActivityName)
+                if (sport == "run") openRunRecorder(null)
+                else openManualActivity(sport, title)
+            }
+            WorkoutKind.LIFT -> {
+                if (slot != null) openLift(date, slot)
+                else if (!mutating) {
+                    val workoutId = workout.text("id")
+                    val planId = workout.text("plan_id") ?: model.snapshot?.plan?.text("id")
+                    if (workoutId != null && planId != null) {
+                        mutating = true; error = null
+                        scope.launch {
+                            try {
+                                val receipt = withContext(Dispatchers.IO) {
+                                    createAdditionalLift(context, access.accountId, date, planId, workoutId, request)
+                                }
+                                val observed = refreshedState().records("sessions").firstOrNull {
+                                    it.text("id") == receipt.text("id")
+                                }
+                                checkNotNull(observed)
+                                check(withContext(Dispatchers.IO) { confirmAdditionalLift(context, access.accountId, date, workoutId, receipt, observed) })
+                                openLift(date, requireNotNull(observed.text("slot")?.toIntOrNull()))
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { error = "Couldn’t confirm this workout. Retry to open the same session." }
+                            finally { mutating = false }
                         }
-                        val observed = refreshedState().records("sessions").firstOrNull {
-                            it.text("id") == receipt.text("id")
-                        }
-                        checkNotNull(observed)
-                        check(withContext(Dispatchers.IO) { confirmAdditionalLift(context, access.accountId, date, workoutId, receipt, observed) })
-                        openLift(date, requireNotNull(observed.text("slot")?.toIntOrNull()))
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { error = "Couldn’t confirm this workout. Retry to open the same session." }
-                    finally { allocating = false }
+                    }
                 }
             }
         }
     }
+
+    val assignToday: (String?) -> Unit = { workoutId ->
+        val snapshot = model.snapshot
+        if (snapshot != null && !mutating) {
+            val expectedAttempt = snapshot.state.records("sessions")
+                .firstOrNull { it.text("date") == today.toString() && (it.text("slot")?.toIntOrNull() ?: 0) == 0 }
+                ?.text("attempt")?.toIntOrNull() ?: 0
+            mutating = true; error = null
+            scope.launch {
+                try {
+                    val body = buildJsonObject {
+                        put("workout_id", workoutId?.let(::JsonPrimitive) ?: JsonNull)
+                        put("expected_attempt", expectedAttempt)
+                    }
+                    val reply = access.request("PUT", "/api/calendar/$today", body).jsonObject
+                    check(reply["ok"] == JsonPrimitive(true))
+                    store.refresh(access)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error = "Couldn’t update today’s plan. Refresh and try again." }
+                finally { mutating = false }
+            }
+        }
+    }
+
     var pending by remember { mutableStateOf(emptyList<Pair<LocalDate, Int>>()) }
     LaunchedEffect(model.snapshot, liftingDate) {
         pending = withContext(Dispatchers.IO) { savedLiftDates(context, access.accountId) }
     }
+
     LaunchedEffect(incoming, openRun, model.deletionPending) {
-        if (model.deletionPending) { tab = "Account"; liftingDate = null; recording = false }
-        else if (incoming != null) { tab = "Account"; liftingDate = null; recording = false }
-        else if (openRun) { runSteps = null; recording = true; handled() }
+        if (model.deletionPending) {
+            accountOpen = true; calendarOpen = false; liftingDate = null; recording = false
+        } else if (incoming != null) {
+            when (parseMemberLink(incoming.toString())) {
+                is MemberLink.Invite -> {
+                    tab = "Group"; accountOpen = false; calendarOpen = false; liftingDate = null; recording = false
+                }
+                is MemberLink.Coach, is MemberLink.Connection -> {
+                    accountOpen = true; calendarOpen = false; liftingDate = null; recording = false
+                }
+                null -> Unit
+            }
+        } else if (openRun) {
+            runSteps = null; recording = true; calendarOpen = false; accountOpen = false; handled()
+        }
     }
-    val inner = !model.deletionPending && (recording || liftingDate != null)
-    val openCalendar: (LocalDate) -> Unit = { selected = it.toString(); tab = "Calendar" }
+
+    val inner = !model.deletionPending && (recording || liftingDate != null || calendarOpen || accountOpen)
+    val closeInner = {
+        recording = false
+        liftingDate = null
+        calendarOpen = false
+        accountOpen = false
+    }
+
     BackHandler(!model.deletionPending && !confirmSignOut && (inner || tab != "Today")) {
-        if (inner) { liftingDate = null; recording = false } else tab = "Today"
+        if (inner) closeInner() else tab = "Today"
     }
+
+    val topTitle = when {
+        model.deletionPending || accountOpen -> "Account"
+        recording -> "Run"
+        liftingDate != null -> "Workout"
+        calendarOpen -> "Calendar"
+        else -> tab
+    }
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = colors.bg,
         bottomBar = {
-            if (!inner && !model.deletionPending) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                listOf("Today", "Calendar", "Plan", "Activity", "Account").forEach { destination ->
-                    NavigationBarItem(selected = tab == destination, onClick = { tab = destination },
-                        icon = { TabIcon(destination) }, label = { Text(destination) })
+            if (!inner && !model.deletionPending) {
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = colors.surface2)
+                    NavigationBar(containerColor = colors.surface, tonalElevation = 0.dp) {
+                        lookCTabs.forEach { destination ->
+                            val selectedTab = tab == destination.key
+                            NavigationBarItem(
+                                selected = selectedTab,
+                                onClick = { tab = destination.key },
+                                icon = { TrainingGlyph(destination.icon, size = 22.dp) },
+                                label = { Text(destination.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = colors.signal,
+                                    selectedTextColor = colors.signal,
+                                    indicatorColor = colors.signal.copy(alpha = 0.14f),
+                                    unselectedIconColor = colors.muted,
+                                    unselectedTextColor = colors.muted,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
-            Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (inner) { if (recording) "Run" else "Workout" } else tab, modifier = Modifier.semantics { heading() }, fontFamily = displayFace,
-                    style = MaterialTheme.typography.headlineLarge)
-                if (inner) TextButton(onClick = { recording = false; liftingDate = null }) { Text("Back") }
-                else if (tab != "Account" && !model.deletionPending) TextButton(enabled = !model.busy, onClick = { scope.launch { store.tryRefresh(access) } }) {
-                    Text("Refresh")
+            // Look C Material top app bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (inner && !model.deletionPending) {
+                    IconButton(onClick = closeInner, modifier = Modifier.size(48.dp)) {
+                        TrainingGlyph(
+                            icon = TrainingIcon.BACK,
+                            size = 22.dp,
+                            tint = colors.text,
+                            modifier = Modifier.semantics { contentDescription = "Back" },
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(12.dp))
                 }
-            }
-            if (model.busy || allocating) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Refreshing training" })
-            model.message?.let {
-                Text(it, modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium)
-            }
-            val snapshot = model.snapshot
-            when {
-                model.deletionPending || (tab == "Account" && !inner) -> MemberScreen(access, incoming, handled,
-                    { confirmSignOut = true }, model.deletionPending) { store.deleteAccount(activity, access) }
-                recording -> RunRecorderScreen(access.accountId, runSteps?.let { Json.parseToJsonElement(it) },
-                    upload = { file, fields -> access.upload("/api/activities/recordings", file, "application/vnd.garmin.tcx+xml", fields) },
-                    onSaved = { recording = false; runSteps = null; scope.launch { store.tryRefresh(access) } })
-                liftingDate != null -> {
-                    val date = LocalDate.parse(requireNotNull(liftingDate))
-                    val session = snapshot?.state?.records("sessions")?.firstOrNull { it.text("date") == date.toString() &&
-                        (it.text("slot")?.toIntOrNull() ?: 0) == liftingSlot }
-                    val workoutId = session?.text("workout_id") ?: if (liftingSlot == 0)
-                        snapshot?.calendar(date, date, today)?.firstOrNull()?.workoutId else null
-                    val workout = workoutId?.let { snapshot?.workoutOn(it, date) }
-                    // The checkpoint can still be opened when an old plan can no longer certify new work.
-                    LiftingScreen(access.accountId, date, liftingSlot, snapshot?.plan?.text("id").orEmpty(),
-                        snapshot?.planVersion?.toInt() ?: 0, workout, session,
-                        snapshot?.state?.records("sets").orEmpty().filter { it.text("session_id") == session?.text("id") },
-                        snapshot != null && workout != null, request, { store.refresh(access) }, { liftingDate = null },
-                        plan = snapshot?.plan, observedAt = snapshot?.serverTime ?: 0L)
-                }
-                snapshot == null -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    if (!model.busy) TextButton(onClick = { scope.launch { store.tryRefresh(access) } }) { Text("Try again") }
-                    if (tab == "Today") {
-                        OutlinedButton(onClick = { runSteps = null; recording = true }) { Text("Record a run") }
-                        pending.forEach { (date, slot) ->
-                            TextButton(onClick = { openLift(date, slot) }) { Text("Resume $date · workout ${slot + 1}") }
+                Text(
+                    text = topTitle,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.text,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                if (!model.deletionPending && !recording && liftingDate == null) {
+                    if (!inner && tab == "Today") {
+                        IconButton(onClick = { openCalendar(today) }, modifier = Modifier.size(48.dp)) {
+                            TrainingGlyph(
+                                icon = TrainingIcon.CALENDAR,
+                                size = 22.dp,
+                                tint = colors.text,
+                                modifier = Modifier.semantics { contentDescription = "Open calendar" },
+                            )
+                        }
+                        IconButton(
+                            onClick = { showAddSheet = true },
+                            enabled = model.snapshot != null,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            TrainingGlyph(
+                                icon = TrainingIcon.PLUS,
+                                size = 22.dp,
+                                tint = if (model.snapshot != null) colors.text else colors.dim,
+                                modifier = Modifier.semantics { contentDescription = "Add to today" },
+                            )
+                        }
+                    } else if (!accountOpen) {
+                        IconButton(
+                            enabled = !model.busy,
+                            onClick = { scope.launch { store.tryRefresh(access) } },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            TrainingGlyph(
+                                icon = TrainingIcon.REFRESH,
+                                size = 20.dp,
+                                tint = if (model.busy) colors.dim else colors.text,
+                                modifier = Modifier.semantics { contentDescription = "Refresh" },
+                            )
+                        }
+                    }
+                    if (!accountOpen) {
+                        IconButton(onClick = { accountOpen = true }, modifier = Modifier.size(48.dp)) {
+                            TrainingGlyph(
+                                icon = TrainingIcon.ACCOUNT,
+                                size = 22.dp,
+                                tint = colors.text,
+                                modifier = Modifier.semantics { contentDescription = "Account" },
+                            )
                         }
                     }
                 }
-                tab == "Activity" -> ActivityScreen(access.accountId, snapshot.state, access) { store.refresh(access) }
-                tab == "Plan" -> PlanScreen(access.accountId, snapshot.state, access, refresh = refreshedState)
-                tab == "Calendar" -> TrainingCalendar(snapshot, today, LocalDate.parse(selected),
-                    onDate = { selected = it.toString() }, startWorkout = startWorkout)
-                else -> TodayPage(snapshot, today, openCalendar, startWorkout, { runSteps = null; recording = true }, pending, openLift)
+            }
 
+            if (model.busy || mutating) {
+                LinearProgressIndicator(
+                    color = colors.signal,
+                    trackColor = colors.surface2,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Refreshing training" },
+                )
+            }
+
+            val snapshot = model.snapshot
+            val showStandaloneBanner = model.message != null && (inner || tab != "Today" || snapshot == null)
+            if (showStandaloneBanner) {
+                model.message?.let {
+                    Text(
+                        text = it,
+                        color = colors.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().background(colors.surface2).padding(12.dp),
+                    )
+                }
+            }
+
+            when {
+                model.deletionPending || accountOpen -> MemberScreen(
+                    access = access,
+                    incoming = incoming,
+                    onLinkHandled = handled,
+                    onSignOut = { confirmSignOut = true },
+                    deletionPending = model.deletionPending,
+                    deleteAccount = { store.deleteAccount(activity, access) },
+                )
+                recording -> RunRecorderScreen(
+                    accountId = access.accountId,
+                    plannedSteps = runSteps?.let { Json.parseToJsonElement(it) },
+                    upload = { file, fields -> access.upload("/api/activities/recordings", file, "application/vnd.garmin.tcx+xml", fields) },
+                    onSaved = { recording = false; runSteps = null; scope.launch { store.tryRefresh(access) } },
+                )
+                liftingDate != null -> {
+                    val date = LocalDate.parse(requireNotNull(liftingDate))
+                    val session = snapshot?.state?.records("sessions")?.firstOrNull {
+                        it.text("date") == date.toString() && (it.text("slot")?.toIntOrNull() ?: 0) == liftingSlot
+                    }
+                    val workoutId = session?.text("workout_id") ?: if (liftingSlot == 0)
+                        snapshot?.calendar(date, date, today)?.firstOrNull()?.workoutId else null
+                    val workout = workoutId?.let { snapshot?.workoutOn(it, date) }
+                    LiftingScreen(
+                        accountId = access.accountId,
+                        date = date,
+                        slot = liftingSlot,
+                        planId = snapshot?.plan?.text("id").orEmpty(),
+                        planVersion = snapshot?.planVersion?.toInt() ?: 0,
+                        workout = workout,
+                        session = session,
+                        sets = snapshot?.state?.records("sets").orEmpty().filter { it.text("session_id") == session?.text("id") },
+                        certified = snapshot != null && workout != null,
+                        request = request,
+                        refresh = { store.refresh(access) },
+                        onBack = { liftingDate = null },
+                        plan = snapshot?.plan,
+                        observedAt = snapshot?.serverTime ?: 0L,
+                    )
+                }
+                calendarOpen && snapshot != null -> TrainingCalendar(
+                    snapshot = snapshot,
+                    today = today,
+                    selected = LocalDate.parse(selected),
+                    pendingTodaySlots = pending.filter { it.first == today }.map { it.second }.toSet(),
+                    onDate = { selected = it.toString() },
+                    startWorkout = startWorkout,
+                    onRecordRun = openRunRecorder,
+                    onLogActivity = openManualActivity,
+                    onOpenActivityDetail = openActivityDetail,
+                )
+                tab == "Group" -> GroupTabScreen(access, incoming, handled)
+                snapshot == null -> Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!model.busy) {
+                        SignalPillButton(onClick = { scope.launch { store.tryRefresh(access) } }) {
+                            Text("Try again", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (tab == "Today") {
+                        OutlinedButton(onClick = { openRunRecorder(null) }) { Text("Record a run") }
+                        pending.forEach { (date, slot) ->
+                            TextButton(onClick = { openLift(date, slot) }) {
+                                Text("Resume $date · workout ${slot + 1}")
+                            }
+                        }
+                    }
+                }
+                tab == "Activity" -> ActivityScreen(
+                    accountId = access.accountId,
+                    state = snapshot.state,
+                    access = access,
+                    initialActivityId = pendingActivityId,
+                    initialLogSport = pendingLogSport,
+                    initialLogTitle = pendingLogTitle,
+                    openManualLog = openManualLog,
+                    onInitialConsumed = {
+                        pendingActivityId = null
+                        pendingLogSport = null
+                        pendingLogTitle = null
+                        openManualLog = false
+                    },
+                    refresh = { store.refresh(access) },
+                )
+                tab == "Plan" -> PlanScreen(access.accountId, snapshot.state, access, refresh = refreshedState)
+                else -> TodayPage(
+                    snapshot = snapshot,
+                    today = today,
+                    pending = pending,
+                    bannerMessage = model.message,
+                    busy = model.busy || mutating,
+                    showAddSheet = showAddSheet,
+                    onDismissAddSheet = { showAddSheet = false },
+                    onOpenAddSheet = { showAddSheet = true },
+                    onRefresh = { scope.launch { store.tryRefresh(access) } },
+                    openCalendar = openCalendar,
+                    openActivityTab = { tab = "Activity" },
+                    openActivityDetail = openActivityDetail,
+                    startWorkout = startWorkout,
+                    onRecordRun = openRunRecorder,
+                    onLogActivity = openManualActivity,
+                    onAssignToday = assignToday,
+                    resumeLift = openLift,
+                )
             }
         }
     }
-    error?.let { message -> AlertDialog(onDismissRequest = { error = null }, text = { Text(message) },
-        confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } }) }
-    if (confirmSignOut) AlertDialog(onDismissRequest = { confirmSignOut = false },
-        title = { Text("Sign out of Très Fort?") },
-        text = { Text("Your saved calendar will be removed. Pending workouts and uploads stay on this device for the next time you sign in to this account.") },
-        confirmButton = { TextButton(onClick = { confirmSignOut = false; handled(); scope.launch { store.signOut() } }) { Text("Sign out") } },
-        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } })
-}
 
-@Composable private fun TabIcon(tab: String) {
-    val color = LocalContentColor.current
-    Canvas(Modifier.size(22.dp)) {
-        val unit = size.minDimension / 24f
-        val line = 1.8f * unit
-        fun point(x: Int, y: Int) = androidx.compose.ui.geometry.Offset(x * unit, y * unit)
-        fun segment(x: Int, y: Int, xx: Int, yy: Int) = drawLine(color, point(x,y), point(xx,yy), line)
-        when (tab) {
-            "Today" -> {
-                segment(2,11,12,3); segment(12,3,22,11)
-                segment(5,9,5,21); segment(5,21,19,21); segment(19,21,19,9)
-            }
-            "Plan" -> {
-                segment(4,5,20,5); segment(4,12,20,12); segment(4,19,14,19)
-            }
-            "Activity" -> {
-                segment(2,13,7,13); segment(7,13,10,5); segment(10,5,14,19); segment(14,19,17,10); segment(17,10,22,10)
-            }
-            "Calendar" -> {
-                drawRect(color, point(3,5), androidx.compose.ui.geometry.Size(18*unit,16*unit),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(line))
-                segment(3,10,21,10); segment(7,3,7,7); segment(17,3,17,7)
-            }
-            else -> {
-                drawCircle(color, 4*unit, point(12,7), style = androidx.compose.ui.graphics.drawscope.Stroke(line))
-                drawArc(color, 180f, 180f, false, point(3,13), androidx.compose.ui.geometry.Size(18*unit,16*unit),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(line))
-            }
-        }
+    error?.let { message ->
+        AlertDialog(
+            onDismissRequest = { error = null },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } },
+        )
+    }
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out of Très Fort?") },
+            text = { Text("Your saved calendar will be removed. Pending workouts and uploads stay on this device for the next time you sign in to this account.") },
+            confirmButton = {
+                TextButton(onClick = { confirmSignOut = false; handled(); scope.launch { store.signOut() } }) {
+                    Text("Sign out")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+        )
     }
 }

@@ -31,15 +31,45 @@ import kotlinx.serialization.json.*
 fun clearActivityData(context: Context, accountId: String) = SessionStorage(context).delete("manual_$accountId")
 
 @Composable
-fun ActivityScreen(accountId: String, state: JsonObject, access: MemberAccess, refresh: suspend () -> Unit) = key(accountId) {
+fun ActivityScreen(
+    accountId: String,
+    state: JsonObject,
+    access: MemberAccess,
+    initialActivityId: String? = null,
+    initialLogSport: String? = null,
+    initialLogTitle: String? = null,
+    openManualLog: Boolean = false,
+    onInitialConsumed: () -> Unit = {},
+    refresh: suspend () -> Unit,
+) = key(accountId) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val rows = remember(state) { history(state) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var health by rememberSaveable { mutableStateOf(false) }
     var manual by rememberSaveable { mutableStateOf(false) }
+    var prefillSport by rememberSaveable { mutableStateOf("") }
+    var prefillTitle by rememberSaveable { mutableStateOf("") }
     var importing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(initialActivityId, openManualLog, initialLogSport, initialLogTitle) {
+        when {
+            initialActivityId != null -> {
+                selected = initialActivityId
+                manual = false
+                health = false
+                onInitialConsumed()
+            }
+            openManualLog -> {
+                prefillSport = initialLogSport.orEmpty()
+                prefillTitle = initialLogTitle.orEmpty()
+                manual = true
+                selected = null
+                health = false
+                onInitialConsumed()
+            }
+        }
+    }
     val fit = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             importing = true
@@ -55,15 +85,21 @@ fun ActivityScreen(accountId: String, state: JsonObject, access: MemberAccess, r
     val detail = rows.firstOrNull { it.id == selected }
     BackHandler(enabled = manual || health || detail != null) { manual = false; health = false; selected = null }
     when {
-        manual -> ManualActivity(access, onBack = { manual = false }, onSaved = {
-            manual = false
-            notice = "Activity saved."
-            scope.launch {
-                try { refresh() }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { notice = "Activity saved. Refresh to update history." }
-            }
-        })
+        manual -> ManualActivity(
+            access = access,
+            initialSport = prefillSport,
+            initialTitle = prefillTitle,
+            onBack = { manual = false; prefillSport = ""; prefillTitle = "" },
+            onSaved = {
+                manual = false; prefillSport = ""; prefillTitle = ""
+                notice = "Activity saved."
+                scope.launch {
+                    try { refresh() }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { notice = "Activity saved. Refresh to update history." }
+                }
+            },
+        )
         detail != null -> ActivityDetail(detail, state, access, refresh) { selected = null }
         health -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
             item { TextButton(onClick = { health = false }) { Text("Back to history") } }
@@ -71,9 +107,8 @@ fun ActivityScreen(accountId: String, state: JsonObject, access: MemberAccess, r
         }
         else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("Activity", style = MaterialTheme.typography.headlineLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { manual = true }) { Text("Log activity") }
+                    Button(onClick = { prefillSport = ""; prefillTitle = ""; manual = true }) { Text("Log activity") }
                     OutlinedButton(onClick = { health = true }) { Text("Health Connect") }
                 }
                 TextButton(onClick = { fit.launch(arrayOf("*/*")) }, enabled = !importing) {
@@ -120,16 +155,22 @@ private suspend fun importFit(context: Context, access: MemberAccess, uri: Uri) 
 }
 
 @Composable
-private fun ManualActivity(access: MemberAccess, onBack: () -> Unit, onSaved: () -> Unit) {
+private fun ManualActivity(
+    access: MemberAccess,
+    initialSport: String = "",
+    initialTitle: String = "",
+    onBack: () -> Unit,
+    onSaved: () -> Unit,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val store = remember(context) { SessionStorage(context) }
     val key = "manual_${access.accountId}"
     val scope = rememberCoroutineScope()
     var date by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    var sport by rememberSaveable { mutableStateOf("") }
+    var sport by rememberSaveable(initialSport, initialTitle) { mutableStateOf(initialSport.ifBlank { initialTitle }) }
     var minutes by rememberSaveable { mutableStateOf("") }
     var distance by rememberSaveable { mutableStateOf("") }
-    var title by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable(initialTitle) { mutableStateOf(initialTitle) }
     var pending by remember { mutableStateOf<JsonObject?>(null) }
     var restored by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }

@@ -95,14 +95,9 @@ build and test it; no Mac or self-hosted runner is involved.
   - Everything is additive: App Store builds 55 and 70 and current
     TestFlight builds keep signing in with Apple unchanged.
 - [ ] **P2 — Android app shell, sync and CI**
-  - The implementation in [PR #48](https://github.com/namarks/tres-fort-training/pull/48) adds
-    Credential Manager Google sign-in, per-account encrypted snapshots, Today,
-    the calendar and the Gradle build. The Kotlin, Swift and TypeScript run-plan
-    tests share the recorder fixture. The debug APK, release bundle, lint, unit tests
-    and signed-out and saved-account emulator checks passed in
-    [hosted run 46488288989](https://github.com/namarks/tres-fort-training/actions/runs/46488288989).
-    Device acceptance needs a signed APK, a matching Android OAuth client and
-    a deployed API that accepts the shared web client ID.
+  - Merged [PR #48](https://github.com/namarks/tres-fort-training/pull/48) and [PR #49](https://github.com/namarks/tres-fort-training/pull/49) wired Credential Manager Google sign-in, per-account encrypted snapshots, the Gradle CI build, shared run-plan fixtures and the public web OAuth audience.
+  - Look C shell and Today/Calendar pass (in progress): aligns `TrainingTheme.kt` with `BrandPalette.swift`, bundles JetBrains Mono with WCAG AA contrast unit tests (`ThemeAccessibilityTest`), adopts Look C's 4-tab shell (`Today`, `Plan`, `Activity`, `Group`) with top-bar Calendar/`+`/Account, rebuilds Today (`Up next` navy hero with scheduled times, `WeekFort` tower chart, `Coming up` card, row bottom sheets, completed run/activity folding, and Log/Record routing for 0-exercise activities) and updates Calendar.
+  - Remaining for P2 acceptance: live Google sign-in and Apple-to-Google linking against the deployed API (on a Google Play emulator or personal Android device after the owner approves migrations 0079–0080 and deployments).
 
   - Design options first, through the HTML mock kit in
     `docs/DESIGN-SYSTEM.md` (navy and orange, orange only for the next
@@ -123,13 +118,15 @@ build and test it; no Mac or self-hosted runner is involved.
     lint, unit tests (including the shared rule fixtures) and a debug
     build. An emulator smoke journey joins the nightly release check.
 - [ ] **P3 — Lifting on Android**
-  - PR #48 implements the lifting runner, persisted UUID outbox, exact-slot
-    recovery and rest notifications. On a Pixel API 35 emulator, the offline
-    journey logged a set, reopened the saved workout in another process and
-    retried after a lost acknowledgement. The synthetic server received the
-    same UUID both times and retained one set. See
-    [the emulator check](https://github.com/namarks/tres-fort-training/actions/runs/46490478649).
-    Rest notifications still need verification on a locked phone.
+  - PR #48 wired the lifting runner, persisted UUID outbox, exact-slot
+    recovery and rest notifications, verified across process restarts on the
+    Pixel API 35 emulator ([run 46490478649](https://github.com/namarks/tres-fort-training/actions/runs/46490478649)).
+  - Remaining for P3: Look C lifting runner redesign (tactile `-`/`+` weight
+    and rep steppers in JetBrains Mono, last-time context, exercise progress
+    dots, catalog-backed Swap picker, post-workout `workoutRecap`, unsynced
+    set editing / flexible set order, freestyle workout support), fixing the
+    mid-workout offline relaunch lockout edge case, and locked-phone rest
+    notification checks.
   - Start or resume a workout, the set-by-set runner with rest timer (a
     notification while the screen is off), timed and cardio sets, warm-ups,
     supersets and circuits, swaps and corrections, finish with feedback.
@@ -139,9 +136,13 @@ build and test it; no Mac or self-hosted runner is involved.
     before an offline start), and ordered workouts per date by
     `(date, slot)`.
 - [ ] **P4 — Health Connect and activities**
-  - PR #48 adds Health Connect imports, route consent, activity charts and
-    manual entry. The API tests cover source deduplication and sharing.
-    Permission grants, partial grants and route consent need device acceptance.
+  - PR #48 wired Health Connect imports, route consent, activity charts and
+    manual entry; API tests cover source deduplication and sharing.
+  - Remaining for P4: native date and sport pickers for manual logs, run
+    laps/splits, recovery HR, ride power zones, WHOOP daily recovery,
+    delete-activity, improved route display, fixing hardcoded `'ios'` audit
+    actors on `POST /api/activities`, and Health Connect permission/route
+    consent verification.
   - Read workouts from Health Connect (exercise sessions with heart rate,
     power, cadence, distance, elevation and, with the member's consent, the
     route; swim laps and strokes where present) and weight, the Android
@@ -153,15 +154,21 @@ build and test it; no Mac or self-hosted runner is involved.
     runs, rides, swims, walks and other sports, `.fit` import and the effort
     rating, all through existing endpoints.
 - [ ] **P5 — Plan changes on the phone**
-  - PR #48 adds date assignment, moving and skipping, date-only editing, the
+  - PR #48 wired date assignment, moving and skipping, date-only editing, the
     workout editor, weekly schedules and run-step prescriptions.
+  - Remaining for P5: Material 3 date pickers (replacing hand-typed
+    `YYYY-MM-DD` fields), blocks/programs view, `schedule.times` editing,
+    workout archive/delete, and exercise reordering/superset grouping.
   - Change, skip or move a date, add to a day, one-time workouts, workout
     and slot editing, the weekly schedule and the run step editor, matching
     the iPhone's Plan tab. Deep plan design stays on the web.
 - [ ] **P6 — Run recorder**
-  - PR #48 adds the recording service, local recovery, TCX upload and optional
-    Health Connect export. Acceptance requires a real GPS run and a paired
-    heart-rate strap, including time with the screen locked.
+  - PR #48 wired the foreground recording service, local recovery, TCX upload
+    and optional Health Connect export.
+  - Remaining for P6: Doze/WakeLock-safe timing for step countdowns and
+    recovery HR windows, throttling 1-second SQLite checkpoint writes, Look C
+    live run HUD and splits, encrypting local run storage, and real-device
+    GPS + Bluetooth heart-rate strap verification with the screen locked.
   - A foreground location service (Kotlin, independent of the screen)
     records GPS with auto-pause, a Bluetooth
     heart-rate strap (standard heart-rate service), planned steps with
@@ -170,9 +177,11 @@ build and test it; no Mac or self-hosted runner is involved.
     as TCX to `POST /api/activities/recordings`, like the iPhone recorder,
     and is offered to Health Connect.
 - [ ] **P7 — The rest of the app**
-  - PR #48 adds member settings, group feeds and invites, provider connection
+  - PR #48 wired member settings, group feeds and invites, provider connection
     confirmation, coach approvals, reminders, a widget, reports and deletion.
-    Verify App Links with the certificate used on the installed build.
+  - Remaining for P7: profile/units/thresholds settings, group member list,
+    stats and leave-group, local storage encryption consistency, and App
+    Links verification with the installed build's certificate.
   - Groups (feed, invites through App Links), connections (intervals.icu and
     WHOOP; Garmin no earlier than 2026-12-08 and behind the same switch as
     iOS), approving an AI coach connection from the phone, reminders,
@@ -217,14 +226,15 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@agent):** Sign the Google-enabled device-test APK with the dedicated
-certificate registered for `com.nmarkspdx.tresfort` in Google Cloud. After
-the owner approves the production migrations and Worker deployments, verify
-Google sign-in and linking from an existing Apple account. Exercise Health
-Connect, location and Bluetooth permissions on a signed Android device.
-**Then (@owner):** Review device results and choose a Play Console account.
-Register Play’s signing certificate before testing a Play-installed candidate
-and approve each distribution step.
+**Now (@agent):** Finish the Look C shell, theme, and Today/Calendar pass (P2)
+and verify screenshots on the API 35 emulator, then follow with focused PRs for
+the Look C lifting runner (P3), Activity/Health Connect and backend actor fixes
+(P4), Plan pickers/blocks (P5), and Run Recorder Doze hardening plus Member/Groups
+completion (P6–P7).
+**Then (@owner):** Approve migrations 0079–0080 and the API/web/website
+deployments for live Google sign-in and account-linking checks, review emulator
+and device results, choose a Play Console account, and approve each Play
+distribution step.
 
 ## Notes / open questions
 
