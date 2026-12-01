@@ -34,6 +34,8 @@ internal enum class TrainingIcon {
     RUN,
     SPORT,
     REFRESH,
+    MINUS,
+    STAR,
 }
 
 @Composable
@@ -186,6 +188,25 @@ internal fun TrainingGlyph(
                     lineTo(19.5f * u, 8.5f * u)
                 }
                 drawPath(head, tint, style = stroke)
+            }
+            TrainingIcon.MINUS -> {
+                line(5f, 12f, 19f, 12f)
+            }
+            TrainingIcon.STAR -> {
+                val star = Path().apply {
+                    moveTo(12f * u, 3.5f * u)
+                    lineTo(14.5f * u, 8.8f * u)
+                    lineTo(20.3f * u, 9.6f * u)
+                    lineTo(16f * u, 13.7f * u)
+                    lineTo(17.1f * u, 19.5f * u)
+                    lineTo(12f * u, 16.7f * u)
+                    lineTo(6.9f * u, 19.5f * u)
+                    lineTo(8f * u, 13.7f * u)
+                    lineTo(3.7f * u, 9.6f * u)
+                    lineTo(9.5f * u, 8.8f * u)
+                    close()
+                }
+                drawPath(star, tint)
             }
         }
     }

@@ -15,6 +15,7 @@ typealias LiftRequest = suspend (method: String, path: String, body: JsonObject?
 internal class LiftStore(context: Context, val scope: LiftScope) {
     private val prefs = context.applicationContext.getSharedPreferences(accountFile(scope.account), Context.MODE_PRIVATE)
     private val key = "${scope.date}/${scope.slot}"
+    private val attemptedKey = "attempted|${scope.date}|${scope.slot}"
     private fun decode() = prefs.getString(key, null)?.let { envelope ->
         val split = envelope.indexOf('\n')
         check(split == 64) { "The saved workout could not be verified." }
@@ -24,6 +25,30 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
     }
 
     fun read() = synchronized(lock) { decode() }
+
+    fun attemptedOpIds(): Set<String> = synchronized(lock) {
+        prefs.getString(attemptedKey, null)
+            ?.split(',')
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            .orEmpty()
+    }
+
+    private fun markAttempted(opId: String) = synchronized(lock) {
+        val current = attemptedOpIds()
+        if (opId !in current) {
+            check(prefs.edit().putString(attemptedKey, (current + opId).joinToString(",")).commit()) {
+                "Could not record workout sync state."
+            }
+        }
+    }
+
+    private fun pruneAttempted(remainingOpIds: Set<String>) = synchronized(lock) {
+        val kept = attemptedOpIds().intersect(remainingOpIds)
+        val edit = prefs.edit()
+        if (kept.isEmpty()) edit.remove(attemptedKey) else edit.putString(attemptedKey, kept.joinToString(","))
+        edit.commit()
+    }
 
     fun watch(changed: () -> Unit): () -> Unit {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, entry ->
@@ -57,13 +82,14 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
 
     fun forget(identity: String) = synchronized(lock) {
         check(decode()?.identity == identity)
-        check(prefs.edit().remove(key).commit()) { "Could not remove the local workout." }
+        check(prefs.edit().remove(key).remove(attemptedKey).commit()) { "Could not remove the local workout." }
     }
 
     suspend fun drain(identity: String, request: LiftRequest) = delivery.withLock {
         while (true) {
             val journal = read()?.takeIf { it.identity == identity } ?: break
             val operation = journal.operations.firstOrNull() ?: break
+            if (operation.action == "log") markAttempted(operation.id)
             val result = try { deliver(journal, operation, request) }
             catch (conflict: ApiException) {
                 if (conflict.status != 409 || operation.action !in setOf("correct", "finish")) throw conflict
@@ -72,10 +98,11 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
                 val fresh = request("GET", "/api/state", null)
                 verifyCommitted(journal, operation, fresh) ?: throw conflict
             }
-            edit(identity) { latest ->
+            val updated = edit(identity) { latest ->
                 check(latest.operations.firstOrNull()?.id == operation.id) { "The saved workout changed." }
                 acknowledge(latest, operation, result)
             }
+            pruneAttempted(updated.operations.map { it.id }.toSet())
         }
     }
 
@@ -104,7 +131,9 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
             prefs.all.keys.mapNotNull { key ->
                 val parts = key.split('/')
                 val slot = parts.getOrNull(1)?.toIntOrNull()
-                if (parts.size == 2 && slot != null) LiftScope(account, parts.first(), slot) else null
+                if (parts.size == 2 && slot != null && parts.first().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+                    LiftScope(account, parts.first(), slot)
+                } else null
             }
         }
     }
@@ -200,6 +229,10 @@ fun savedLiftDates(context: Context, accountId: String): List<Pair<LocalDate, In
         runCatching { LiftStore(context, scope).read()?.finished != true }.getOrDefault(true)
     }.map { LocalDate.parse(it.date) to it.slot }.sortedWith(compareByDescending<Pair<LocalDate, Int>> { it.first }.thenBy { it.second })
 
+/** True if an unfinished local freestyle journal already occupies this account/date/slot. */
+fun isSavedFreestyleLift(context: Context, accountId: String, date: LocalDate, slot: Int): Boolean =
+    runCatching { LiftStore(context, LiftScope(accountId, date.toString(), slot)).read()?.freestyle == true }.getOrDefault(false)
+
 /** End the member's lock-screen UI when switching accounts. */
 fun dismissLiftNotifications(context: Context, accountId: String) {
     LiftStore.scopes(context, accountId).forEach { showRest(context, it, 0) }
@@ -242,5 +275,51 @@ fun confirmAdditionalLift(context: Context, accountId: String, date: LocalDate, 
         observedSession.string("workout_id") != workoutId || receipt.string("workout_id") != workoutId ||
         observedSession.long("attempt") != receipt.long("attempt") || observedSession.string("status") !in setOf("planned", "in_progress")) return false
     LiftStore.confirmExtra(context, scope, workoutId, receipt.id())
+    return true
+}
+
+/** Allocate an additional freestyle lift slot with an immutable client UUID receipt. */
+suspend fun createAdditionalFreestyleLift(
+    context: Context,
+    accountId: String,
+    date: LocalDate,
+    planId: String,
+    request: LiftRequest,
+    clientId: String? = null,
+): JsonObject {
+    require(planId.isNotBlank())
+    val scope = LiftScope(accountId, date.toString(), 0)
+    val id = clientId ?: LiftStore.additionalId(context, scope, "freestyle")
+    val session = request("POST", "/api/sessions", buildJsonObject {
+        put("id", id)
+        put("kind", "freestyle")
+        put("additional", true)
+        put("expected_attempt", 0)
+        put("date", scope.date)
+    })
+    val slot = requireNotNull(session.long("slot")).also { require(it in 1..Int.MAX_VALUE.toLong()) }
+    check(session.id() == id && scope.copy(slot = slot.toInt()).owns(session))
+    check(session.string("plan_id") == planId && session.string("kind") == "freestyle" &&
+        session.long("attempt") == 0L && session.string("status") in setOf("planned", "in_progress")) {
+        "This freestyle workout changed. Refresh the calendar to review it."
+    }
+    return session
+}
+
+fun confirmAdditionalFreestyleLift(
+    context: Context,
+    accountId: String,
+    date: LocalDate,
+    receipt: JsonObject,
+    observedSession: JsonObject,
+): Boolean {
+    val slot = observedSession.long("slot") ?: return false
+    if (slot !in 1..Int.MAX_VALUE.toLong()) return false
+    val scope = LiftScope(accountId, date.toString(), slot.toInt())
+    if (!scope.owns(receipt) || !scope.owns(observedSession) || receipt.id() != observedSession.string("id") ||
+        observedSession.string("kind") != "freestyle" || receipt.string("kind") != "freestyle" ||
+        observedSession.long("attempt") != receipt.long("attempt") ||
+        observedSession.string("status") !in setOf("planned", "in_progress")) return false
+    LiftStore.confirmExtra(context, scope, "freestyle", receipt.id())
     return true
 }
