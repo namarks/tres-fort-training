@@ -112,6 +112,25 @@ class OfflineTrainingSmokeTest {
             compose.onNodeWithText("Date (YYYY-MM-DD)").assertDoesNotExist()
             compose.onNodeWithContentDescription("Back").performClick()
             awaitText("Tempo run")
+
+            // Verify Look C Plan tab: native date pickers, reminder times, Workouts editor & Block view
+            compose.onNode(hasText("Plan") and hasClickAction()).performClick()
+            awaitText("CHANGE A DATE")
+            compose.onNodeWithText("Date (YYYY-MM-DD)").assertDoesNotExist()
+            compose.onNodeWithText("Move to date (YYYY-MM-DD)").assertDoesNotExist()
+            compose.onNodeWithText("REPEATING WEEK & REMINDER TIMES").assertExists()
+            capture("synthetic-plan.png")
+
+            compose.onNodeWithText("Workouts").performClick()
+            awaitText("New workout")
+            compose.onNodeWithText("Foundation strength").performClick()
+            awaitText("WORKOUT DETAILS")
+            compose.onNodeWithText("Delete workout").assertExists()
+            compose.onNodeWithContentDescription("Back").performClick()
+
+            compose.onNodeWithText("Block").performClick()
+            awaitText("GOAL EVENT")
+            compose.onNodeWithText("Build a training block").assertExists()
         }
     }
 
