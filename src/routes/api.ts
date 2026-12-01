@@ -1242,7 +1242,7 @@ apiRoutes.post('/sessions', async (c) => {
     }
     let result;
     try { result = await startFreestyleSession(c.env.DB,userId,
-      typeof b.date==='string' ? b.date : await todayForUser(c.env.DB,userId), Number(b.expected_attempt), 'ios', { slot, additionalID }); } catch (error) {
+      typeof b.date==='string' ? b.date : await todayForUser(c.env.DB,userId), Number(b.expected_attempt), c.get('appClient'), { slot, additionalID }); } catch (error) {
       if (['session_id_conflict', 'session_state_conflict'].includes((error as Error).message)) return c.json({ error: (error as Error).message }, 409);
       throw error;
     }
@@ -1752,7 +1752,7 @@ apiRoutes.post('/activities', async (c) => {
       notes: b.notes ?? null,
       logged_at: b.logged_at,
     },
-    'ios',
+    c.get('appClient'),
   );
   return c.json(row, 201);
 });
@@ -2488,7 +2488,7 @@ apiRoutes.patch('/me/profile', async (c) => {
     'update_profile',
     { field: 'display_name' },
     'ok',
-    'ios',
+    c.get('appClient'),
   );
   return c.json(await getMeProfile(c.env.DB, userId, c.env.OWNER_APPLE_SUB));
 });
@@ -2707,7 +2707,7 @@ apiRoutes.post('/me/mcp-passphrase', async (c) => {
     return c.json({ error: 'server_generated_code_required' }, 400);
   }
   const result = await createCoachConnectCode(c.env.DB, c.get('userId'));
-  await writeAudit(c.env.DB, c.get('userId'), 'create_coach_connect_code', {}, 'ok', 'ios');
+  await writeAudit(c.env.DB, c.get('userId'), 'create_coach_connect_code', {}, 'ok', c.get('appClient'));
   c.header('Cache-Control', 'no-store');
   return c.json(result);
 });

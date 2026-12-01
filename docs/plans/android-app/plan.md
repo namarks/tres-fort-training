@@ -139,11 +139,17 @@ build and test it; no Mac or self-hosted runner is involved.
 - [ ] **P4 — Health Connect and activities**
   - PR #48 wired Health Connect imports, route consent, activity charts and
     manual entry; API tests cover source deduplication and sharing.
-  - Remaining for P4: native date and sport pickers for manual logs, run
-    laps/splits, recovery HR, ride power zones, WHOOP daily recovery,
-    delete-activity, improved route display, fixing hardcoded `'ios'` audit
-    actors on `POST /api/activities`, and Health Connect permission/route
-    consent verification.
+  - Look C Activity & Health Connect pass: grouped history cards with
+    category filters and preserved `"Garmin <device>"` / WHOOP strain
+    wording, Material 3 `DatePickerDialog` and searchable `Sports.labels`
+    picker for manual logs, recorded-run laps/splits and heart-rate
+    recovery, ride power zones & best efforts, private WHOOP daily
+    recovery (`GET /api/me/recovery`), delete-activity confirmation for
+    manual/FIT/recorded runs, upgraded route/series charts and completed
+    workout recap, plus fixing hardcoded `'ios'` audit actors across
+    freestyle, manual activity, profile, and coach-code endpoints.
+  - Remaining for P4: live Health Connect permission and route consent
+    verification on a personal Android device.
   - Read workouts from Health Connect (exercise sessions with heart rate,
     power, cadence, distance, elevation and, with the member's consent, the
     route; swim laps and strokes where present) and weight, the Android

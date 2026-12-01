@@ -212,6 +212,72 @@ describe('sessions, idempotent set logging, history, volume', () => {
     }
   });
 
+  it('records the authenticated Android client actor on freestyle, activity, profile, and coach-code writes', async () => {
+    await activateWorkoutWriteFence();
+    const ios = auth(await devJwt());
+    const planRes = await SELF.fetch(`${BASE}/api/plan`, {
+      method: 'POST', headers: ios, body: JSON.stringify({ name: 'Android Actor Plan' }),
+    });
+    expect(planRes.status).toBe(201);
+    const owner = await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>();
+    expect(owner?.id).toBeTruthy();
+    const userId = owner!.id;
+    const android = auth(await issueAppJwt(userId, env.APP_JWT_SECRET, { client: 'android' }));
+
+    // 1. Freestyle session records actor='android' and attempt-v1 write protocol
+    const freestyleRes = await SELF.fetch(`${BASE}/api/sessions`, {
+      method: 'POST',
+      headers: android,
+      body: JSON.stringify({ date: '2026-12-01', kind: 'freestyle', expected_attempt: 0 }),
+    });
+    expect(freestyleRes.status).toBe(201);
+    const freestyleSession = await freestyleRes.json<{ id: string; write_protocol: string }>();
+    expect(freestyleSession.write_protocol).toBe('attempt-v1');
+
+    // 2. Manual activity records source='android'
+    const actRes = await SELF.fetch(`${BASE}/api/activities`, {
+      method: 'POST',
+      headers: android,
+      body: JSON.stringify({
+        id: crypto.randomUUID(),
+        date: '2026-12-01',
+        type: 'soccer',
+        title: 'Pickup match',
+        duration_minutes: 60,
+        logged_at: Date.now(),
+      }),
+    });
+    expect(actRes.status).toBe(201);
+    expect(await actRes.json()).toMatchObject({ source: 'android', type: 'soccer' });
+
+    // 3. Profile display_name update records actor='android'
+    const profileRes = await SELF.fetch(`${BASE}/api/me/profile`, {
+      method: 'PATCH',
+      headers: android,
+      body: JSON.stringify({ display_name: 'Alex Android' }),
+    });
+    expect(profileRes.status).toBe(200);
+
+    // 4. Coach connect code records actor='android'
+    const codeRes = await SELF.fetch(`${BASE}/api/me/mcp-passphrase`, {
+      method: 'POST',
+      headers: android,
+      body: JSON.stringify({}),
+    });
+    expect(codeRes.status).toBe(200);
+
+    const audits = await env.DB.prepare(
+      `SELECT tool, actor FROM audit_log
+       WHERE user_id = ?1 AND tool IN ('start_freestyle', 'update_profile', 'create_coach_connect_code')
+       ORDER BY tool`,
+    ).bind(userId).all<{ tool: string; actor: string }>();
+    expect(audits.results).toEqual([
+      { tool: 'create_coach_connect_code', actor: 'android' },
+      { tool: 'start_freestyle', actor: 'android' },
+      { tool: 'update_profile', actor: 'android' },
+    ]);
+  });
+
   it('logs sets idempotently and computes history + volume', async () => {
     const jwt = await devJwt();
     const H = auth(jwt);
