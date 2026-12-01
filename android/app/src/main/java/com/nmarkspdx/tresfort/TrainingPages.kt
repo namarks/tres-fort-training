@@ -69,6 +69,7 @@ internal fun TodayPage(
     onRecordRun: (JsonElement?) -> Unit,
     onLogActivity: (sport: String?, title: String?) -> Unit,
     onAssignToday: (workoutId: String?) -> Unit,
+    onStartFreestyle: () -> Unit = {},
     resumeLift: (LocalDate, Int) -> Unit,
 ) {
     val colors = TresFortTheme.colors
@@ -338,6 +339,10 @@ internal fun TodayPage(
             onLogActivity = {
                 onDismissAddSheet()
                 onLogActivity(null, null)
+            },
+            onStartFreestyle = {
+                onDismissAddSheet()
+                onStartFreestyle()
             },
             onAddWorkout = { workout ->
                 onDismissAddSheet()
@@ -987,6 +992,7 @@ private fun AddToTodaySheet(
     onDismiss: () -> Unit,
     onRecordRun: () -> Unit,
     onLogActivity: () -> Unit,
+    onStartFreestyle: () -> Unit,
     onAddWorkout: (JsonObject) -> Unit,
 ) {
     val colors = TresFortTheme.colors
@@ -1012,6 +1018,12 @@ private fun AddToTodaySheet(
                 detail = "Ride, swim, soccer, yoga, or another sport",
                 icon = TrainingIcon.SPORT,
                 onClick = onLogActivity,
+            )
+            SheetActionRow(
+                title = "Start freestyle lift",
+                detail = "Pick exercises as you go without changing your plan",
+                icon = TrainingIcon.LIFT,
+                onClick = onStartFreestyle,
             )
             if (workouts.isNotEmpty()) {
                 HairlineRule(inset = 0.dp)

@@ -96,7 +96,7 @@ build and test it; no Mac or self-hosted runner is involved.
     TestFlight builds keep signing in with Apple unchanged.
 - [ ] **P2 — Android app shell, sync and CI**
   - Merged [PR #48](https://github.com/namarks/tres-fort-training/pull/48) and [PR #49](https://github.com/namarks/tres-fort-training/pull/49) wired Credential Manager Google sign-in, per-account encrypted snapshots, the Gradle CI build, shared run-plan fixtures and the public web OAuth audience.
-  - Look C shell and Today/Calendar pass (in progress): aligns `TrainingTheme.kt` with `BrandPalette.swift`, bundles JetBrains Mono with WCAG AA contrast unit tests (`ThemeAccessibilityTest`), adopts Look C's 4-tab shell (`Today`, `Plan`, `Activity`, `Group`) with top-bar Calendar/`+`/Account, rebuilds Today (`Up next` navy hero with scheduled times, `WeekFort` tower chart, `Coming up` card, row bottom sheets, completed run/activity folding, and Log/Record routing for 0-exercise activities) and updates Calendar.
+  - Merged [PR #50](https://github.com/namarks/tres-fort-training/pull/50) delivered the Look C shell and Today/Calendar pass: aligned `TrainingTheme.kt` with `BrandPalette.swift`, bundled JetBrains Mono with WCAG AA contrast unit tests (`ThemeAccessibilityTest`), adopted Look C's 4-tab shell (`Today`, `Plan`, `Activity`, `Group`) with top-bar Calendar/`+`/Account, rebuilt Today (`Up next` navy hero with scheduled times, `WeekFort` tower chart, `Coming up` card, row bottom sheets, completed run/activity folding, and Log/Record routing for 0-exercise activities) and updated Calendar.
   - Remaining for P2 acceptance: live Google sign-in and Apple-to-Google linking against the deployed API (on a Google Play emulator or personal Android device after the owner approves migrations 0079–0080 and deployments).
 
   - Design options first, through the HTML mock kit in
@@ -121,12 +121,13 @@ build and test it; no Mac or self-hosted runner is involved.
   - PR #48 wired the lifting runner, persisted UUID outbox, exact-slot
     recovery and rest notifications, verified across process restarts on the
     Pixel API 35 emulator ([run 46490478649](https://github.com/namarks/tres-fort-training/actions/runs/46490478649)).
-  - Remaining for P3: Look C lifting runner redesign (tactile `-`/`+` weight
-    and rep steppers in JetBrains Mono, last-time context, exercise progress
-    dots, catalog-backed Swap picker, post-workout `workoutRecap`, unsynced
-    set editing / flexible set order, freestyle workout support), fixing the
-    mid-workout offline relaunch lockout edge case, and locked-phone rest
-    notification checks.
+  - Look C lifting runner pass: tactile `-`/`+` weight and rep steppers in
+    JetBrains Mono, last-time context, exercise progress dots, catalog-backed
+    Swap picker (`GET /api/exercises`), post-workout `workoutRecap`, unsynced
+    set editing / flexible out-of-order focus, freestyle workout support, and
+    mid-workout offline relaunch recovery fix.
+  - Remaining for P3 acceptance: locked-phone rest notification check on a
+    personal Android device.
   - Start or resume a workout, the set-by-set runner with rest timer (a
     notification while the screen is off), timed and cardio sets, warm-ups,
     supersets and circuits, swaps and corrections, finish with feedback.

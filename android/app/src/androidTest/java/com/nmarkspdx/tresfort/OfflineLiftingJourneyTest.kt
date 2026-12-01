@@ -6,16 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
 import com.nmarkspdx.tresfort.core.TrainingSnapshot
 import com.nmarkspdx.tresfort.lifting.*
 import java.io.IOException
@@ -45,13 +46,21 @@ class OfflineLiftingJourneyTest {
         val otherAccount = "smoke-lifting-other"
         val plan = Json.parseToJsonElement("""{
             "id":"p","user_id":"$account","version":4,"workouts":[
-                {"id":"w","name":"Foundation strength","exercises":[{"id":"slot","exercise_id":"squat",
-                 "exercise_name":"Goblet squat","target_sets":3,"target_reps":8,"target_weight":20,"target_weight_unit":"kg"}]}
+                {"id":"w","name":"Foundation strength","exercises":[
+                    {"id":"slot","exercise_id":"squat","exercise_name":"Goblet squat","order_index":0,
+                     "target_sets":3,"target_reps":8,"target_weight":20,"target_weight_unit":"kg"},
+                    {"id":"slot2","exercise_id":"rdl","exercise_name":"Romanian deadlift","order_index":1,
+                     "target_sets":3,"target_reps":10,"target_weight":40,"target_weight_unit":"kg"}
+                ]}
             ]
         }""").jsonObject
         val planned = Json.parseToJsonElement("""{
             "id":"session","date":"$date","slot":0,"user_id":"$account","plan_id":"p","workout_id":"w",
             "kind":"planned","attempt":2,"status":"planned","updated_at":1
+        }""").jsonObject
+        val priorSet = Json.parseToJsonElement("""{
+            "id":"prior-1","user_id":"$account","session_id":"older-session","exercise_id":"squat",
+            "reps":8,"weight":18,"weight_unit":"kg","is_warmup":false,"is_timed":false,"logged_at":100,"updated_at":100
         }""").jsonObject
         val observedAt = System.currentTimeMillis()
         val state = buildJsonObject {
@@ -59,7 +68,8 @@ class OfflineLiftingJourneyTest {
             put("plan_version", 4)
             put("server_time", observedAt)
             put("sessions", JsonArray(listOf(planned)))
-            for (key in listOf("activities", "sets", "external_events", "external_activities")) put(key, JsonArray(emptyList()))
+            put("sets", JsonArray(listOf(priorSet)))
+            for (key in listOf("activities", "external_events", "external_activities")) put(key, JsonArray(emptyList()))
         }
         val storage = SessionStorage(context)
         storage.write("state_$account", TrainingSnapshot.merge(account, null, state).encode())
@@ -71,10 +81,12 @@ class OfflineLiftingJourneyTest {
             compose.onNodeWithText("Start").performClick()
             awaitText("Start workout")
             compose.onNodeWithText("Start workout").performClick()
-            awaitText("Set 1 of 3")
-            compose.onNodeWithText("Log set").performScrollTo().performClick()
-            awaitText("Set 2 of 3")
+            awaitText("Set 1 of 3", substring = true)
+            compose.onNodeWithText("last time 8 × 18 kg", substring = true).assertExists()
+            compose.onNodeWithText("Log set 1").performScrollTo().performClick()
+            awaitText("Set 2 of 3", substring = true)
             awaitText("2 pending changes saved on this device")
+            capture("synthetic-lifting.png")
             val original = requireNotNull(store.read())
             assertEquals(listOf("start", "log"), original.operations.map { it.action })
             val originalSet = original.operations.last()
@@ -87,9 +99,9 @@ class OfflineLiftingJourneyTest {
             // Destruction/recreation restores the live UI. A separate process then reads the
             // same journal through the production storage code without any of the UI's caches.
             scenario.recreate()
-            awaitText("Set 2 of 3")
-            compose.onNodeWithText("Review 1 logged sets").performScrollTo().performClick()
-            compose.onNodeWithText("Goblet squat · 8 reps · 20.0 kg").assertExists()
+            awaitText("Set 2 of 3", substring = true)
+            compose.onNodeWithText("Set 1 · 8 × 20 kg").performScrollTo().assertExists()
+            compose.onNodeWithText("Next: Romanian deadlift · 3 × 10").performScrollTo().assertExists()
             val probe = Intent().setClassName(context, "com.nmarkspdx.tresfort.lifting.LiftCheckpointProbe")
             val bound = CountDownLatch(1)
             var remote: IBinder? = null
@@ -141,14 +153,35 @@ class OfflineLiftingJourneyTest {
             }
             scenario.onActivity { activity ->
                 activity.setContent {
-                    MaterialTheme {
-                        LiftingScreen(account, date, 0, "p", 4, plan.getValue("workouts").jsonArray.single().jsonObject,
-                            planned, emptyList(), true, transport, {}, {}, plan, observedAt)
+                    TrainingTheme {
+                        LiftingScreen(
+                            accountId = account,
+                            date = date,
+                            slot = 0,
+                            planId = "p",
+                            planVersion = 4,
+                            workout = plan.getValue("workouts").jsonArray.single().jsonObject,
+                            session = planned,
+                            sets = emptyList(),
+                            certified = true,
+                            request = transport,
+                            refresh = {},
+                            onBack = {},
+                            plan = plan,
+                            observedAt = observedAt,
+                            allSets = listOf(priorSet),
+                        )
                     }
                 }
             }
             awaitText("Synthetic acknowledgement lost")
             assertEquals(listOf(originalSet), requireNotNull(store.read()).operations)
+            assertTrue(
+                "Transmitted set must be rejected atomically by LiftStore.editPendingLog",
+                runCatching {
+                    store.editPendingLog(original.identity, originalSet.id, buildJsonObject { put("reps", 99) })
+                }.isFailure,
+            )
             compose.onNodeWithText("Retry sync").performScrollTo().performClick()
             compose.waitUntil(10_000) { store.read()?.operations?.isEmpty() == true }
             compose.runOnIdle {
@@ -158,7 +191,21 @@ class OfflineLiftingJourneyTest {
             val recovered = requireNotNull(store.read())
             assertEquals(original.identity, recovered.identity)
             assertEquals(listOf(originalSet.id), recovered.visibleSets().map { it.getValue("id").jsonPrimitive.content })
-            compose.onNodeWithText("Set 2 of 3").assertExists()
+            compose.onNodeWithText("Set 2 of 3", substring = true).assertExists()
+        }
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val store = TestStorage(instrumentation.targetContext.contentResolver)
+        val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            store.openOutputFile(name).use { output ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 
@@ -176,7 +223,9 @@ class OfflineLiftingJourneyTest {
         } finally { request.recycle(); reply.recycle() }
     }
 
-    private fun awaitText(text: String) {
-        compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun awaitText(text: String, substring: Boolean = false) {
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

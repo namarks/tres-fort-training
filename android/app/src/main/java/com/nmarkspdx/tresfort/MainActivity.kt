@@ -280,6 +280,7 @@ private fun MemberHome(
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     var liftingDate by rememberSaveable { mutableStateOf<String?>(null) }
     var liftingSlot by rememberSaveable { mutableIntStateOf(0) }
+    var liftingFreestyle by rememberSaveable { mutableStateOf(false) }
     var recording by rememberSaveable { mutableStateOf(false) }
     var runSteps by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -302,8 +303,57 @@ private fun MemberHome(
     val openLift: (LocalDate, Int) -> Unit = { date, slot ->
         calendarOpen = false
         accountOpen = false
+        liftingFreestyle = false
         liftingSlot = slot
         liftingDate = date.toString()
+    }
+    val startFreestyleToday: () -> Unit = {
+        val snapshot = model.snapshot
+        val planId = snapshot?.plan?.text("id")
+        if (snapshot != null && !planId.isNullOrBlank() && !mutating) {
+            val day = snapshot.calendar(today, today, today).firstOrNull()
+            val pendingToday = savedLiftDates(context, access.accountId)
+                .filter { it.first == today }
+                .map { it.second }
+                .toSet()
+            val usePrimarySlot = canStartFreestyleOnPrimarySlot(
+                sessions = snapshot.state.records("sessions"),
+                projectedPrimary = day?.primary,
+                projectedWorkoutId = day?.workoutId,
+                pendingSlotsOnDate = pendingToday,
+                date = today,
+            )
+            if (usePrimarySlot) {
+                calendarOpen = false
+                accountOpen = false
+                liftingFreestyle = true
+                liftingSlot = 0
+                liftingDate = today.toString()
+            } else {
+                mutating = true; error = null
+                scope.launch {
+                    try {
+                        val receipt = withContext(Dispatchers.IO) {
+                            createAdditionalFreestyleLift(context, access.accountId, today, planId, request)
+                        }
+                        val observed = refreshedState().records("sessions").firstOrNull {
+                            it.text("id") == receipt.text("id")
+                        }
+                        checkNotNull(observed)
+                        check(withContext(Dispatchers.IO) {
+                            confirmAdditionalFreestyleLift(context, access.accountId, today, receipt, observed)
+                        })
+                        calendarOpen = false
+                        accountOpen = false
+                        liftingFreestyle = true
+                        liftingSlot = requireNotNull(observed.text("slot")?.toIntOrNull())
+                        liftingDate = today.toString()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { error = "Couldn’t start a freestyle workout. Check your connection and try again." }
+                    finally { mutating = false }
+                }
+            }
+        }
     }
     val openRunRecorder: (JsonElement?) -> Unit = { steps ->
         calendarOpen = false
@@ -420,9 +470,11 @@ private fun MemberHome(
     }
 
     val inner = !model.deletionPending && (recording || liftingDate != null || calendarOpen || accountOpen)
+    val liftingActive = !model.deletionPending && !accountOpen && !recording && liftingDate != null
     val closeInner = {
         recording = false
         liftingDate = null
+        liftingFreestyle = false
         calendarOpen = false
         accountOpen = false
     }
@@ -468,77 +520,79 @@ private fun MemberHome(
         },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
-            // Look C Material top app bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (inner && !model.deletionPending) {
-                    IconButton(onClick = closeInner, modifier = Modifier.size(48.dp)) {
-                        TrainingGlyph(
-                            icon = TrainingIcon.BACK,
-                            size = 22.dp,
-                            tint = colors.text,
-                            modifier = Modifier.semantics { contentDescription = "Back" },
-                        )
-                    }
-                } else {
-                    Spacer(Modifier.width(12.dp))
-                }
-                Text(
-                    text = topTitle,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.text,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                if (!model.deletionPending && !recording && liftingDate == null) {
-                    if (!inner && tab == "Today") {
-                        IconButton(onClick = { openCalendar(today) }, modifier = Modifier.size(48.dp)) {
+            // Look C Material top app bar (LiftingScreen owns its own top bar with Finish action)
+            if (!liftingActive) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (inner && !model.deletionPending) {
+                        IconButton(onClick = closeInner, modifier = Modifier.size(48.dp)) {
                             TrainingGlyph(
-                                icon = TrainingIcon.CALENDAR,
+                                icon = TrainingIcon.BACK,
                                 size = 22.dp,
                                 tint = colors.text,
-                                modifier = Modifier.semantics { contentDescription = "Open calendar" },
+                                modifier = Modifier.semantics { contentDescription = "Back" },
                             )
                         }
-                        IconButton(
-                            onClick = { showAddSheet = true },
-                            enabled = model.snapshot != null,
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            TrainingGlyph(
-                                icon = TrainingIcon.PLUS,
-                                size = 22.dp,
-                                tint = if (model.snapshot != null) colors.text else colors.dim,
-                                modifier = Modifier.semantics { contentDescription = "Add to today" },
-                            )
-                        }
-                    } else if (!accountOpen) {
-                        IconButton(
-                            enabled = !model.busy,
-                            onClick = { scope.launch { store.tryRefresh(access) } },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            TrainingGlyph(
-                                icon = TrainingIcon.REFRESH,
-                                size = 20.dp,
-                                tint = if (model.busy) colors.dim else colors.text,
-                                modifier = Modifier.semantics { contentDescription = "Refresh" },
-                            )
-                        }
+                    } else {
+                        Spacer(Modifier.width(12.dp))
                     }
-                    if (!accountOpen) {
-                        IconButton(onClick = { accountOpen = true }, modifier = Modifier.size(48.dp)) {
-                            TrainingGlyph(
-                                icon = TrainingIcon.ACCOUNT,
-                                size = 22.dp,
-                                tint = colors.text,
-                                modifier = Modifier.semantics { contentDescription = "Account" },
-                            )
+                    Text(
+                        text = topTitle,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
+                    if (!model.deletionPending && !recording && liftingDate == null) {
+                        if (!inner && tab == "Today") {
+                            IconButton(onClick = { openCalendar(today) }, modifier = Modifier.size(48.dp)) {
+                                TrainingGlyph(
+                                    icon = TrainingIcon.CALENDAR,
+                                    size = 22.dp,
+                                    tint = colors.text,
+                                    modifier = Modifier.semantics { contentDescription = "Open calendar" },
+                                )
+                            }
+                            IconButton(
+                                onClick = { showAddSheet = true },
+                                enabled = model.snapshot != null,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                TrainingGlyph(
+                                    icon = TrainingIcon.PLUS,
+                                    size = 22.dp,
+                                    tint = if (model.snapshot != null) colors.text else colors.dim,
+                                    modifier = Modifier.semantics { contentDescription = "Add to today" },
+                                )
+                            }
+                        } else if (!accountOpen) {
+                            IconButton(
+                                enabled = !model.busy,
+                                onClick = { scope.launch { store.tryRefresh(access) } },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                TrainingGlyph(
+                                    icon = TrainingIcon.REFRESH,
+                                    size = 20.dp,
+                                    tint = if (model.busy) colors.dim else colors.text,
+                                    modifier = Modifier.semantics { contentDescription = "Refresh" },
+                                )
+                            }
+                        }
+                        if (!accountOpen) {
+                            IconButton(onClick = { accountOpen = true }, modifier = Modifier.size(48.dp)) {
+                                TrainingGlyph(
+                                    icon = TrainingIcon.ACCOUNT,
+                                    size = 22.dp,
+                                    tint = colors.text,
+                                    modifier = Modifier.semantics { contentDescription = "Account" },
+                                )
+                            }
                         }
                     }
                 }
@@ -553,7 +607,7 @@ private fun MemberHome(
             }
 
             val snapshot = model.snapshot
-            val showStandaloneBanner = model.message != null && (inner || tab != "Today" || snapshot == null)
+            val showStandaloneBanner = !liftingActive && model.message != null && (inner || tab != "Today" || snapshot == null)
             if (showStandaloneBanner) {
                 model.message?.let {
                     Text(
@@ -585,9 +639,13 @@ private fun MemberHome(
                     val session = snapshot?.state?.records("sessions")?.firstOrNull {
                         it.text("date") == date.toString() && (it.text("slot")?.toIntOrNull() ?: 0) == liftingSlot
                     }
-                    val workoutId = session?.text("workout_id") ?: if (liftingSlot == 0)
+                    val isFreestyle = liftingFreestyle ||
+                        session?.text("kind") == "freestyle" ||
+                        isSavedFreestyleLift(context, access.accountId, date, liftingSlot)
+                    val workoutId = if (isFreestyle) null else session?.text("workout_id") ?: if (liftingSlot == 0)
                         snapshot?.calendar(date, date, today)?.firstOrNull()?.workoutId else null
                     val workout = workoutId?.let { snapshot?.workoutOn(it, date) }
+                    val allSets = snapshot?.state?.records("sets").orEmpty()
                     LiftingScreen(
                         accountId = access.accountId,
                         date = date,
@@ -596,13 +654,16 @@ private fun MemberHome(
                         planVersion = snapshot?.planVersion?.toInt() ?: 0,
                         workout = workout,
                         session = session,
-                        sets = snapshot?.state?.records("sets").orEmpty().filter { it.text("session_id") == session?.text("id") },
-                        certified = snapshot != null && workout != null,
+                        sets = allSets.filter { it.text("session_id") == session?.text("id") },
+                        certified = snapshot != null && (isFreestyle || workout != null),
                         request = request,
                         refresh = { store.refresh(access) },
-                        onBack = { liftingDate = null },
+                        onBack = { liftingDate = null; liftingFreestyle = false },
                         plan = snapshot?.plan,
                         observedAt = snapshot?.serverTime ?: 0L,
+                        allSets = allSets,
+                        freestyle = isFreestyle,
+                        loadExercises = { access.request("GET", "/api/exercises").jsonArray.filterIsInstance<JsonObject>() },
                     )
                 }
                 calendarOpen && snapshot != null -> TrainingCalendar(
@@ -669,6 +730,7 @@ private fun MemberHome(
                     onRecordRun = openRunRecorder,
                     onLogActivity = openManualActivity,
                     onAssignToday = assignToday,
+                    onStartFreestyle = startFreestyleToday,
                     resumeLift = openLift,
                 )
             }
