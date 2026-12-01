@@ -211,4 +211,92 @@ class TrainingAgendaTest {
         // Tuesday was skipped even though workout_id is still on the row -> Wednesday leads Coming up.
         assertEquals(LocalDate.parse("2026-12-02"), model.upcoming.first().date)
     }
+
+    @Test fun namedRunsMatchBeforeFallbackRegardlessOfExternalActivityOrder() {
+        val today = LocalDate.parse("2026-11-30") // Monday
+        val state = Json.parseToJsonElement("""{
+            "server_time": 100, "plan_version": 1,
+            "plan": {
+                "id": "p", "user_id": "member", "version": 1,
+                "schedule": {
+                    "week": { "mon": "tempo" },
+                    "extras": { "mon": ["easy"] }
+                },
+                "workouts": [
+                    { "id": "tempo", "name": "Tempo run", "exercises": [
+                        { "id": "r1", "exercise_id": "ex_outdoor_run", "exercise_name": "Outdoor run", "target_sets": 1, "target_reps": 1 }
+                    ] },
+                    { "id": "easy", "name": "Easy run", "exercises": [
+                        { "id": "r2", "exercise_id": "ex_outdoor_run", "exercise_name": "Outdoor run", "target_sets": 1, "target_reps": 1 }
+                    ] }
+                ]
+            },
+            "sessions": [], "sets": [], "external_events": [], "activities": [],
+            "external_activities": [
+                { "id": "ext-easy", "user_id": "member", "date": "2026-11-30", "kind": "run", "sport": "run",
+                  "source": "garmin", "source_attribution": "Garmin Forerunner 255", "name": "Easy run",
+                  "distance_m": 5000, "moving_time_sec": 1800, "canonical": 1, "synced_at": 80 },
+                { "id": "ext-tempo", "user_id": "member", "date": "2026-11-30", "kind": "run", "sport": "run",
+                  "source": "garmin", "source_attribution": "Garmin Forerunner 965", "name": "Tempo run",
+                  "distance_m": 10000, "moving_time_sec": 2700, "canonical": 1, "synced_at": 90 }
+            ]
+        }""").jsonObject
+        val snapshot = TrainingSnapshot.merge("member", null, state)
+        val model = TrainingAgenda(snapshot, today, Locale.US).buildToday()
+
+        val tempo = model.rows.first { it.title == "Tempo run" }
+        val easy = model.rows.first { it.title == "Easy run" }
+        assertEquals("ext-tempo", tempo.activityId)
+        assertEquals("Garmin Forerunner 965", tempo.attribution)
+        assertTrue(tempo.label.contains("10.0 km"))
+        assertEquals("ext-easy", easy.activityId)
+        assertEquals("Garmin Forerunner 255", easy.attribution)
+        assertTrue(easy.label.contains("5.0 km"))
+        assertTrue(model.doneActivities.isEmpty())
+
+        // Named match on the second row still claims before the first row falls back to a generic run name.
+        val mixedState = Json.parseToJsonElement(
+            state.toString().replace(
+                "\"source_attribution\":\"Garmin Forerunner 965\",\"name\":\"Tempo run\"",
+                "\"source_attribution\":\"Garmin Forerunner 965\",\"name\":\"Morning Run\"",
+            )
+        ).jsonObject
+        val mixed = TrainingAgenda(TrainingSnapshot.merge("member", null, mixedState), today, Locale.US).buildToday()
+        assertEquals("ext-tempo", mixed.rows.first { it.title == "Tempo run" }.activityId)
+        assertEquals("ext-easy", mixed.rows.first { it.title == "Easy run" }.activityId)
+    }
+
+    @Test fun unrepresentedPendingCheckpointsKeepsUnmatchedTodayCheckpointsRecoverable() {
+        val today = LocalDate.parse("2026-11-30")
+        val yesterday = today.minusDays(1)
+        val pending = listOf(today to 0, today to 1, yesterday to 0)
+
+        // When today became a rest day remotely, both of today's pending checkpoints remain accessible.
+        val restState = Json.parseToJsonElement("""{
+            "server_time": 100, "plan_version": 1,
+            "plan": { "id": "p", "user_id": "member", "version": 1, "schedule": { "week": {} }, "workouts": [] },
+            "sessions": [], "sets": [], "external_events": [], "external_activities": [], "activities": []
+        }""").jsonObject
+        val restModel = TrainingAgenda(TrainingSnapshot.merge("member", null, restState), today, Locale.US)
+            .buildToday(pendingTodaySlots = setOf(0, 1))
+        assertEquals(pending, unrepresentedPendingCheckpoints(pending, today, restModel.rows))
+
+        // When today has an actionable lift on slot 0, slot 0 is represented while slot 1 and yesterday stay in fallback.
+        val liftState = Json.parseToJsonElement("""{
+            "server_time": 100, "plan_version": 1,
+            "plan": {
+                "id": "p", "user_id": "member", "version": 1,
+                "schedule": { "week": { "mon": "lift" } },
+                "workouts": [
+                    { "id": "lift", "name": "Foundation strength", "exercises": [
+                        { "id": "s1", "exercise_id": "squat", "exercise_name": "Goblet squat", "target_sets": 3, "target_reps": 8 }
+                    ] }
+                ]
+            },
+            "sessions": [], "sets": [], "external_events": [], "external_activities": [], "activities": []
+        }""").jsonObject
+        val liftModel = TrainingAgenda(TrainingSnapshot.merge("member", null, liftState), today, Locale.US)
+            .buildToday(pendingTodaySlots = setOf(0, 1))
+        assertEquals(listOf(today to 1, yesterday to 0), unrepresentedPendingCheckpoints(pending, today, liftModel.rows))
+    }
 }

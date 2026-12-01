@@ -75,11 +75,11 @@ internal fun TodayPage(
     val pendingTodaySlots = remember(pending, today) {
         pending.filter { it.first == today }.map { it.second }.toSet()
     }
-    val otherPending = remember(pending, today) {
-        pending.filter { it.first != today }
-    }
     val agendaModel = remember(snapshot, today, pendingTodaySlots) {
         TrainingAgenda(snapshot, today).buildToday(pendingTodaySlots)
+    }
+    val unrepresentedPending = remember(pending, today, agendaModel) {
+        unrepresentedPendingCheckpoints(pending, today, agendaModel.rows)
     }
     val libraryWorkouts = remember(snapshot) {
         snapshot.plan?.records("workouts").orEmpty().filter {
@@ -189,14 +189,16 @@ internal fun TodayPage(
             }
         }
 
-        // Unfinished offline workouts saved on other dates
-        if (otherPending.isNotEmpty()) {
+        // Unfinished offline workouts on other dates, or today's checkpoints not represented by an actionable row
+        if (unrepresentedPending.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionKicker("Saved workouts", modifier = Modifier.padding(horizontal = 4.dp))
                 LookCCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
-                        otherPending.forEachIndexed { index, (date, slot) ->
+                        unrepresentedPending.forEachIndexed { index, (date, slot) ->
                             if (index > 0) HairlineRule(inset = 16.dp)
+                            val dateLabel = if (date == today) "today"
+                            else date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -207,7 +209,7 @@ internal fun TodayPage(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Resume " + date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) +
+                                    text = "Resume $dateLabel" +
                                         if (slot == 0) "" else " · workout ${slot + 1}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,

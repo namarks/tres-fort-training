@@ -140,19 +140,34 @@ internal fun workoutAttribution(row: JsonObject): String? {
     } else "Garmin $model"
 }
 
-private fun matchesPlannedActivity(workoutName: String, row: JsonObject, external: Boolean): Boolean {
+private fun matchesName(workoutName: String, candidate: String?): Boolean {
     val key = workoutName.trim().lowercase(Locale.ROOT)
-    if (key.isEmpty()) return false
-    val sportId = sportForActivityName(workoutName)
-    return if (external) {
-        val name = row.text("name")?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        val rowSport = (row.text("sport") ?: row.text("kind"))?.lowercase(Locale.ROOT)
-        name == key || (sportId != null && rowSport == sportId)
-    } else {
-        val title = row.text("title")?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        val type = row.text("type")?.trim()?.lowercase(Locale.ROOT)
-        title == key || (sportId != null && type == sportId)
-    }
+    val other = candidate?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    return key.isNotEmpty() && other == key
+}
+
+private fun matchesSport(sportId: String?, row: JsonObject, external: Boolean): Boolean {
+    if (sportId == null) return false
+    val rowSport = if (external) (row.text("sport") ?: row.text("kind"))?.lowercase(Locale.ROOT)
+    else row.text("type")?.trim()?.lowercase(Locale.ROOT)
+    return rowSport == sportId
+}
+
+/**
+ * Returns local offline workout checkpoints that are NOT already represented by an
+ * actionable lifting row on Today (so today's unmatched checkpoints remain recoverable
+ * even if the workout was cleared, archived, or replaced remotely).
+ */
+internal fun unrepresentedPendingCheckpoints(
+    pending: List<Pair<LocalDate, Int>>,
+    today: LocalDate,
+    rows: List<AgendaEntry>,
+): List<Pair<LocalDate, Int>> {
+    val representedTodaySlots = rows
+        .filter { it.kind == WorkoutKind.LIFT && it.canStart && it.slot != null }
+        .mapNotNull { it.slot }
+        .toSet()
+    return pending.filter { (date, slot) -> date != today || slot !in representedTodaySlots }
 }
 
 private fun isExternalRun(row: JsonObject): Boolean {
@@ -334,9 +349,26 @@ internal class TrainingAgenda(
         val claimedExternal = mutableSetOf<String>()
         val claimedManual = mutableSetOf<String>()
         val timedWorkoutIds = mutableSetOf<String>()
-        val built = mutableListOf<AgendaEntry>()
 
-        fun appendWorkout(
+        data class WorkoutRowDraft(
+            val rowId: String,
+            val sessionId: String?,
+            val workout: JsonObject?,
+            val kind: WorkoutKind,
+            val title: String,
+            val slot: Int?,
+            val isPrimary: Boolean,
+            val scheduledMinutes: Int?,
+            var status: String,
+            var attribution: String? = null,
+            var matchedDetail: String? = null,
+            var matchedActivityId: String? = null,
+            var matched: Boolean = false,
+        )
+
+        val drafts = mutableListOf<WorkoutRowDraft>()
+
+        fun addDraft(
             rowId: String,
             sessionId: String?,
             workoutId: String?,
@@ -352,82 +384,21 @@ internal class TrainingAgenda(
             val minutes = workoutId?.takeIf { timedWorkoutIds.add(it) }?.let { scheduledMinutes(it, today) }
 
             var status = if (rawStatus == "projected") "planned" else rawStatus
-            var attribution: String? = null
-            var matchedDetail: String? = null
-            var matchedActivityId: String? = if (status == "completed" && sessionId != null) "session:$sessionId" else null
-
             if (slot != null && slot in pendingTodaySlots && status !in setOf("completed", "skipped")) {
                 status = "in_progress"
             }
 
-            if (kind == WorkoutKind.ACTIVITY && status != "skipped" && workout != null) {
-                val matchedExt = synced.filter { matchesPlannedActivity(title, it, external = true) }
-                val matchedMan = manual.filter { matchesPlannedActivity(title, it, external = false) }
-                if (matchedExt.isNotEmpty() || matchedMan.isNotEmpty()) {
-                    status = "logged"
-                    matchedExt.forEach { it.text("id")?.let(claimedExternal::add) }
-                    matchedMan.forEach { it.text("id")?.let(claimedManual::add) }
-                    val leadExt = matchedExt.firstOrNull()
-                    attribution = leadExt?.let(::workoutAttribution)
-                    matchedDetail = leadExt?.let { formatExternalDetails(it, locale) }
-                        ?: matchedMan.firstOrNull()?.let(::formatManualDetails)
-                    matchedActivityId = leadExt?.text("id") ?: matchedMan.firstOrNull()?.text("id")
-                }
-            } else if (kind == WorkoutKind.RUN && status != "skipped" && workout != null) {
-                val matchingRun = synced.firstOrNull { row ->
-                    val id = row.text("id")
-                    id != null && id !in claimedExternal && isExternalRun(row)
-                }
-                if (matchingRun != null) {
-                    status = "completed"
-                    matchingRun.text("id")?.let {
-                        claimedExternal.add(it)
-                        matchedActivityId = it
-                    }
-                    attribution = workoutAttribution(matchingRun)
-                    matchedDetail = formatExternalDetails(matchingRun, locale)
-                }
-            }
-
-            val action = when {
-                status in setOf("completed", "logged", "skipped") -> TodayRowAction.NONE
-                status == "in_progress" -> if (kind == WorkoutKind.RUN) TodayRowAction.RECORD else TodayRowAction.CONTINUE
-                kind == WorkoutKind.RUN -> TodayRowAction.RECORD
-                kind == WorkoutKind.ACTIVITY -> if (sportForActivityName(title) == "run") TodayRowAction.RECORD else TodayRowAction.LOG
-                else -> TodayRowAction.START
-            }
-
-            val detail = when (status) {
-                "completed" -> matchedDetail ?: run {
-                    val count = workout?.records("exercises")?.size ?: 0
-                    if (kind == WorkoutKind.LIFT && count > 0) {
-                        "Done · ${if (count == 1) "1 exercise" else "$count exercises"}"
-                    } else "Done"
-                }
-                "logged" -> matchedDetail ?: "Logged"
-                "skipped" -> "Not today"
-                "in_progress" -> workout?.let { "In progress · ${workoutSummary(it)}" } ?: "In progress"
-                else -> workout?.let(::workoutSummary) ?: "Planned"
-            }
-
-            built += AgendaEntry(
-                id = rowId,
-                title = title,
-                label = detail,
-                status = status,
-                kind = kind,
+            drafts += WorkoutRowDraft(
+                rowId = rowId,
+                sessionId = sessionId,
                 workout = workout,
+                kind = kind,
+                title = title,
                 slot = slot,
-                primary = isPrimary,
+                isPrimary = isPrimary,
                 scheduledMinutes = minutes,
-                action = action,
-                attribution = attribution,
-                activityId = matchedActivityId,
-                sportKey = when (kind) {
-                    WorkoutKind.RUN -> "run"
-                    WorkoutKind.ACTIVITY -> sportForActivityName(title)
-                    WorkoutKind.LIFT -> null
-                },
+                status = status,
+                matchedActivityId = if (status == "completed" && sessionId != null) "session:$sessionId" else null,
             )
         }
 
@@ -435,7 +406,7 @@ internal class TrainingAgenda(
             val primaryStatus = if (day.status == "projected") "planned" else day.status
             if (!(primaryStatus == "skipped" && day.workoutId == null)) {
                 val primaryId = day.primary?.text("id")
-                appendWorkout(
+                addDraft(
                     rowId = primaryId?.let { "session:$it" } ?: "primary",
                     sessionId = primaryId,
                     workoutId = day.workoutId,
@@ -449,7 +420,7 @@ internal class TrainingAgenda(
         day?.additional.orEmpty().forEach { session ->
             val slot = session.int("slot")
             val sid = session.text("id")
-            appendWorkout(
+            addDraft(
                 rowId = "session:${sid ?: slot}",
                 sessionId = sid,
                 workoutId = session.text("workout_id"),
@@ -460,7 +431,7 @@ internal class TrainingAgenda(
             )
         }
         day?.pendingExtras.orEmpty().forEach { extraId ->
-            appendWorkout(
+            addDraft(
                 rowId = "extra:$extraId",
                 sessionId = null,
                 workoutId = extraId,
@@ -469,6 +440,139 @@ internal class TrainingAgenda(
                 isPrimary = false,
             )
         }
+
+        fun bindRunMatch(draft: WorkoutRowDraft, row: JsonObject) {
+            draft.matched = true
+            draft.status = "completed"
+            row.text("id")?.let {
+                claimedExternal.add(it)
+                draft.matchedActivityId = it
+            }
+            draft.attribution = workoutAttribution(row)
+            draft.matchedDetail = formatExternalDetails(row, locale)
+        }
+
+        fun bindActivityMatch(draft: WorkoutRowDraft, matchedExt: List<JsonObject>, matchedMan: List<JsonObject>) {
+            draft.matched = true
+            draft.status = "logged"
+            matchedExt.forEach { it.text("id")?.let(claimedExternal::add) }
+            matchedMan.forEach { it.text("id")?.let(claimedManual::add) }
+            val leadExt = matchedExt.firstOrNull()
+            draft.attribution = leadExt?.let(::workoutAttribution)
+            draft.matchedDetail = leadExt?.let { formatExternalDetails(it, locale) }
+                ?: matchedMan.firstOrNull()?.let(::formatManualDetails)
+            draft.matchedActivityId = leadExt?.text("id") ?: matchedMan.firstOrNull()?.text("id")
+        }
+
+        // Pass 1: exact name/title matches first so ordering in external_activities cannot swap named runs/activities.
+        drafts.forEach { draft ->
+            if (draft.status == "skipped" || draft.workout == null) return@forEach
+            when (draft.kind) {
+                WorkoutKind.RUN -> {
+                    val namedRun = synced.firstOrNull { row ->
+                        val id = row.text("id")
+                        id != null && id !in claimedExternal && isExternalRun(row) &&
+                            matchesName(draft.title, row.text("name"))
+                    }
+                    if (namedRun != null) bindRunMatch(draft, namedRun)
+                }
+                WorkoutKind.ACTIVITY -> {
+                    val namedExt = synced.filter { row ->
+                        val id = row.text("id")
+                        id != null && id !in claimedExternal && matchesName(draft.title, row.text("name"))
+                    }
+                    val namedMan = manual.filter { row ->
+                        val id = row.text("id")
+                        id != null && id !in claimedManual && matchesName(draft.title, row.text("title"))
+                    }
+                    if (namedExt.isNotEmpty() || namedMan.isNotEmpty()) {
+                        bindActivityMatch(draft, namedExt, namedMan)
+                    }
+                }
+                WorkoutKind.LIFT -> Unit
+            }
+        }
+
+        // Pass 2: sport / arbitrary-run fallback for remaining unmatched planned rows.
+        drafts.forEachIndexed { idx, draft ->
+            if (draft.matched || draft.status == "skipped" || draft.workout == null) return@forEachIndexed
+            when (draft.kind) {
+                WorkoutKind.RUN -> {
+                    val fallbackRun = synced.firstOrNull { row ->
+                        val id = row.text("id")
+                        id != null && id !in claimedExternal && isExternalRun(row)
+                    }
+                    if (fallbackRun != null) bindRunMatch(draft, fallbackRun)
+                }
+                WorkoutKind.ACTIVITY -> {
+                    val sportId = sportForActivityName(draft.title) ?: return@forEachIndexed
+                    val hasLaterSiblingWithSameSport = drafts.drop(idx + 1).any { other ->
+                        !other.matched && other.status != "skipped" && other.workout != null &&
+                            ((other.kind == WorkoutKind.RUN && sportId == "run") ||
+                                (other.kind == WorkoutKind.ACTIVITY && sportForActivityName(other.title) == sportId))
+                    }
+                    val extMatches = synced.filter { row ->
+                        val id = row.text("id")
+                        id != null && id !in claimedExternal && matchesSport(sportId, row, external = true)
+                    }
+                    val manMatches = manual.filter { row ->
+                        val id = row.text("id")
+                        id != null && id !in claimedManual && matchesSport(sportId, row, external = false)
+                    }
+                    if (hasLaterSiblingWithSameSport) {
+                        val oneExt = extMatches.take(1)
+                        val oneMan = if (oneExt.isEmpty()) manMatches.take(1) else emptyList()
+                        if (oneExt.isNotEmpty() || oneMan.isNotEmpty()) bindActivityMatch(draft, oneExt, oneMan)
+                    } else if (extMatches.isNotEmpty() || manMatches.isNotEmpty()) {
+                        bindActivityMatch(draft, extMatches, manMatches)
+                    }
+                }
+                WorkoutKind.LIFT -> Unit
+            }
+        }
+
+        val built = drafts.map { draft ->
+            val action = when {
+                draft.status in setOf("completed", "logged", "skipped") -> TodayRowAction.NONE
+                draft.status == "in_progress" -> if (draft.kind == WorkoutKind.RUN) TodayRowAction.RECORD else TodayRowAction.CONTINUE
+                draft.kind == WorkoutKind.RUN -> TodayRowAction.RECORD
+                draft.kind == WorkoutKind.ACTIVITY -> if (sportForActivityName(draft.title) == "run") TodayRowAction.RECORD else TodayRowAction.LOG
+                else -> TodayRowAction.START
+            }
+
+            val detail = when (draft.status) {
+                "completed" -> draft.matchedDetail ?: run {
+                    val count = draft.workout?.records("exercises")?.size ?: 0
+                    if (draft.kind == WorkoutKind.LIFT && count > 0) {
+                        "Done · ${if (count == 1) "1 exercise" else "$count exercises"}"
+                    } else "Done"
+                }
+                "logged" -> draft.matchedDetail ?: "Logged"
+                "skipped" -> "Not today"
+                "in_progress" -> draft.workout?.let { "In progress · ${workoutSummary(it)}" } ?: "In progress"
+                else -> draft.workout?.let(::workoutSummary) ?: "Planned"
+            }
+
+            AgendaEntry(
+                id = draft.rowId,
+                title = draft.title,
+                label = detail,
+                status = draft.status,
+                kind = draft.kind,
+                workout = draft.workout,
+                slot = draft.slot,
+                primary = draft.isPrimary,
+                scheduledMinutes = draft.scheduledMinutes,
+                action = action,
+                attribution = draft.attribution,
+                activityId = draft.matchedActivityId,
+                sportKey = when (draft.kind) {
+                    WorkoutKind.RUN -> "run"
+                    WorkoutKind.ACTIVITY -> sportForActivityName(draft.title)
+                    WorkoutKind.LIFT -> null
+                },
+            )
+        }.toMutableList()
 
         // Planned external events (e.g. intervals.icu rides/runs) today
         day?.items.orEmpty().filter { !it.completed }.forEach { item ->
