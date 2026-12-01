@@ -100,6 +100,37 @@ class PlanEditorRulesTest {
         assertNull(clearedGoal["goal_time_s"])
         assertNull(clearedGoal["distance"])
         assertEquals("A", clearedGoal.txt("priority"))
+
+        val previewReq = buildJsonObject {
+            putJsonObject("open") { put("weeks", 8) }
+            put("today", "2026-11-30")
+            put("long_run_weekday", "sun")
+            put("unit", "km")
+        }
+        val previewRes = Json.parseToJsonElement("""{
+            "start": "2026-12-07",
+            "plan_version": 12,
+            "rules": {
+                "long_run_now_m": 10000,
+                "longest_recent_m": 10000,
+                "peak_m": 18000,
+                "easy_every": 4,
+                "taper_weeks": 1,
+                "shorten_other_runs": true,
+                "unit": "km",
+                "workout_weekday": null,
+                "style": "finish"
+            }
+        }""").jsonObject
+        val saveReq = resolveBuildSaveRequest(previewReq, previewRes, fallbackVersion = 10)
+        assertEquals("2026-12-07", saveReq.txt("start"))
+        assertEquals(10000, (saveReq["long_run_now_m"] as JsonPrimitive).int)
+        assertEquals(18000, (saveReq["peak_m"] as JsonPrimitive).int)
+        assertEquals(JsonNull, saveReq["workout_weekday"])
+        assertEquals(JsonPrimitive(true), saveReq["save"])
+        assertEquals(12, (saveReq["expected_version"] as JsonPrimitive).int)
+        assertNull(saveReq["longest_recent_m"])
+        assertNull(saveReq["style"])
     }
 
     @Test fun blockPartitionAndReorderingJumpOverSupersetsWithoutSplitting() {

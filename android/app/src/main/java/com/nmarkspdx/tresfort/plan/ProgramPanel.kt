@@ -575,6 +575,7 @@ private fun BlockBuilderSheet(
     var mode by rememberSaveable { mutableStateOf(if (existingRace != null) "event" else "open") }
     var raceName by rememberSaveable { mutableStateOf(existingRace?.name ?: "Target Race") }
     var raceDate by rememberSaveable { mutableStateOf(existingRace?.date ?: LocalDate.now().plusWeeks(12).toString()) }
+    var raceDiscipline by rememberSaveable { mutableStateOf(existingRace?.discipline ?: "running") }
     var raceDistanceKm by rememberSaveable {
         mutableStateOf(existingRace?.distanceM?.let(::formatKmInput) ?: "21.0975")
     }
@@ -586,7 +587,16 @@ private fun BlockBuilderSheet(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var previewing by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<JsonObject?>(null) }
+    var previewedRequest by remember { mutableStateOf<JsonObject?>(null) }
+    var previewGeneration by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    fun clearPreview() {
+        previewGeneration++
+        previewing = false
+        preview = null
+        previewedRequest = null
+    }
 
     if (showDatePicker) {
         val initialMillis = remember(raceDate) { runCatching { LocalDate.parse(raceDate).toEpochDay() * 86_400_000L }.getOrNull() }
@@ -597,7 +607,7 @@ private fun BlockBuilderSheet(
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { millis ->
                         raceDate = LocalDate.ofEpochDay(Math.floorDiv(millis, 86_400_000L)).toString()
-                        preview = null
+                        clearPreview()
                     }
                     showDatePicker = false
                 }) { Text("Select", color = colors.accent, fontWeight = FontWeight.Bold) }
@@ -606,7 +616,7 @@ private fun BlockBuilderSheet(
         ) { DatePicker(state = state) }
     }
 
-    fun buildRequestBody(save: Boolean): JsonObject? {
+    fun buildPreviewRequest(): JsonObject? {
         val today = LocalDate.now().toString()
         return if (mode == "open") {
             val weeks = openWeeks.trim().toIntOrNull()?.takeIf { it in 4..52 } ?: return null
@@ -615,25 +625,17 @@ private fun BlockBuilderSheet(
                 put("today", today)
                 put("long_run_weekday", longRunDay)
                 put("unit", "km")
-                if (save) {
-                    put("save", true)
-                    put("expected_version", version)
-                }
             }
         } else {
             val distM = raceDistanceKm.trim().replace(',', '.').toDoubleOrNull()?.times(1000.0)
                 ?.takeIf { it in 1000.0..1_000_000.0 } ?: return null
             val goalS = if (raceGoalTime.isBlank()) null else parseGoalTimeSeconds(raceGoalTime) ?: return null
-            if (raceName.trim().isEmpty()) return null
+            if (raceName.trim().isEmpty() || raceDiscipline.trim().isEmpty()) return null
             buildJsonObject {
-                put("race", buildRacePayload(raceName, raceDate, "running", distM, goalS, existingRace))
+                put("race", buildRacePayload(raceName, raceDate, raceDiscipline, distM, goalS, existingRace))
                 put("today", today)
                 put("long_run_weekday", longRunDay)
                 put("unit", "km")
-                if (save) {
-                    put("save", true)
-                    put("expected_version", version)
-                }
             }
         }
     }
@@ -653,7 +655,7 @@ private fun BlockBuilderSheet(
                 listOf("event" to "Train for an event", "open" to "Keep building").forEach { (id, label) ->
                     val active = mode == id
                     Surface(
-                        modifier = Modifier.weight(1f).clip(CircleShape).clickable { mode = id; preview = null; error = null },
+                        modifier = Modifier.weight(1f).clip(CircleShape).clickable { mode = id; clearPreview(); error = null },
                         shape = CircleShape,
                         color = if (active) colors.accent else colors.bg,
                         border = if (active) null else BorderStroke(1.dp, colors.surface2),
@@ -668,11 +670,32 @@ private fun BlockBuilderSheet(
             if (mode == "event") {
                 OutlinedTextField(
                     value = raceName,
-                    onValueChange = { raceName = it; preview = null },
+                    onValueChange = { raceName = it; clearPreview() },
                     label = { Text("Event name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val baseDisciplines = listOf("running" to "Running", "cycling" to "Cycling", "triathlon" to "Triathlon")
+                    val disciplineChoices = if (baseDisciplines.any { it.first == raceDiscipline }) baseDisciplines
+                    else baseDisciplines + (raceDiscipline to raceDiscipline.replaceFirstChar { it.uppercase() })
+                    disciplineChoices.forEach { (id, label) ->
+                        val active = raceDiscipline == id
+                        Surface(
+                            modifier = Modifier.clip(CircleShape).clickable { raceDiscipline = id; clearPreview() },
+                            shape = CircleShape,
+                            color = if (active) colors.accent else colors.bg,
+                            border = if (active) null else BorderStroke(1.dp, colors.surface2),
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) colors.onAccent else colors.text,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -686,7 +709,7 @@ private fun BlockBuilderSheet(
                     }
                     OutlinedTextField(
                         value = raceDistanceKm,
-                        onValueChange = { raceDistanceKm = it; preview = null },
+                        onValueChange = { raceDistanceKm = it; clearPreview() },
                         label = { Text("Distance (km)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -696,7 +719,7 @@ private fun BlockBuilderSheet(
                 val goalValid = raceGoalTime.isBlank() || parseGoalTimeSeconds(raceGoalTime) != null
                 OutlinedTextField(
                     value = raceGoalTime,
-                    onValueChange = { raceGoalTime = it; preview = null },
+                    onValueChange = { raceGoalTime = it; clearPreview() },
                     label = { Text("Goal time (H:MM:SS, optional)") },
                     singleLine = true,
                     isError = !goalValid,
@@ -705,7 +728,7 @@ private fun BlockBuilderSheet(
             } else {
                 OutlinedTextField(
                     value = openWeeks,
-                    onValueChange = { openWeeks = it; preview = null },
+                    onValueChange = { openWeeks = it; clearPreview() },
                     label = { Text("Block length (4–52 weeks)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -719,7 +742,7 @@ private fun BlockBuilderSheet(
                     WEEKDAY_KEYS.forEach { day ->
                         val active = day == longRunDay
                         Surface(
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { longRunDay = day; preview = null },
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { longRunDay = day; clearPreview() },
                             shape = RoundedCornerShape(8.dp),
                             color = if (active) colors.accent else colors.bg,
                             border = if (active) null else BorderStroke(1.dp, colors.surface2),
@@ -763,7 +786,16 @@ private fun BlockBuilderSheet(
                 }
             }
 
-            val valid = buildRequestBody(save = false) != null
+            val valid = buildPreviewRequest() != null
+            val activePreview = preview
+            val activePreviewRequest = previewedRequest
+            if (activePreview == null) {
+                Text(
+                    text = "Preview the block first to lock in its start date and progression before saving.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.muted,
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     enabled = valid && !previewing && !busy,
@@ -771,21 +803,25 @@ private fun BlockBuilderSheet(
                     border = BorderStroke(1.dp, colors.surface2),
                     modifier = Modifier.weight(1f).height(48.dp),
                     onClick = {
-                        val req = buildRequestBody(save = false) ?: return@OutlinedButton
+                        val req = buildPreviewRequest() ?: return@OutlinedButton
+                        val gen = ++previewGeneration
                         previewing = true
                         error = null
                         scope.launch {
                             try {
                                 val res = access.request("POST", "/api/plan/program/build", req).jsonObject
-                                preview = res["preview"] as? JsonObject
+                                if (gen == previewGeneration) {
+                                    preview = res["preview"] as? JsonObject
+                                    previewedRequest = req
+                                }
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: ApiException) {
-                                error = e.code?.replace('_', ' ') ?: "Couldn’t preview this block."
+                                if (gen == previewGeneration) error = e.code?.replace('_', ' ') ?: "Couldn’t preview this block."
                             } catch (_: Exception) {
-                                error = "Couldn’t preview this block. Check your connection."
+                                if (gen == previewGeneration) error = "Couldn’t preview this block. Check your connection."
                             } finally {
-                                previewing = false
+                                if (gen == previewGeneration) previewing = false
                             }
                         }
                     },
@@ -793,10 +829,12 @@ private fun BlockBuilderSheet(
                     Text(if (previewing) "Building…" else "Preview", color = colors.accent, fontWeight = FontWeight.SemiBold)
                 }
                 SignalPillButton(
-                    enabled = valid && !previewing && !busy,
+                    enabled = valid && activePreview != null && activePreviewRequest != null && !previewing && !busy,
                     modifier = Modifier.weight(1f).height(48.dp),
                     onClick = {
-                        buildRequestBody(save = true)?.let(onSave)
+                        if (activePreview != null && activePreviewRequest != null) {
+                            onSave(resolveBuildSaveRequest(activePreviewRequest, activePreview, version))
+                        }
                     },
                 ) {
                     Text("Save block", fontWeight = FontWeight.Bold)

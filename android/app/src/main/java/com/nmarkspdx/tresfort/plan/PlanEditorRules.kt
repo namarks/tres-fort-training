@@ -286,6 +286,35 @@ internal fun buildRacePayload(
     existing?.location?.takeIf { it.isNotBlank() }?.let { put("location", it) }
 }
 
+/**
+ * Resolves a block-build save request from the preview response so saving writes the exact
+ * start date, long-run progression, peak, easy cadence, taper, workout day, and plan version
+ * the member previewed—even if a new activity synced between Preview and Save.
+ */
+internal fun resolveBuildSaveRequest(
+    previewRequest: JsonObject,
+    preview: JsonObject,
+    fallbackVersion: Int,
+): JsonObject {
+    val rules = preview["rules"] as? JsonObject
+    val resolvedVersion = (preview["plan_version"] as? JsonPrimitive)?.intOrNull ?: fallbackVersion
+    return buildJsonObject {
+        previewRequest.forEach { (key, value) -> put(key, value) }
+        preview.txt("start")?.let { put("start", it) }
+        rules?.get("long_run_now_m")?.takeIf { it !is JsonNull }?.let { put("long_run_now_m", it) }
+        rules?.get("peak_m")?.takeIf { it !is JsonNull }?.let { put("peak_m", it) }
+        rules?.get("easy_every")?.takeIf { it !is JsonNull }?.let { put("easy_every", it) }
+        rules?.get("taper_weeks")?.takeIf { it !is JsonNull }?.let { put("taper_weeks", it) }
+        rules?.get("shorten_other_runs")?.takeIf { it !is JsonNull }?.let { put("shorten_other_runs", it) }
+        rules?.get("unit")?.takeIf { it !is JsonNull }?.let { put("unit", it) }
+        if (rules != null && "workout_weekday" in rules) {
+            put("workout_weekday", rules.getValue("workout_weekday"))
+        }
+        put("save", true)
+        put("expected_version", resolvedVersion)
+    }
+}
+
 // ---- Workout exercise blocks, reordering & superset/group authoring ----
 
 internal sealed class ExerciseDisplayBlock {
