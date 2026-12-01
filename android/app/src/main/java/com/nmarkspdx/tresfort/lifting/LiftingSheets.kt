@@ -313,7 +313,7 @@ internal fun EffortAndNotesSheet(
     val colors = TresFortTheme.colors
     var rpe by rememberSaveable { mutableStateOf(initialRpe) }
     var note by rememberSaveable { mutableStateOf(initialNote) }
-    val validRpe = rpe.isBlank() || rpe.toDoubleOrNull()?.let { it in 1.0..10.0 } == true
+    val validRpe = rpe.isBlank() || parseLoadInput(rpe)?.let { it in 1.0..10.0 } == true
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
         Column(
@@ -366,7 +366,13 @@ internal fun EffortAndNotesSheet(
                     Text("Clear", color = colors.muted)
                 }
                 Spacer(Modifier.weight(1f))
-                SignalPillButton(onClick = { onApply(rpe.trim(), note.trim()) }, enabled = validRpe) {
+                SignalPillButton(
+                    onClick = {
+                        val canonicalRpe = parseLoadInput(rpe)?.let(::formatCanonicalNumber).orEmpty()
+                        onApply(canonicalRpe, note.trim())
+                    },
+                    enabled = validRpe,
+                ) {
                     Text("Save for next set", fontWeight = FontWeight.Bold)
                 }
             }
@@ -388,9 +394,9 @@ internal fun DirectNumberSheet(
     val colors = TresFortTheme.colors
     var text by rememberSaveable { mutableStateOf(initialValue) }
     val valid = if (allowDecimal) {
-        text.toDoubleOrNull()?.let { it.isFinite() && (allowNegative || it >= 0.0) } == true
+        parseLoadInput(text)?.let { allowNegative || it >= 0.0 } == true
     } else {
-        text.toIntOrNull()?.let { it > 0 } == true
+        text.trim().toIntOrNull()?.let { it > 0 } == true
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
@@ -417,7 +423,15 @@ internal fun DirectNumberSheet(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("Cancel", color = colors.accent) }
                 Spacer(Modifier.width(8.dp))
-                SignalPillButton(onClick = { onApply(text.trim()) }, enabled = valid) {
+                SignalPillButton(
+                    onClick = {
+                        val canonical = if (allowDecimal) {
+                            parseLoadInput(text)?.let(::formatCanonicalNumber) ?: text.trim()
+                        } else text.trim()
+                        onApply(canonical)
+                    },
+                    enabled = valid,
+                ) {
                     Text("Set value", fontWeight = FontWeight.Bold)
                 }
             }
@@ -439,16 +453,19 @@ internal fun EditSetSheet(
     val field = if (timed) "duration_s" else "reps"
     var amount by rememberSaveable { mutableStateOf(row.string(field).orEmpty()) }
     var weight by rememberSaveable {
-        mutableStateOf(row.number("weight")?.let(::formatLoadNumber).orEmpty())
+        mutableStateOf(row.number("weight")?.let(::formatCanonicalNumber).orEmpty())
     }
-    var effort by rememberSaveable { mutableStateOf(row.string("rpe").orEmpty()) }
+    var effort by rememberSaveable { mutableStateOf(row.number("rpe")?.let(::formatCanonicalNumber).orEmpty()) }
     var notes by rememberSaveable { mutableStateOf(row.string("notes").orEmpty()) }
     var removing by rememberSaveable { mutableStateOf(false) }
 
+    val parsedAmount = amount.trim().toIntOrNull()
+    val parsedWeight = parseLoadInput(weight)
+    val parsedEffort = parseLoadInput(effort)
     val valid = removing || (
-        (amount.toIntOrNull() ?: 0) > 0 &&
-            weight.toDoubleOrNull()?.isFinite() == true &&
-            (effort.isBlank() || effort.toDoubleOrNull()?.let { it in 1.0..10.0 } == true)
+        (parsedAmount ?: 0) > 0 &&
+            parsedWeight != null &&
+            (effort.isBlank() || parsedEffort?.let { it in 1.0..10.0 } == true)
         )
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
@@ -535,9 +552,9 @@ internal fun EditSetSheet(
                             if (removing) {
                                 put("deleted", true)
                             } else {
-                                put(field, amount.toInt())
-                                put("weight", weight.toDouble())
-                                put("rpe", effort.toDoubleOrNull()?.let(::JsonPrimitive) ?: JsonNull)
+                                put(field, requireNotNull(parsedAmount))
+                                put("weight", requireNotNull(parsedWeight))
+                                put("rpe", parsedEffort?.let(::JsonPrimitive) ?: JsonNull)
                                 put("notes", notes.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull)
                             }
                         })

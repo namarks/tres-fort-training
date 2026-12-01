@@ -52,7 +52,7 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
 
     fun watch(changed: () -> Unit): () -> Unit {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, entry ->
-            if (entry == key || entry == null) changed()
+            if (entry == key || entry == attemptedKey || entry == null) changed()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -80,6 +80,21 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
         if (next == current) current else save(next)
     }
 
+    fun editPendingLog(identity: String, setId: String, fields: JsonObject): LiftJournal = synchronized(lock) {
+        val current = requireNotNull(decode()).also { check(it.identity == identity) { "The saved workout changed." } }
+        val persistedAttempted = attemptedOpIds()
+        val next = current.editPendingLog(setId, fields, persistedAttempted)
+        require(next.identity == identity)
+        if (next == current) current else save(next)
+    }
+
+    private fun nextOperationForDelivery(identity: String): Pair<LiftJournal, LiftOperation>? = synchronized(lock) {
+        val journal = decode()?.takeIf { it.identity == identity } ?: return null
+        val operation = journal.operations.firstOrNull() ?: return null
+        if (operation.action == "log") markAttempted(operation.id)
+        journal to operation
+    }
+
     fun forget(identity: String) = synchronized(lock) {
         check(decode()?.identity == identity)
         check(prefs.edit().remove(key).remove(attemptedKey).commit()) { "Could not remove the local workout." }
@@ -87,9 +102,7 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
 
     suspend fun drain(identity: String, request: LiftRequest) = delivery.withLock {
         while (true) {
-            val journal = read()?.takeIf { it.identity == identity } ?: break
-            val operation = journal.operations.firstOrNull() ?: break
-            if (operation.action == "log") markAttempted(operation.id)
+            val (journal, operation) = nextOperationForDelivery(identity) ?: break
             val result = try { deliver(journal, operation, request) }
             catch (conflict: ApiException) {
                 if (conflict.status != 409 || operation.action !in setOf("correct", "finish")) throw conflict

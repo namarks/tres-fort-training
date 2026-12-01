@@ -176,6 +176,12 @@ class OfflineLiftingJourneyTest {
             }
             awaitText("Synthetic acknowledgement lost")
             assertEquals(listOf(originalSet), requireNotNull(store.read()).operations)
+            assertTrue(
+                "Transmitted set must be rejected atomically by LiftStore.editPendingLog",
+                runCatching {
+                    store.editPendingLog(original.identity, originalSet.id, buildJsonObject { put("reps", 99) })
+                }.isFailure,
+            )
             compose.onNodeWithText("Retry sync").performScrollTo().performClick()
             compose.waitUntil(10_000) { store.read()?.operations?.isEmpty() == true }
             compose.runOnIdle {

@@ -344,4 +344,24 @@ class LiftJournalTest {
         val freestyle = filterExerciseCatalog(catalog, query = "ham", excludeExerciseId = null, requireTimed = null)
         assertEquals(listOf("ex_rdl"), freestyle.map { it.id() })
     }
+
+    @Test fun canonicalLoadFormattingAndParsingWorkUnderDecimalCommaLocale() {
+        val original = Locale.getDefault()
+        Locale.setDefault(Locale.GERMANY)
+        try {
+            assertEquals("2.5", formatCanonicalNumber(2.5))
+            assertEquals("20", formatCanonicalNumber(20.0))
+            assertEquals("-12.5", formatCanonicalNumber(-12.5))
+            assertEquals(2.5, parseLoadInput("2.5"))
+            assertEquals(2.5, parseLoadInput("2,5"))
+            assertEquals(-12.5, parseLoadInput("-12,5"))
+            assertNull(parseLoadInput("1,2,3"))
+            assertNull(parseLoadInput(""))
+            // Display stays localized while canonical state remains dot-decimal and parseable.
+            assertEquals("2,5", formatLoadNumber(2.5, Locale.GERMANY))
+            assertEquals(2.5, parseLoadInput(formatCanonicalNumber(2.5)))
+        } finally {
+            Locale.setDefault(original)
+        }
+    }
 }

@@ -19,6 +19,17 @@ internal fun JsonObject.timed() = this["target_duration_s"]?.let { it !is JsonNu
 internal fun JsonObject.id() = requireNotNull(string("id"))
 internal fun newId(): String = UUID.randomUUID().toString()
 
+internal fun formatCanonicalNumber(value: Double): String = formatLoadNumber(value, Locale.ROOT)
+
+internal fun parseLoadInput(text: String): Double? {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return null
+    val normalized = if ('.' !in trimmed && trimmed.count { it == ',' } == 1) {
+        trimmed.replace(',', '.')
+    } else trimmed
+    return normalized.toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
 internal fun formatLoadNumber(value: Double, locale: Locale = Locale.getDefault()): String {
     val nf = NumberFormat.getNumberInstance(locale).apply {
         isGroupingUsed = false

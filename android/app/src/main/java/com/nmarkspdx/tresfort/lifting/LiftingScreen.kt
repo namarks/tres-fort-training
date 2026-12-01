@@ -200,6 +200,18 @@ fun LiftingScreen(
         }
     }
 
+    fun editPendingSet(setId: String, fields: JsonObject) {
+        val saved = entry ?: return
+        try {
+            val latest = store.editPendingLog(saved.identity, setId, fields)
+            entry = latest
+            attemptedOpIds = runCatching { store.attemptedOpIds() }.getOrDefault(emptySet())
+        } catch (e: Exception) {
+            attemptedOpIds = runCatching { store.attemptedOpIds() }.getOrDefault(emptySet())
+            problem = e.localizedMessage ?: "This set is syncing and cannot be changed yet."
+        }
+    }
+
     val saved = entry
     BackHandler(enabled = saved?.finished == true) {
         saved?.let { runCatching { store.forget(it.identity) } }
@@ -412,6 +424,7 @@ fun LiftingScreen(
                         canSwap = !syncing && pending == 0 && saved.sessionId != null && !saved.freestyle && loadExercises != null,
                         loadExercises = loadExercises,
                         edit = { queue, change -> edit(queue, change) },
+                        editPendingSet = { setId, fields -> editPendingSet(setId, fields) },
                         onOpenFinish = { showFinishSheet = true },
                         swap = { slotId, replacementId ->
                             swapping = true
@@ -727,6 +740,7 @@ private fun RunnerControls(
     canSwap: Boolean,
     loadExercises: (suspend () -> List<JsonObject>)?,
     edit: EditLift,
+    editPendingSet: (String, JsonObject) -> Unit,
     onOpenFinish: () -> Unit,
     swap: (String, String) -> Unit,
 ) {
@@ -846,15 +860,15 @@ private fun RunnerControls(
         }
 
         val defaultAmount = (ex.long("target_duration_s") ?: ex.long("target_reps") ?: 1L).toString()
-        val defaultWeight = formatLoadNumber(ex.number("target_weight") ?: 0.0)
+        val defaultWeight = formatCanonicalNumber(ex.number("target_weight") ?: 0.0)
         val amountText = saved.drafts["$prefix/amount"] ?: defaultAmount
         val weightText = saved.drafts["$prefix/weight"] ?: defaultWeight
         val effortText = saved.drafts["$prefix/rpe"].orEmpty()
         val noteText = saved.drafts["$prefix/note"].orEmpty()
 
         val amountValue = amountText.toIntOrNull()
-        val weightValue = weightText.toDoubleOrNull()
-        val rpeValue = effortText.toDoubleOrNull()
+        val weightValue = parseLoadInput(weightText)
+        val rpeValue = parseLoadInput(effortText)
         val valid = amountValue != null && amountValue > 0 &&
             weightValue != null && weightValue.isFinite() &&
             (weightValue >= 0 || allowNegative) &&
@@ -944,11 +958,11 @@ private fun RunnerControls(
                         incrementLabel = "Increase weight",
                         onDecrement = {
                             val base = weightValue ?: 0.0
-                            draft("$prefix/weight", formatLoadNumber(stepWeight(base, -1, unit, allowNegative)))
+                            draft("$prefix/weight", formatCanonicalNumber(stepWeight(base, -1, unit, allowNegative)))
                         },
                         onIncrement = {
                             val base = weightValue ?: 0.0
-                            draft("$prefix/weight", formatLoadNumber(stepWeight(base, +1, unit, allowNegative)))
+                            draft("$prefix/weight", formatCanonicalNumber(stepWeight(base, +1, unit, allowNegative)))
                         },
                         onEditDirect = { directInput = "weight" },
                     )
@@ -1474,7 +1488,7 @@ private fun RunnerControls(
             onSave = { fields ->
                 editingRow = null
                 if (isPendingOffline) {
-                    edit(false) { it.editPendingLog(rowId, fields, attemptedOpIds) }
+                    editPendingSet(rowId, fields)
                 } else {
                     edit(true) { it.correct(row, fields) }
                 }
