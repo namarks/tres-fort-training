@@ -1,6 +1,6 @@
 # Tres Fort on Android
 
-Slug: android-app · Status: active · Updated: 2026-11-30 · Theme: platform
+Slug: android-app · Status: active · Updated: 2026-12-01 · Theme: platform
 
 ## Goal
 
@@ -178,10 +178,15 @@ build and test it; no Mac or self-hosted runner is involved.
 - [ ] **P6 — Run recorder**
   - PR #48 wired the foreground recording service, local recovery, TCX upload
     and optional Health Connect export.
-  - Remaining for P6: Doze/WakeLock-safe timing for step countdowns and
-    recovery HR windows, throttling 1-second SQLite checkpoint writes, Look C
-    live run HUD and splits, encrypting local run storage, and real-device
-    GPS + Bluetooth heart-rate strap verification with the screen locked.
+  - Hardening and Look C pass: added partial `PowerManager.WakeLock` while
+    actively recording or in recovery HR, throttled 1-second SQLite checkpoint
+    writes via `RunCheckpointPolicy` while publishing live 1s state over
+    `StateFlow`, encrypted local `RunStore` v2 `runs.body` and `points_enc`
+    rows via AndroidKeyStore AES-GCM (`SessionStorage`), and rebuilt
+    `RunRecorderScreen` with Look C's navy live HUD, 52sp JetBrains Mono clock,
+    step cue card, live recovery HR, and splits.
+  - Remaining for P6: real-device GPS, Doze, and Bluetooth heart-rate strap
+    verification with the screen locked on a personal Android phone.
   - A foreground location service (Kotlin, independent of the screen)
     records GPS with auto-pause, a Bluetooth
     heart-rate strap (standard heart-rate service), planned steps with
@@ -192,9 +197,19 @@ build and test it; no Mac or self-hosted runner is involved.
 - [ ] **P7 — The rest of the app**
   - PR #48 wired member settings, group feeds and invites, provider connection
     confirmation, coach approvals, reminders, a widget, reports and deletion.
-  - Remaining for P7: profile/units/thresholds settings, group member list,
-    stats and leave-group, local storage encryption consistency, and App
-    Links verification with the installed build's certificate.
+  - Look C Member, Group & local encryption pass: unified AndroidKeyStore
+    AES-GCM local encryption (`SessionStorage.sealText`/`openText`) across
+    `LiftStore`, `RunStore`, and pending `PlanScreen` edits (migrating legacy
+    plaintext transparently); rebuilt `MemberScreen` with display name editing
+    (`PATCH /api/me/profile`) and Athlete Thresholds (`GET/POST/DELETE
+    /api/me/thresholds` + intervals.icu suggestions); rebuilt `GroupPanel` with
+    Look C `Feed`, `Stats` (`7d`/`14d`/`30d` preserving `source_attribution`),
+    and `Members` (`GET /api/groups/:id`, per-group nickname via
+    `PATCH /api/groups/:id/members/me`, and leave-group via
+    `DELETE /api/groups/:id/members/me`).
+  - Remaining for P7: live App Links verification with the installed build's
+    certificate and provider OAuth / coach approval checks against the deployed
+    API on a personal Android device.
   - Groups (feed, invites through App Links), connections (intervals.icu and
     WHOOP; Garmin no earlier than 2026-12-08 and behind the same switch as
     iOS), approving an AI coach connection from the phone, reminders,
@@ -239,15 +254,12 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@agent):** Finish the Look C shell, theme, and Today/Calendar pass (P2)
-and verify screenshots on the API 35 emulator, then follow with focused PRs for
-the Look C lifting runner (P3), Activity/Health Connect and backend actor fixes
-(P4), Plan pickers/blocks (P5), and Run Recorder Doze hardening plus Member/Groups
-completion (P6–P7).
-**Then (@owner):** Approve migrations 0079–0080 and the API/web/website
-deployments for live Google sign-in and account-linking checks, review emulator
-and device results, choose a Play Console account, and approve each Play
-distribution step.
+**Now (@owner):** Approve migrations 0079–0080 and the API/web/website
+deployments for live Google sign-in and account-linking checks, then run the
+remaining hardware and live-API acceptance checks on a personal Android device
+(Google sign-in, Health Connect permissions/routes, locked-screen rest alerts,
+outdoor GPS/Doze + BLE heart-rate strap, App Links) before choosing a Play
+Console account and authorizing Play uploads.
 
 ## Notes / open questions
 

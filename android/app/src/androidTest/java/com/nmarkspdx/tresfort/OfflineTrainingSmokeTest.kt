@@ -131,6 +131,19 @@ class OfflineTrainingSmokeTest {
             compose.onNodeWithText("Block").performClick()
             awaitText("GOAL EVENT")
             compose.onNodeWithText("Build a training block").assertExists()
+
+            // Verify Look C Group tab and Account/Profile/Thresholds screen offline
+            compose.onNode(hasText("Group") and hasClickAction()).performClick()
+            awaitText("PRIVATE GROUPS")
+            compose.onNodeWithText("CREATE OR JOIN").assertExists()
+            compose.onNodeWithText("SAFETY").assertExists()
+            capture("synthetic-group.png")
+
+            compose.onNodeWithContentDescription("Account").performClick()
+            awaitText("PROFILE")
+            compose.onNodeWithText("ATHLETE THRESHOLDS").assertExists()
+            compose.onNodeWithText("+ Add").assertExists()
+            capture("synthetic-account.png")
         }
     }
 

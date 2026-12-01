@@ -2,6 +2,7 @@ package com.nmarkspdx.tresfort.lifting
 
 import android.content.Context
 import com.nmarkspdx.tresfort.ApiException
+import com.nmarkspdx.tresfort.SessionStorage
 import java.security.MessageDigest
 import java.time.LocalDate
 import kotlinx.coroutines.sync.Mutex
@@ -13,10 +14,14 @@ typealias LiftRequest = suspend (method: String, path: String, body: JsonObject?
 /** The journal and its outbox advance in one synchronous durable commit. No network reply writes
  * an old in-memory journal back over a later tap, a new attempt or a different member. */
 internal class LiftStore(context: Context, val scope: LiftScope) {
-    private val prefs = context.applicationContext.getSharedPreferences(accountFile(scope.account), Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(accountFile(scope.account), Context.MODE_PRIVATE)
+    private val storage = SessionStorage(appContext)
     private val key = "${scope.date}/${scope.slot}"
+    private val aad = "lift:${scope.account}:${scope.date}:${scope.slot}"
     private val attemptedKey = "attempted|${scope.date}|${scope.slot}"
-    private fun decode() = prefs.getString(key, null)?.let { envelope ->
+    private fun decode() = prefs.getString(key, null)?.let { stored ->
+        val envelope = storage.openText(aad, stored)
         val split = envelope.indexOf('\n')
         check(split == 64) { "The saved workout could not be verified." }
         val raw = envelope.substring(split + 1)
@@ -60,7 +65,8 @@ internal class LiftStore(context: Context, val scope: LiftScope) {
     private fun save(journal: LiftJournal): LiftJournal {
         require(journal.scope == scope)
         val raw = Json.encodeToString(LiftJournal.serializer(), journal)
-        val edit = prefs.edit().putString(key, digest(raw) + "\n" + raw)
+        val sealed = storage.sealText(aad, digest(raw) + "\n" + raw)
+        val edit = prefs.edit().putString(key, sealed)
         // Only consuming the confirmed slot in an actual runner clears its creation receipt.
         val extra = extraKey(scope.date, journal.workout.id())
         if (scope.slot > 0 && journal.sessionId != null && prefs.getString(extra, null) == journal.sessionId) edit.remove(extra)
