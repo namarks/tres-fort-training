@@ -364,4 +364,50 @@ class LiftJournalTest {
             Locale.setDefault(original)
         }
     }
+
+    @Test fun resumingFreestyleRestoresCatalogModalityAndSupportsAssistedLoads() {
+        val freestyleSession = buildJsonObject {
+            put("id", "free-assisted"); put("user_id", scope.account); put("date", scope.date); put("slot", 0)
+            put("status", "in_progress"); put("workout_id", JsonNull); put("plan_id", "plan")
+            put("kind", "freestyle"); put("attempt", 0); put("updated_at", 50)
+        }
+        val assistedSet = buildJsonObject {
+            put("id", "s-assist"); put("user_id", scope.account); put("session_id", "free-assisted")
+            put("exercise_id", "ex_pullup"); put("reps", 6); put("weight", -25.0); put("weight_unit", "lb")
+            put("is_timed", false); put("is_warmup", false); put("logged_at", 100); put("updated_at", 100)
+        }
+        val pullupCatalog = buildJsonObject {
+            put("id", "ex_pullup"); put("name", "Pull-Up"); put("modality", "bw"); put("laterality", "bilateral")
+        }
+
+        // 1. Resuming with catalog metadata restores exact modality and name.
+        val withCatalog = LiftJournal.startFreestyle(
+            scope = scope,
+            planId = "plan",
+            version = 5,
+            session = freestyleSession,
+            sets = listOf(assistedSet),
+            certified = true,
+            catalogById = mapOf("ex_pullup" to pullupCatalog),
+        )
+        val catalogSlot = withCatalog.slots.single()
+        assertEquals("bw", catalogSlot.string("exercise_modality"))
+        assertEquals("Pull-Up", catalogSlot.string("exercise_name"))
+        assertEquals(-25.0, withCatalog.log("ex_pullup", 6, -25.0, null, 200L).operations.single().body.number("weight"))
+
+        // 2. Resuming offline without catalog still infers bw for assisted loads, and re-selecting from catalog upgrades metadata.
+        val offlineResumed = LiftJournal.startFreestyle(
+            scope = scope,
+            planId = "plan",
+            version = 5,
+            session = freestyleSession,
+            sets = listOf(assistedSet),
+            certified = true,
+        )
+        assertEquals("bw", offlineResumed.slots.single().string("exercise_modality"))
+        assertEquals(-20.0, offlineResumed.log("ex_pullup", 8, -20.0, null, 300L).operations.single().body.number("weight"))
+        val upgraded = offlineResumed.addFreestyleExercise(pullupCatalog)
+        assertEquals("Pull-Up", upgraded.slots.single().string("exercise_name"))
+        assertEquals("bilateral", upgraded.slots.single().string("exercise_laterality"))
+    }
 }

@@ -338,15 +338,41 @@ fun LiftingScreen(
                             }
                         },
                         onResumeFreestyle = {
-                            try {
-                                entry = store.start(
-                                    LiftJournal.startFreestyle(scope, planId, planVersion, session, sets, certified)
-                                )
-                                mountedIdentity = entry?.identity
-                                wake.trySend(Unit)
-                                problem = null
-                            } catch (_: Exception) {
-                                problem = "This freestyle workout could not be opened. Refresh and try again."
+                            if (!syncing) tasks.launch {
+                                syncing = true
+                                try {
+                                    val catalogById = if (loadExercises != null) {
+                                        try {
+                                            loadExercises()
+                                                .mapNotNull { row -> row.string("id")?.let { it to row } }
+                                                .toMap()
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            emptyMap()
+                                        }
+                                    } else emptyMap()
+                                    entry = store.start(
+                                        LiftJournal.startFreestyle(
+                                            scope = scope,
+                                            planId = planId,
+                                            version = planVersion,
+                                            session = session,
+                                            sets = sets,
+                                            certified = certified,
+                                            catalogById = catalogById,
+                                        )
+                                    )
+                                    mountedIdentity = entry?.identity
+                                    wake.trySend(Unit)
+                                    problem = null
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    problem = "This freestyle workout could not be opened. Refresh and try again."
+                                } finally {
+                                    syncing = false
+                                }
                             }
                         },
                         onChooseFirstFreestyleExercise = { showFreestyleStartPicker = true },

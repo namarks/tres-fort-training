@@ -329,7 +329,20 @@ internal data class LiftJournal(
         require(freestyle && !closing)
         val exId = exercise.id()
         val existing = slots.firstOrNull { it.string("exercise_id") == exId }
-        if (existing != null) return focus(existing.id())
+        if (existing != null) {
+            val modality = exercise.string("modality") ?: existing.string("exercise_modality") ?: "weight"
+            val refreshed = JsonObject(
+                existing + buildJsonObject {
+                    exercise.string("name")?.let { put("exercise_name", it) }
+                    put("exercise_modality", modality)
+                    exercise.string("laterality")?.let { put("exercise_laterality", it) }
+                    exercise.string("load_mode")?.let { put("exercise_load_mode", it) }
+                }
+            )
+            val updatedSlots = slots.map { if (it.id() == existing.id()) refreshed else it }
+            val updatedWorkout = JsonObject(workout + ("exercises" to JsonArray(updatedSlots)))
+            return copy(workout = updatedWorkout).focus(existing.id())
+        }
         val nextSlot = freestyleSlotFromCatalog(exercise, slots.size, previous)
         val updatedWorkout = JsonObject(workout + ("exercises" to JsonArray(slots + nextSlot)))
         return copy(workout = updatedWorkout, focusedSlotId = nextSlot.id(), timedUntil = 0)
@@ -572,6 +585,7 @@ internal data class LiftJournal(
             sets: List<JsonObject>,
             certified: Boolean,
             initialSlots: List<JsonObject> = emptyList(),
+            catalogById: Map<String, JsonObject> = emptyMap(),
         ): LiftJournal {
             require(certified && planId.isNotBlank() && version > 0 && (scope.slot == 0 || session != null))
             val observedAttempt = if (session == null) 0 else requireNotNull(session.long("attempt"))
@@ -581,25 +595,41 @@ internal data class LiftJournal(
                 session.string("kind") == "freestyle"))
             // Preserve exercises from any sets already logged in this freestyle session.
             val inferredSlots = if (initialSlots.isNotEmpty()) initialSlots else {
-                sets.filter { it.long("deleted_at") == null }
+                val activeSets = sets.filter { it.long("deleted_at") == null }
+                activeSets
                     .mapNotNull { it.string("exercise_id") }
                     .distinct()
                     .mapIndexed { idx, exId ->
-                        val sample = sets.last { it.string("exercise_id") == exId && it.long("deleted_at") == null }
+                        val exSets = activeSets.filter { it.string("exercise_id") == exId }
+                        val sample = exSets.last()
+                        val catalog = catalogById[exId]
+                        val timed = sample.flag("is_timed") ||
+                            catalog?.string("modality") in setOf("timed", "cardio")
+                        val hasNegativeLoad = exSets.any { (it.number("weight") ?: 0.0) < 0.0 }
+                        val modality = catalog?.string("modality") ?: when {
+                            timed -> "timed"
+                            hasNegativeLoad -> "bw"
+                            else -> "weight"
+                        }
                         buildJsonObject {
                             put("id", exId)
                             put("exercise_id", exId)
-                            put("exercise_name", exId.removePrefix("ex_").replace('_', ' ').replaceFirstChar { it.titlecase() })
+                            put(
+                                "exercise_name",
+                                catalog?.string("name")
+                                    ?: exId.removePrefix("ex_").replace('_', ' ').replaceFirstChar { it.titlecase() },
+                            )
                             put("order_index", idx)
                             put("target_sets", 1)
-                            val timed = sample.flag("is_timed")
                             put("target_reps", if (timed) 1 else (sample.long("reps") ?: 8).coerceAtLeast(1))
                             if (timed) put("target_duration_s", (sample.long("duration_s") ?: 30).coerceAtLeast(1))
                             put("target_weight", sample.number("weight") ?: 0.0)
                             put("target_weight_unit", sample.string("weight_unit") ?: "lb")
                             put("rest_seconds", 120)
                             put("is_warmup", false)
-                            put("exercise_modality", if (timed) "timed" else "weight")
+                            put("exercise_modality", modality)
+                            catalog?.string("laterality")?.let { put("exercise_laterality", it) }
+                            catalog?.string("load_mode")?.let { put("exercise_load_mode", it) }
                         }
                     }
             }
