@@ -64,7 +64,7 @@ and license text accompany their copies:
 
 | Copy | Bebas Neue | JetBrains Mono |
 | --- | --- | --- |
-| Android | [OFL-BebasNeue.txt](android/app/src/main/assets/licenses/OFL-BebasNeue.txt) | — |
+| Android | [OFL-BebasNeue.txt](android/app/src/main/assets/licenses/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](android/app/src/main/assets/licenses/OFL-JetBrainsMono.txt) |
 | iOS | [OFL-BebasNeue.txt](ios/TresFort/Fonts/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](ios/TresFort/Fonts/OFL-JetBrainsMono.txt) |
 | Web app | [OFL-BebasNeue.txt](web/public/assets/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](web/public/assets/OFL-JetBrainsMono.txt) |
 | Website | [OFL-BebasNeue.txt](website/public/assets/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](website/public/assets/OFL-JetBrainsMono.txt) |

@@ -15,6 +15,6 @@ For sign-in on a device, register an Android OAuth client for `com.nmarkspdx.tre
 
 The `core` JVM tests read shared fixtures from `ios/TresFortTests/Fixtures/`. On a host with emulator acceleration, run `./check.sh emulator` for the clean-install Google sign-in screen and the signed-in offline Today and Calendar journey. Android Test Orchestrator starts a fresh process for each case. This test build removes Internet permission, and the offline journey seeds synthetic account data through the app’s encrypted snapshot format. The nightly and manually dispatched release checks run this on a Linux runner. Live sign-in uses a Google account and a registered certificate. Health Connect, GPS, and Bluetooth require separate acceptance on an Android device.
 
-The Gradle wrapper scripts and JAR come from Gradle's `v8.13.0` tag. Their license is in [gradle/wrapper/LICENSE.txt](gradle/wrapper/LICENSE.txt). Bebas Neue is bundled with its [Open Font License](app/src/main/assets/licenses/OFL-BebasNeue.txt).
+The Gradle wrapper scripts and JAR come from Gradle's `v8.13.0` tag. Their license is in [gradle/wrapper/LICENSE.txt](gradle/wrapper/LICENSE.txt). Bebas Neue and JetBrains Mono are bundled with their Open Font Licenses ([OFL-BebasNeue.txt](app/src/main/assets/licenses/OFL-BebasNeue.txt), [OFL-JetBrainsMono.txt](app/src/main/assets/licenses/OFL-JetBrainsMono.txt)).
 
 See [Preparing a Google Play candidate](release/README.md) for the draft listing, signing inputs, verification and test-track steps.

@@ -16,15 +16,74 @@ import com.nmarkspdx.tresfort.reminders.ReminderSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class Page(val label: String) {
-    GROUPS("Groups"), CONNECTIONS("Connections"), ACCOUNT("Account"), REPORT("Support")
+private enum class AccountPage(val label: String) {
+    ACCOUNT("Account"), CONNECTIONS("Connections"), REPORT("Support")
 }
 
+private fun formatMemberError(e: ApiException): String = when (e.code) {
+    "already_member" -> "You already belong to this group."
+    "expired", "used", "request_expired_or_used" -> "This request is no longer available."
+    "rate_limited" -> "Too many requests today. Please try again later."
+    else -> "The service couldn’t confirm the request (HTTP ${e.status})."
+}
+
+/** Top-level Group tab in Look C navigation. */
 @Composable
-fun MemberScreen(access: MemberAccess, incoming: Uri?, onLinkHandled: () -> Unit, onSignOut: () -> Unit,
-                 deletionPending: Boolean, deleteAccount: suspend () -> Unit) {
+fun GroupTabScreen(
+    access: MemberAccess,
+    incoming: Uri?,
+    onLinkHandled: () -> Unit,
+) {
     key(access) {
-        var page by rememberSaveable { mutableStateOf(Page.ACCOUNT) }
+        var pendingUri by rememberSaveable(access.accountId) { mutableStateOf<String?>(null) }
+        val invite = remember(pendingUri) { pendingUri?.let(::parseMemberLink) as? MemberLink.Invite }
+        var message by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        val action: MemberAction = { operation ->
+            if (!busy) {
+                busy = true
+                message = ""
+                scope.launch {
+                    try { operation() }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: ApiException) { message = formatMemberError(e) }
+                    catch (_: Exception) { message = "Couldn’t confirm the request. Check your connection and try again." }
+                    finally { busy = false }
+                }
+            }
+        }
+        LaunchedEffect(incoming) {
+            if (incoming != null) {
+                val checked = parseMemberLink(incoming.toString())
+                if (checked is MemberLink.Invite) {
+                    pendingUri = incoming.toString()
+                    onLinkHandled()
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+            GroupPanel(access, invite, action, busy) { pendingUri = null }
+        }
+    }
+}
+
+/** Account, reminders, provider connections, coach approval, and support screen. */
+@Composable
+fun MemberScreen(
+    access: MemberAccess,
+    incoming: Uri?,
+    onLinkHandled: () -> Unit,
+    onSignOut: () -> Unit,
+    deletionPending: Boolean,
+    deleteAccount: suspend () -> Unit,
+) {
+    key(access) {
+        var page by rememberSaveable { mutableStateOf(AccountPage.ACCOUNT) }
         var pendingUri by rememberSaveable(access.accountId) { mutableStateOf<String?>(null) }
         val link = remember(pendingUri) { pendingUri?.let(::parseMemberLink) }
         var message by remember { mutableStateOf("") }
@@ -38,57 +97,54 @@ fun MemberScreen(access: MemberAccess, incoming: Uri?, onLinkHandled: () -> Unit
                 scope.launch {
                     try { operation() }
                     catch (e: CancellationException) { throw e }
-                    catch (e: ApiException) {
-                        message = when (e.code) {
-                            "already_member" -> "You already belong to this group."
-                            "expired", "used", "request_expired_or_used" -> "This request is no longer available."
-                            "rate_limited" -> "Too many requests today. Please try again later."
-                            else -> "The service couldn’t confirm the request (HTTP ${e.status})."
-                        }
-                    } catch (_: Exception) {
-                        message = "Couldn’t confirm the request. Check your connection and try again."
-                    } finally { busy = false }
+                    catch (e: ApiException) { message = formatMemberError(e) }
+                    catch (_: Exception) { message = "Couldn’t confirm the request. Check your connection and try again." }
+                    finally { busy = false }
                 }
             }
         }
         LaunchedEffect(incoming) {
             if (incoming != null) {
                 val checked = parseMemberLink(incoming.toString())
-                pendingUri = incoming.toString().takeIf { checked != null }
-                page = when (checked) {
-                    is MemberLink.Invite -> Page.GROUPS
-                    is MemberLink.Coach, is MemberLink.Connection -> Page.CONNECTIONS
-                    null -> page
+                if (checked is MemberLink.Coach || checked is MemberLink.Connection) {
+                    pendingUri = incoming.toString()
+                    page = AccountPage.CONNECTIONS
+                    onLinkHandled()
                 }
-                onLinkHandled()
             }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (message.isNotEmpty()) Text(message)
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
             if (!deletionPending) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Page.entries.forEach { choice ->
-                        FilterChip(selected = page == choice, enabled = !busy,
-                            onClick = { pendingUri = null; page = choice; message = "" }, label = { Text(choice.label) })
+                    AccountPage.entries.forEach { choice ->
+                        FilterChip(
+                            selected = page == choice,
+                            enabled = !busy,
+                            onClick = { pendingUri = null; page = choice; message = "" },
+                            label = { Text(choice.label) },
+                        )
                     }
                 }
             }
-            when (if (deletionPending) Page.ACCOUNT else page) {
-                Page.GROUPS -> GroupPanel(access, link as? MemberLink.Invite, action, busy) { pendingUri = null }
-                Page.CONNECTIONS -> {
+            when (if (deletionPending) AccountPage.ACCOUNT else page) {
+                AccountPage.CONNECTIONS -> {
                     val coach = link as? MemberLink.Coach
                     if (coach != null) CoachPanel(access, coach.request, { pendingUri = null }, action, busy)
                     else ConnectionsPanel(access, link as? MemberLink.Connection, { pendingUri = null }, action, busy)
                 }
-                Page.REPORT -> ReportPanel(access, action, busy)
-                Page.ACCOUNT -> {
+                AccountPage.REPORT -> ReportPanel(access, action, busy)
+                AccountPage.ACCOUNT -> {
                     if (deletionPending) {
                         Text("Account deletion", style = MaterialTheme.typography.headlineSmall)
                         Text("A deletion request is pending. Retry it to confirm the result for this account.")
                         Button(enabled = !busy, onClick = { confirmDeletion = true }) { Text("Retry deletion") }
                     } else {
                         ReminderSettings(access.accountId)
+                        HorizontalDivider()
                         Text("Account", style = MaterialTheme.typography.headlineSmall)
                         OutlinedButton(enabled = !busy, onClick = onSignOut) { Text("Sign out") }
                         TextButton(enabled = !busy, onClick = { confirmDeletion = true }) { Text("Delete account") }
@@ -97,16 +153,30 @@ fun MemberScreen(access: MemberAccess, incoming: Uri?, onLinkHandled: () -> Unit
             }
         }
         if (confirmDeletion) {
-            AlertDialog(onDismissRequest = { if (!busy) confirmDeletion = false },
+            AlertDialog(
+                onDismissRequest = { if (!busy) confirmDeletion = false },
                 title = { Text(if (deletionPending) "Retry account deletion?" else "Permanently delete your account?") },
-                text = { Text(if (deletionPending)
-                    "This checks the original deletion request and completes it if it is still pending."
-                    else "Your plan, workouts, history and group memberships will be permanently removed. Confirm with the Google account you use for Très Fort.") },
-                confirmButton = { TextButton(enabled = !busy, onClick = { action {
-                    confirmDeletion = false
-                    deleteAccount()
-                } }) { Text(if (deletionPending) "Retry deletion" else "Delete permanently") } },
-                dismissButton = { TextButton(enabled = !busy, onClick = { confirmDeletion = false }) { Text("Cancel") } })
+                text = {
+                    Text(
+                        if (deletionPending) {
+                            "This checks the original deletion request and completes it if it is still pending."
+                        } else {
+                            "Your plan, workouts, history and group memberships will be permanently removed. Confirm with the Google account you use for Très Fort."
+                        }
+                    )
+                },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        action {
+                            confirmDeletion = false
+                            deleteAccount()
+                        }
+                    }) { Text(if (deletionPending) "Retry deletion" else "Delete permanently") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !busy, onClick = { confirmDeletion = false }) { Text("Cancel") }
+                },
+            )
         }
     }
 }
