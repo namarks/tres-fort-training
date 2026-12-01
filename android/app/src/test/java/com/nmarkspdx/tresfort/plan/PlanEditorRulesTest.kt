@@ -76,6 +76,30 @@ class PlanEditorRulesTest {
         assertEquals(1, currentProgramWeekIndex(program, LocalDate.of(2026, 9, 14)))
         assertNull(currentProgramWeekIndex(program, LocalDate.of(2026, 9, 21)))
         assertEquals(0, currentProgramWeekIndex(program.copy(repeat = true), LocalDate.of(2026, 9, 21)))
+
+        val preserved = buildRacePayload(
+            name = race.name,
+            date = race.date,
+            discipline = "running",
+            distanceMeters = race.distanceM,
+            goalTimeSeconds = race.goalTimeS,
+            existing = race,
+        )
+        assertEquals(5700, (preserved["goal_time_s"] as JsonPrimitive).int)
+        assertEquals("A", preserved.txt("priority"))
+        assertEquals("Half Marathon", preserved.txt("distance"))
+
+        val clearedGoal = buildRacePayload(
+            name = race.name,
+            date = race.date,
+            discipline = "running",
+            distanceMeters = 10_000.0,
+            goalTimeSeconds = null,
+            existing = race,
+        )
+        assertNull(clearedGoal["goal_time_s"])
+        assertNull(clearedGoal["distance"])
+        assertEquals("A", clearedGoal.txt("priority"))
     }
 
     @Test fun blockPartitionAndReorderingJumpOverSupersetsWithoutSplitting() {

@@ -253,6 +253,39 @@ internal fun formatDistanceMeters(meters: Double, unit: String = "km"): String {
     else String.format(locale, "%.1f km", meters / 1000.0)
 }
 
+internal fun formatKmInput(meters: Double): String =
+    java.math.BigDecimal.valueOf(meters / 1000.0)
+        .setScale(4, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+        .toPlainString()
+
+/**
+ * Builds the `race` JSON payload for `PUT /api/plan/race` and `POST /api/plan/program/build`,
+ * preserving unedited metadata (`priority`, `location`, and `distance` label when the numeric
+ * distance hasn't changed) and carrying `goal_time_s` whenever provided so goal-pace
+ * prescriptions and saved event details are never silently dropped.
+ */
+internal fun buildRacePayload(
+    name: String,
+    date: String,
+    discipline: String,
+    distanceMeters: Double?,
+    goalTimeSeconds: Int?,
+    existing: RaceGoalView? = null,
+): JsonObject = buildJsonObject {
+    put("name", name.trim())
+    put("date", date)
+    put("discipline", discipline.trim())
+    distanceMeters?.let { put("distance_m", it) }
+    goalTimeSeconds?.let { put("goal_time_s", it) }
+    val existingDist = existing?.distance?.takeIf { it.isNotBlank() }
+    val sameDistance = existing?.distanceM == null || distanceMeters == null ||
+        kotlin.math.abs(existing.distanceM - distanceMeters) < 1.0
+    if (existingDist != null && sameDistance) put("distance", existingDist)
+    existing?.priority?.takeIf { it in setOf("A", "B", "C") }?.let { put("priority", it) }
+    existing?.location?.takeIf { it.isNotBlank() }?.let { put("location", it) }
+}
+
 // ---- Workout exercise blocks, reordering & superset/group authoring ----
 
 internal sealed class ExerciseDisplayBlock {

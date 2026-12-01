@@ -431,7 +431,7 @@ private fun RaceGoalSheet(
     var date by rememberSaveable { mutableStateOf(initial?.date ?: LocalDate.now().plusWeeks(12).toString()) }
     var discipline by rememberSaveable { mutableStateOf(initial?.discipline ?: "running") }
     var distanceKm by rememberSaveable {
-        mutableStateOf(initial?.distanceM?.let { String.format(Locale.ROOT, "%.1f", it / 1000.0) }.orEmpty())
+        mutableStateOf(initial?.distanceM?.let(::formatKmInput).orEmpty())
     }
     var goalTime by rememberSaveable { mutableStateOf(initial?.goalTimeS?.let(::formatGoalDuration).orEmpty()) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
@@ -536,13 +536,7 @@ private fun RaceGoalSheet(
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 onClick = {
                     val body = buildJsonObject {
-                        putJsonObject("race") {
-                            put("name", name.trim())
-                            put("date", date)
-                            put("discipline", discipline.trim())
-                            parsedDistM?.let { put("distance_m", it) }
-                            parsedGoalS?.let { put("goal_time_s", it) }
-                        }
+                        put("race", buildRacePayload(name, date, discipline, parsedDistM, parsedGoalS, initial))
                         put("expected_version", version)
                     }
                     onSave(planWrite("PUT", "/api/plan/race", body))
@@ -570,7 +564,10 @@ private fun BlockBuilderSheet(
     var raceName by rememberSaveable { mutableStateOf(existingRace?.name ?: "Target Race") }
     var raceDate by rememberSaveable { mutableStateOf(existingRace?.date ?: LocalDate.now().plusWeeks(12).toString()) }
     var raceDistanceKm by rememberSaveable {
-        mutableStateOf(existingRace?.distanceM?.let { String.format(Locale.ROOT, "%.1f", it / 1000.0) } ?: "21.1")
+        mutableStateOf(existingRace?.distanceM?.let(::formatKmInput) ?: "21.0975")
+    }
+    var raceGoalTime by rememberSaveable {
+        mutableStateOf(existingRace?.goalTimeS?.let(::formatGoalDuration).orEmpty())
     }
     var openWeeks by rememberSaveable { mutableStateOf("8") }
     var longRunDay by rememberSaveable { mutableStateOf("sun") }
@@ -614,14 +611,10 @@ private fun BlockBuilderSheet(
         } else {
             val distM = raceDistanceKm.trim().replace(',', '.').toDoubleOrNull()?.times(1000.0)
                 ?.takeIf { it in 1000.0..1_000_000.0 } ?: return null
+            val goalS = if (raceGoalTime.isBlank()) null else parseGoalTimeSeconds(raceGoalTime) ?: return null
             if (raceName.trim().isEmpty()) return null
             buildJsonObject {
-                putJsonObject("race") {
-                    put("name", raceName.trim())
-                    put("date", raceDate)
-                    put("discipline", "running")
-                    put("distance_m", distM)
-                }
+                put("race", buildRacePayload(raceName, raceDate, "running", distM, goalS, existingRace))
                 put("today", today)
                 put("long_run_weekday", longRunDay)
                 put("unit", "km")
@@ -687,6 +680,15 @@ private fun BlockBuilderSheet(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                val goalValid = raceGoalTime.isBlank() || parseGoalTimeSeconds(raceGoalTime) != null
+                OutlinedTextField(
+                    value = raceGoalTime,
+                    onValueChange = { raceGoalTime = it; preview = null },
+                    label = { Text("Goal time (H:MM:SS, optional)") },
+                    singleLine = true,
+                    isError = !goalValid,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             } else {
                 OutlinedTextField(
                     value = openWeeks,
