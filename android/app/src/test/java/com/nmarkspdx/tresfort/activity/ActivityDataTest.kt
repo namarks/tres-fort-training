@@ -73,4 +73,84 @@ class ActivityDataTest {
         assertEquals(2000.0, route[1].x, 0.001)
         assertEquals(1000.0, route[2].y)
     }
+
+    @Test fun routeDetailParsesLapsRecoveryHrAndRecordingId() {
+        val payload = Json.parseToJsonElement("""{
+            "activity_id": "rec-1",
+            "recording_id": "11111111-2222-3333-4444-555555555555",
+            "route": {"dlat":[0,100],"dlon":[0,100]},
+            "heart_rate_recovery": {"at_stop": 168, "after_60s": 134, "after_120s": 116},
+            "laps": [
+                {"step": 1, "kind": "warmup", "moving_s": 600, "distance_m": 1800, "avg_hr": 138, "max_hr": 149, "end": "completed"},
+                {"step": 2, "kind": "work", "round": 1, "rounds": 4, "moving_s": 240, "distance_m": 1000, "avg_hr": 170, "max_hr": 178, "end": "completed"}
+            ]
+        }""").jsonObject
+        val detail = parseRouteDetail(payload)
+        assertNotNull(detail.route)
+        assertEquals("11111111-2222-3333-4444-555555555555", detail.recordingId)
+        assertEquals(34, detail.heartRateRecovery?.drop60s)
+        assertEquals(52, detail.heartRateRecovery?.drop120s)
+        assertEquals(listOf("Warm-up", "Work (1/4)"), detail.laps.map { it.label })
+        assertEquals("4:00 /km", formatPacePerKm(240.0, 1000.0))
+    }
+
+    @Test fun powerCadenceAndWhoopRecoveryParseCleanly() {
+        val streams = Json.parseToJsonElement("""{
+            "power": {
+                "avg_w": 212, "max_w": 640, "normalized_w": 228, "work_kj": 765,
+                "ftp_w": 260, "intensity": 0.88,
+                "best": [{"s": 5, "w": 610}, {"s": 300, "w": 285}, {"s": 1200, "w": 252}],
+                "zones": [
+                    {"zone": 1, "name": "Recovery", "min_pct": 0, "max_pct": 55, "seconds": 300},
+                    {"zone": 2, "name": "Endurance", "min_pct": 55, "max_pct": 76, "seconds": 1800}
+                ]
+            },
+            "cadence": {"avg_rpm": 88, "max_rpm": 112}
+        }""").jsonObject
+        val power = parsePowerSummary(streams)
+        assertNotNull(power)
+        assertEquals(228, power.normalizedW)
+        assertEquals(listOf("5s", "5m", "20m"), power.best.map { it.lengthLabel })
+        assertEquals(2, power.zones.size)
+        assertEquals(88, parseCadenceSummary(streams)?.avgRpm)
+
+        val recovery = parseRecoveryDays(Json.parseToJsonElement("""{
+            "days": [
+                {"date": "2026-11-29", "recovery_score": 64, "hrv_rmssd_ms": 58.2, "resting_hr": 52, "sleep_ms": 27000000, "day_strain": 11.4, "calibrating": false},
+                {"date": "2026-11-30", "recovery_score": 82, "hrv_rmssd_ms": 71.5, "resting_hr": 49, "sleep_ms": 28800000, "day_strain": 14.2, "calibrating": false}
+            ]
+        }""").jsonObject)
+        assertEquals(listOf("2026-11-30", "2026-11-29"), recovery.map { it.date })
+        assertEquals(82, recovery.first().recoveryScore)
+    }
+
+    @Test fun deleteEndpointsMatchDeletableActivitySourcesOnly() {
+        val uuid = "11111111-2222-3333-4444-555555555555"
+        val manual = ActivityItem(buildJsonObject { put("id", uuid); put("type", "soccer") }, external = false)
+        assertEquals("/api/activities/$uuid", deleteEndpointFor(manual))
+
+        val fit = ActivityItem(buildJsonObject {
+            put("id", "fit:activity:u1:$uuid"); put("source", "fit"); put("external_id", uuid)
+        }, external = true)
+        assertEquals("/api/activities/fit/$uuid", deleteEndpointFor(fit))
+
+        val recording = ActivityItem(buildJsonObject {
+            put("id", "recording:activity:u1:$uuid"); put("source", "recording"); put("external_id", uuid)
+        }, external = true)
+        assertEquals("/api/activities/recordings/$uuid", deleteEndpointFor(recording))
+
+        val garmin = ActivityItem(buildJsonObject { put("id", "garmin:1"); put("source", "garmin") }, external = true)
+        assertNull(deleteEndpointFor(garmin))
+
+        val session = ActivityItem(buildJsonObject { put("id", "session:$uuid"); put("status", "completed") }, external = false)
+        assertNull(deleteEndpointFor(session))
+    }
+
+    @Test fun manualRequestAcceptsDecimalCommaInputAndSportCatalogFilters() {
+        val (endpoint, body) = manualRequest("id-1", "2026-11-20", "run", "30,5", "5,2", "Tempo", 10L)
+        assertEquals("/api/activities/endurance", endpoint)
+        assertEquals(1830.0, body.number("duration_s"))
+        assertEquals(5200.0, body.number("distance_m"))
+        assertTrue(filterSportOptions("pick").any { it.id == "pickleball" })
+    }
 }

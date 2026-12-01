@@ -506,7 +506,7 @@ export interface ActivityRow {
   notes: string | null;
   logged_at: number;       // client-authored event time, epoch ms
   updated_at: number;      // server-owned mutable delta-sync cursor
-  source: string;          // 'ios' | 'mcp'
+  source: string;          // AppClient ('ios' | 'web' | 'android') | 'mcp'
   deleted_at: number | null;
 }
 

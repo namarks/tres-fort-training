@@ -58,7 +58,11 @@ class OfflineTrainingSmokeTest {
             "activities":[
                 {"id":"done-monday","user_id":"$account","date":"$monday","type":"walk","title":"Morning walk","duration_minutes":30,"updated_at":1}
             ],
-            "external_events":[],"external_activities":[]
+            "external_events":[],
+            "external_activities":[
+                {"id":"garmin-run","user_id":"$account","source":"garmin","source_attribution":"Garmin Forerunner 965","date":"$monday","sport":"run","name":"Tempo run","moving_time_sec":2520,"distance_m":7200,"average_hr":158,"canonical":1,"synced_at":1},
+                {"id":"whoop-ride","user_id":"$account","source":"whoop","date":"$monday","sport":"ride","name":"Recovery spin","moving_time_sec":1800,"average_hr":126,"strain":8.4,"canonical":1,"synced_at":1}
+            ]
         }""").jsonObject
         val storage = SessionStorage(context)
         storage.write("state_" + account, TrainingSnapshot.merge(account, null, state).encode())
@@ -92,6 +96,22 @@ class OfflineTrainingSmokeTest {
             compose.onNodeWithContentDescription("Back").performClick()
             awaitText("Foundation strength")
             compose.onNodeWithTag("googleSignIn").assertDoesNotExist()
+
+            // Verify Look C Activity tab, Garmin attribution, WHOOP strain wording, and native manual-log pickers
+            compose.onNode(hasText("Activity") and hasClickAction()).performClick()
+            awaitText("Tempo run")
+            compose.onNodeWithText("Garmin Forerunner 965").assertIsDisplayed()
+            compose.onNodeWithText("Recovery spin").assertIsDisplayed()
+            compose.onNodeWithText("Strain 8.4", substring = true).assertIsDisplayed()
+            capture("synthetic-activity.png")
+
+            compose.onNodeWithText("Log activity").performClick()
+            awaitText("LOG ACTIVITY")
+            compose.onNodeWithText("All sports…").assertIsDisplayed()
+            compose.onNodeWithText("Change").assertIsDisplayed()
+            compose.onNodeWithText("Date (YYYY-MM-DD)").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").performClick()
+            awaitText("Tempo run")
         }
     }
 

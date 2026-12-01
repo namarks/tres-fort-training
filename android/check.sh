@@ -33,7 +33,7 @@ case "${1:-build}" in
         ;;
     emulator)
         run_gradle -PofflineSmoke=true -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect :app:pixelApi35DebugAndroidTest
-        for screen in today calendar lifting; do
+        for screen in today calendar lifting activity; do
             name="synthetic-$screen.png"
             path=$(find app/build/outputs/managed_device_android_test_additional_output -name "$name" -type f -size +0c -print -quit)
             if [[ -z "$path" ]]; then

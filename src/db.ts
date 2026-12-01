@@ -6941,7 +6941,7 @@ export async function logActivity(
   db: D1Database,
   userId: string,
   input: ActivityInput,
-  source: 'ios' | 'mcp',
+  source: AppClient | 'mcp',
 ): Promise<ActivityRow> {
   const updatedAt = now();
   const loggedAt = input.logged_at ?? updatedAt;
@@ -13654,7 +13654,7 @@ export async function getOwnedSession(db: D1Database, userId: string, id: string
  * Existing live/completed work is never replaced. Empty rest/planned dates and
  * discarded attempts may change kind only with an observed generation CAS. */
 export async function startFreestyleSession(db: D1Database, userId: string, date: string,
-  expectedAttempt: number, actor: 'ios' | 'mcp' = 'ios', options: { slot?: number; additionalID?: string } = {}) {
+  expectedAttempt: number, actor: AppClient | 'mcp' = 'ios', options: { slot?: number; additionalID?: string } = {}) {
   const plan = await getActivePlan(db, userId);
   if (!plan) return { error: 'no_active_plan' as const };
   const slot = options.slot ?? 0;
@@ -13662,7 +13662,7 @@ export async function startFreestyleSession(db: D1Database, userId: string, date
   if (options.additionalID) {
     if (expectedAttempt !== 0) return { error: 'session_attempt_conflict' as const };
     return { session: await createAdditionalSession(db, userId, plan.id, date, null,
-      options.additionalID, 'freestyle', actor === 'ios') };
+      options.additionalID, 'freestyle', actor !== 'mcp') };
   }
   const existing = await getOwnedSessionByDate(db, userId, date, slot);
   if (!existing && slot !== 0) return { error: 'session_state_conflict' as const };
@@ -13677,6 +13677,7 @@ export async function startFreestyleSession(db: D1Database, userId: string, date
     return { error: 'session_already_started' as const };
   }
   const ts = now(), id = existing?.id ?? uuid();
+  const writeProtocol = actor !== 'mcp' ? 'attempt-v1' : 'legacy';
   const statements = existing ? [db.prepare(`UPDATE sessions SET kind='freestyle',
     plan_id=?3,workout_id=NULL,status='in_progress',attempt=attempt+1,write_protocol=?6,
     started_at=?4,completed_at=NULL,notes=NULL,perceived_fatigue=NULL,runner_targets=NULL,exercise_swaps=NULL,
@@ -13684,11 +13685,11 @@ export async function startFreestyleSession(db: D1Database, userId: string, date
     WHERE id=?1 AND user_id=?2 AND attempt=?5 AND status IN ('planned','skipped','discarded')
       AND NOT EXISTS (SELECT 1 FROM set_logs WHERE session_id=?1 AND deleted_at IS NULL)
       AND EXISTS (SELECT 1 FROM plans WHERE id=?3 AND user_id=?2 AND status='active')`)
-    .bind(id,userId,plan.id,ts,expectedAttempt,actor==='ios'?'attempt-v1':'legacy')] : [db.prepare(`INSERT INTO sessions
+    .bind(id,userId,plan.id,ts,expectedAttempt,writeProtocol)] : [db.prepare(`INSERT INTO sessions
     (id,user_id,plan_id,date,kind,status,attempt,write_protocol,started_at,created_at,updated_at)
     SELECT ?1,?2,?3,?4,'freestyle','in_progress',0,?6,?5,?5,?5
     WHERE EXISTS (SELECT 1 FROM plans WHERE id=?3 AND user_id=?2 AND status='active')
-    ON CONFLICT DO NOTHING`).bind(id,userId,plan.id,date,ts,actor==='ios'?'attempt-v1':'legacy')];
+    ON CONFLICT DO NOTHING`).bind(id,userId,plan.id,date,ts,writeProtocol)];
   statements.push(db.prepare(`INSERT INTO audit_log (id,user_id,actor,tool,args,result,created_at)
     SELECT ?1,?2,?3,'start_freestyle',?4,?5,?6 WHERE changes()=1`)
     .bind(uuid(),userId,actor,JSON.stringify({date,expected_attempt:expectedAttempt}),id,ts));
