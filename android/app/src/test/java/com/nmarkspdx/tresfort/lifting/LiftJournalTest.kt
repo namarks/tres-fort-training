@@ -410,4 +410,24 @@ class LiftJournalTest {
         assertEquals("Pull-Up", upgraded.slots.single().string("exercise_name"))
         assertEquals("bilateral", upgraded.slots.single().string("exercise_laterality"))
     }
+
+    @Test fun freestyleNeverReusesDiscardedOrOccupiedSlotZero() {
+        val date = java.time.LocalDate.parse("2026-09-08")
+        // Empty rest day -> slot 0 is free.
+        assertTrue(canStartFreestyleOnPrimarySlot(emptyList(), null, null, emptySet(), date))
+
+        // Discarded slot-zero session hidden by calendar projection -> must allocate additional slot.
+        val discarded = session(slot = 0, attempt = 0, status = "discarded")
+        assertFalse(canStartFreestyleOnPrimarySlot(listOf(discarded), null, null, emptySet(), date))
+
+        // Scheduled recurring workout on slot 0 -> must allocate additional slot.
+        assertFalse(canStartFreestyleOnPrimarySlot(emptyList(), null, "lift", emptySet(), date))
+
+        // Unfinished offline draft on slot 0 -> must allocate additional slot.
+        assertFalse(canStartFreestyleOnPrimarySlot(emptyList(), null, null, setOf(0), date))
+
+        // Discarded session on slot 1 does NOT block an empty slot 0.
+        val discardedSlot1 = session(slot = 1, attempt = 0, status = "discarded")
+        assertTrue(canStartFreestyleOnPrimarySlot(listOf(discardedSlot1), null, null, emptySet(), date))
+    }
 }

@@ -135,6 +135,27 @@ internal fun freestyleSlotFromCatalog(
 }
 
 /**
+ * Returns true only when slot 0 on [date] is completely unoccupied — no raw server session
+ * (including discarded/skipped/completed rows hidden by calendar projection), no scheduled
+ * primary workout, and no unfinished local draft on slot 0. Otherwise callers must allocate
+ * an additional freestyle slot so discarded/existing slots are never reused.
+ */
+internal fun canStartFreestyleOnPrimarySlot(
+    sessions: List<JsonObject>,
+    projectedPrimary: JsonObject?,
+    projectedWorkoutId: String?,
+    pendingSlotsOnDate: Set<Int>,
+    date: LocalDate,
+): Boolean {
+    if (projectedPrimary != null || projectedWorkoutId != null || 0 in pendingSlotsOnDate) return false
+    val key = date.toString()
+    val rawSlotZero = sessions.firstOrNull {
+        it.string("date") == key && (it.long("slot") ?: 0L) == 0L
+    }
+    return rawSlotZero == null
+}
+
+/**
  * Determines whether the local saved journal disagrees with the current snapshot and
  * requires live refresh/verification before logging further sets.
  *

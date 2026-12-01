@@ -312,7 +312,18 @@ private fun MemberHome(
         val planId = snapshot?.plan?.text("id")
         if (snapshot != null && !planId.isNullOrBlank() && !mutating) {
             val day = snapshot.calendar(today, today, today).firstOrNull()
-            if (day?.primary == null && day?.workoutId == null) {
+            val pendingToday = savedLiftDates(context, access.accountId)
+                .filter { it.first == today }
+                .map { it.second }
+                .toSet()
+            val usePrimarySlot = canStartFreestyleOnPrimarySlot(
+                sessions = snapshot.state.records("sessions"),
+                projectedPrimary = day?.primary,
+                projectedWorkoutId = day?.workoutId,
+                pendingSlotsOnDate = pendingToday,
+                date = today,
+            )
+            if (usePrimarySlot) {
                 calendarOpen = false
                 accountOpen = false
                 liftingFreestyle = true
