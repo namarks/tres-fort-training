@@ -1,0 +1,120 @@
+package com.nmarkspdx.tresfort.plan
+
+import java.time.LocalDate
+import kotlin.test.*
+import kotlinx.serialization.json.*
+
+class PlanEditorRulesTest {
+    @Test fun scheduleTimesUpdatePreservesSiblingDaysAndClearsCleanly() {
+        val initial = Json.parseToJsonElement("""{
+            "week": {"mon": "w1", "wed": "w2"},
+            "extras": {"mon": ["w3"]},
+            "times": {"mon": {"w1": "07:30"}, "wed": {"w2": "18:00"}, "fri": {"stale-id": "09:00"}}
+        }""").jsonObject
+
+        val added = withScheduleTime(initial, "mon", "w3", "19:15")
+        assertEquals("07:30", (added["mon"] as JsonObject).txt("w1"))
+        assertEquals("19:15", (added["mon"] as JsonObject).txt("w3"))
+        assertEquals("18:00", (added["wed"] as JsonObject).txt("w2"))
+        assertNull(added["fri"])
+
+        val clearedMon = withScheduleTime(
+            buildJsonObject { put("times", added) },
+            "mon",
+            "w1",
+            null,
+        )
+        assertNull((clearedMon["mon"] as JsonObject)["w1"])
+        assertEquals("19:15", (clearedMon["mon"] as JsonObject).txt("w3"))
+
+        val clearedAll = withScheduleTime(
+            Json.parseToJsonElement("""{"times":{"mon":{"w1":"07:30"}}}""").jsonObject,
+            "mon",
+            "w1",
+            null,
+        )
+        assertTrue(clearedAll.isEmpty())
+    }
+
+    @Test fun programAndRaceParseAndComputeCurrentWeek() {
+        val meta = Json.parseToJsonElement("""{
+            "race": {
+                "name": "Portland Half",
+                "date": "2026-10-18",
+                "discipline": "running",
+                "distance": "Half Marathon",
+                "distance_m": 21097.5,
+                "goal_time_s": 5700,
+                "priority": "A"
+            },
+            "program": {
+                "name": "Half Build",
+                "start": "2026-09-07",
+                "repeat": false,
+                "workout_ids": ["w1"],
+                "weeks": [
+                    {"label": "Base 1", "week": {"mon": "w1", "wed": "w2"}, "targets": {"slot-1": {"target_sets": 4}}},
+                    {"label": "Build 1", "week": {"mon": "w1", "fri": "w2"}}
+                ]
+            }
+        }""").jsonObject
+
+        val race = requireNotNull(parseRaceGoal(meta))
+        assertEquals("Portland Half", race.name)
+        assertEquals(5700, race.goalTimeS)
+        assertEquals("1:35:00", formatGoalDuration(5700))
+        assertEquals(5700, parseGoalTimeSeconds("1:35:00"))
+        assertEquals(2550, parseGoalTimeSeconds("42:30"))
+        assertNull(parseGoalTimeSeconds("1:99:00"))
+
+        val program = requireNotNull(parseProgram(meta))
+        assertEquals("Half Build", program.name)
+        assertEquals(2, program.weeks.size)
+        assertEquals(1, program.weeks[0].targetOverrideCount)
+        assertNull(currentProgramWeekIndex(program, LocalDate.of(2026, 9, 6)))
+        assertEquals(0, currentProgramWeekIndex(program, LocalDate.of(2026, 9, 7)))
+        assertEquals(1, currentProgramWeekIndex(program, LocalDate.of(2026, 9, 14)))
+        assertNull(currentProgramWeekIndex(program, LocalDate.of(2026, 9, 21)))
+        assertEquals(0, currentProgramWeekIndex(program.copy(repeat = true), LocalDate.of(2026, 9, 21)))
+    }
+
+    @Test fun blockPartitionAndReorderingJumpOverSupersetsWithoutSplitting() {
+        fun slot(id: String, order: Int, group: String? = null) = buildJsonObject {
+            put("id", id)
+            put("order_index", order)
+            put("target_sets", 3)
+            if (group != null) {
+                put("group_id", group)
+                put("group_rest_seconds", 90)
+                put("group_transition_seconds", 15)
+            }
+        }
+        val slots = listOf(
+            slot("a", 0),
+            slot("b", 1, "11111111-1111-1111-1111-111111111111"),
+            slot("c", 2, "11111111-1111-1111-1111-111111111111"),
+            slot("d", 3),
+        )
+        val blocks = partitionExerciseBlocks(slots)
+        assertEquals(3, blocks.size)
+        assertTrue(blocks[0] is ExerciseDisplayBlock.Standalone)
+        assertTrue(blocks[1] is ExerciseDisplayBlock.Grouped)
+        assertTrue(blocks[2] is ExerciseDisplayBlock.Standalone)
+        assertEquals("Superset", (blocks[1] as ExerciseDisplayBlock.Grouped).kindLabel)
+
+        // Moving standalone A down past (B, C) lands at target index 2 in others [B, C, D] -> [B, C, A, D]
+        assertNull(moveBlockTargetOrder(blocks, 0, -1))
+        assertEquals(2, moveBlockTargetOrder(blocks, 0, +1))
+        // Moving (B, C) up past A lands at 0 in others [A, D] -> [B, C, A, D]
+        assertEquals(0, moveBlockTargetOrder(blocks, 1, -1))
+        // Moving (B, C) down past D lands at 2 in others [A, D] -> [A, D, B, C]
+        assertEquals(2, moveBlockTargetOrder(blocks, 1, +1))
+        // Moving standalone D up past (B, C) lands at 1 in others [A, B, C] -> [A, D, B, C]
+        assertEquals(1, moveBlockTargetOrder(blocks, 2, -1))
+        assertNull(moveBlockTargetOrder(blocks, 2, +1))
+
+        // Creating a new group from non-adjacent standalone slots A and D places them at index 0
+        // in others [B, C] -> [A, D, B, C] without splitting (B, C)
+        assertEquals(0, newGroupTargetOrder(slots, listOf("a", "d")))
+    }
+}

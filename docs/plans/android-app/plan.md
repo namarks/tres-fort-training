@@ -163,9 +163,15 @@ build and test it; no Mac or self-hosted runner is involved.
 - [ ] **P5 — Plan changes on the phone**
   - PR #48 wired date assignment, moving and skipping, date-only editing, the
     workout editor, weekly schedules and run-step prescriptions.
-  - Remaining for P5: Material 3 date pickers (replacing hand-typed
-    `YYYY-MM-DD` fields), blocks/programs view, `schedule.times` editing,
-    workout archive/delete, and exercise reordering/superset grouping.
+  - Look C Plan editing pass: Material 3 `DatePickerDialog`s replacing
+    hand-typed `YYYY-MM-DD` fields for date and move-to-date, `schedule.times`
+    reminder editing via Material 3 `TimePicker`, Blocks & Events view
+    (`plans.meta.program` and `plans.meta.race`, preview & save via
+    `POST /api/plan/program/build`, end block with optional `keep_week`),
+    and Look C `WorkoutEditor` with workout deletion, superset-safe exercise
+    reordering, and superset/circuit authoring (`PUT /api/workouts/:id/groups`).
+  - Remaining for P5: live end-to-end verification of plan mutations against
+    the deployed API once production deployments are approved.
   - Change, skip or move a date, add to a day, one-time workouts, workout
     and slot editing, the weekly schedule and the run step editor, matching
     the iPhone's Plan tab. Deep plan design stays on the web.
