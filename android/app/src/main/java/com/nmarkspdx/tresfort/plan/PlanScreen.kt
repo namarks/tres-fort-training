@@ -29,6 +29,7 @@ import com.nmarkspdx.tresfort.ApiException
 import com.nmarkspdx.tresfort.LookCCard
 import com.nmarkspdx.tresfort.MemberAccess
 import com.nmarkspdx.tresfort.SectionKicker
+import com.nmarkspdx.tresfort.SessionStorage
 import com.nmarkspdx.tresfort.SignalPillButton
 import com.nmarkspdx.tresfort.TrainingGlyph
 import com.nmarkspdx.tresfort.TrainingIcon
@@ -40,9 +41,11 @@ import com.nmarkspdx.tresfort.displayFace
 import com.nmarkspdx.tresfort.lifting.confirmAdditionalLift
 import com.nmarkspdx.tresfort.lifting.createAdditionalLift
 import com.nmarkspdx.tresfort.numberFace
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +86,31 @@ private fun formatDateLabel(iso: String): String = runCatching {
     LocalDate.parse(iso).format(planDateFormatter)
 }.getOrDefault(iso)
 
+private fun planEditsStorageKey(accountId: String): String =
+    "plan_edits_" + MessageDigest.getInstance("SHA-256")
+        .digest(accountId.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(Locale.ROOT, it) }
+
+/** Clear both encrypted pending plan edits and any legacy SharedPreferences copy on account deletion. */
+fun clearPlanEdits(context: Context, accountId: String) {
+    SessionStorage(context).delete(planEditsStorageKey(accountId))
+    context.deleteSharedPreferences("plan_edits_$accountId")
+}
+
+private fun loadPendingPlanEdit(context: Context, storage: SessionStorage, accountId: String): String? {
+    val key = planEditsStorageKey(accountId)
+    val legacy = context.getSharedPreferences("plan_edits_$accountId", Context.MODE_PRIVATE)
+    storage.read(key)?.let { encrypted ->
+        if (legacy.contains("operation")) context.deleteSharedPreferences("plan_edits_$accountId")
+        return encrypted.toString()
+    }
+    val raw = legacy.getString("operation", null) ?: return null
+    val parsed = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+    storage.write(key, parsed)
+    context.deleteSharedPreferences("plan_edits_$accountId")
+    return parsed.toString()
+}
+
 /**
  * The saved request and its UUID survive a lost response or process death.
  * Resume uses the version and attempts that the member originally reviewed.
@@ -92,11 +120,23 @@ private fun formatDateLabel(iso: String): String = runCatching {
 fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refresh: suspend () -> JsonObject) {
     val context = LocalContext.current
     val colors = TresFortTheme.colors
-    val prefs = remember(accountId) { context.getSharedPreferences("plan_edits_" + accountId, Context.MODE_PRIVATE) }
+    val storage = remember(context) { SessionStorage(context) }
+    val storageKey = remember(accountId) { planEditsStorageKey(accountId) }
     val scope = rememberCoroutineScope()
-    var pending by remember(accountId) { mutableStateOf(prefs.getString("operation", null)) }
+    var pending by remember(accountId) { mutableStateOf<String?>(null) }
+    var restored by remember(accountId) { mutableStateOf(false) }
     var busy by remember(accountId) { mutableStateOf(false) }
     var message by remember(accountId) { mutableStateOf("") }
+    LaunchedEffect(accountId) {
+        try {
+            pending = withContext(Dispatchers.IO) { loadPendingPlanEdit(context, storage, accountId) }
+            restored = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            message = "Couldn’t restore your pending plan change. Reopen Plan to try again."
+        }
+    }
     val plan = state["plan"] as? JsonObject
     val version = plan?.txt("version")?.toIntOrNull()
     val planId = plan?.txt("id")
@@ -115,27 +155,34 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
     var showNewWorkoutSheet by rememberSaveable { mutableStateOf(false) }
     var timeEditTarget by remember { mutableStateOf<TimeEditTarget?>(null) }
 
-    fun persist(batch: JsonObject, requests: List<JsonObject>) {
-        val next = if (requests.isEmpty()) null else JsonObject(batch + ("requests" to JsonArray(requests))).toString()
-        check(prefs.edit().putString("operation", next).commit())
-        pending = next
+    suspend fun persist(batch: JsonObject, requests: List<JsonObject>) {
+        val nextObj = if (requests.isEmpty()) null else JsonObject(batch + ("requests" to JsonArray(requests)))
+        withContext(Dispatchers.IO) {
+            if (nextObj == null) storage.delete(storageKey) else storage.write(storageKey, nextObj)
+        }
+        pending = nextObj?.toString()
     }
 
     fun perform(title: String, requests: List<JsonObject>, retry: Boolean = false) {
-        if (busy || (!retry && pending != null)) return
+        if (!restored || busy || (!retry && pending != null)) return
         val batch = if (retry) Json.parseToJsonElement(pending!!).jsonObject else buildJsonObject {
             put("title", title)
             put("plan_id", planId)
             put("requests", JsonArray(requests))
         }
-        if (!prefs.edit().putString("operation", batch.toString()).commit()) {
-            message = "Couldn’t save this change on your phone."
-            return
-        }
-        pending = batch.toString()
         reviewed = false
         busy = true
         scope.launch {
+            try {
+                withContext(Dispatchers.IO) { storage.write(storageKey, batch) }
+                pending = batch.toString()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = "Couldn’t save this change on your phone."
+                busy = false
+                return@launch
+            }
             try {
                 val remaining = batch.rows("requests").toMutableList()
                 while (remaining.isNotEmpty()) {
@@ -410,16 +457,26 @@ fun PlanScreen(accountId: String, state: JsonObject, access: MemberAccess, refre
                             enabled = !busy,
                             onClick = {
                                 val batch = Json.parseToJsonElement(requireNotNull(pending)).jsonObject
-                                if (prefs.edit().remove("operation").commit()) {
-                                    pending = null
-                                    reviewed = false
-                                    val last = batch.rows("requests").lastOrNull()
-                                    val path = last?.txt("path")
-                                    if (last != null && last.txt("method") == "PUT" && path?.startsWith("/api/calendar/") == true) {
-                                        date = path.substringAfterLast('/')
-                                        scheduleSelection = last.getValue("body").jsonObject.txt("workout_id")
+                                scope.launch {
+                                    busy = true
+                                    try {
+                                        withContext(Dispatchers.IO) { storage.delete(storageKey) }
+                                        pending = null
+                                        reviewed = false
+                                        val last = batch.rows("requests").lastOrNull()
+                                        val path = last?.txt("path")
+                                        if (last != null && last.txt("method") == "PUT" && path?.startsWith("/api/calendar/") == true) {
+                                            date = path.substringAfterLast('/')
+                                            scheduleSelection = last.getValue("body").jsonObject.txt("workout_id")
+                                        }
+                                        message = "Review the current plan before making another change."
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        message = "Couldn’t clear the pending change on your phone."
+                                    } finally {
+                                        busy = false
                                     }
-                                    message = "Review the current plan before making another change."
                                 }
                             },
                         ) { Text("Keep current plan", color = colors.muted) }

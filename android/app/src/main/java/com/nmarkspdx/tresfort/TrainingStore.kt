@@ -9,6 +9,7 @@ import java.util.UUID
 import com.nmarkspdx.tresfort.lifting.*
 import com.nmarkspdx.tresfort.recorder.RunRecordingService
 import com.nmarkspdx.tresfort.activity.clearActivityData
+import com.nmarkspdx.tresfort.plan.clearPlanEdits
 import com.nmarkspdx.tresfort.reminders.TrainingReminders
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -283,7 +284,7 @@ internal class TrainingStore private constructor(private val context: Context) {
                 clearLifts(context, old.id)
                 clearActivityData(context, old.id)
                 TrainingReminders.deleteAccount(context, old.id)
-                context.deleteSharedPreferences("plan_edits_" + old.id)
+                clearPlanEdits(context, old.id)
                 storage.delete("state_" + old.id)
                 storage.delete("extra_" + old.id)
                 storage.delete("login")
