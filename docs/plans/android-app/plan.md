@@ -1,6 +1,6 @@
 # Tres Fort on Android
 
-Slug: android-app · Status: active · Updated: 2026-12-01 · Theme: platform
+Slug: android-app · Status: active · Updated: 2026-12-02 · Theme: platform
 
 ## Goal
 
@@ -94,10 +94,10 @@ build and test it; no Mac or self-hosted runner is involved.
     invites open the Android app.
   - Everything is additive: App Store builds 55 and 70 and current
     TestFlight builds keep signing in with Apple unchanged.
-- [ ] **P2 — Android app shell, sync and CI**
+- [x] **P2 — Android app shell, sync and CI**
   - Merged [PR #48](https://github.com/namarks/tres-fort-training/pull/48) and [PR #49](https://github.com/namarks/tres-fort-training/pull/49) wired Credential Manager Google sign-in, per-account encrypted snapshots, the Gradle CI build, shared run-plan fixtures and the public web OAuth audience.
   - Merged [PR #50](https://github.com/namarks/tres-fort-training/pull/50) delivered the Look C shell and Today/Calendar pass: aligned `TrainingTheme.kt` with `BrandPalette.swift`, bundled JetBrains Mono with WCAG AA contrast unit tests (`ThemeAccessibilityTest`), adopted Look C's 4-tab shell (`Today`, `Plan`, `Activity`, `Group`) with top-bar Calendar/`+`/Account, rebuilt Today (`Up next` navy hero with scheduled times, `WeekFort` tower chart, `Coming up` card, row bottom sheets, completed run/activity folding, and Log/Record routing for 0-exercise activities) and updated Calendar.
-  - Remaining for P2 acceptance: live Google sign-in and Apple-to-Google linking against the deployed API (on a Google Play emulator or personal Android device after the owner approves migrations 0079–0080 and deployments).
+  - Verified live on 2026-12-01 against the deployed production API on a Google Play API 35 Pixel 9 emulator (`tresfort_play_api35`, signed with the registered device-test key): Credential Manager Google sign-in into an Apple-to-Google linked account, live `GET /api/state` sync, Today hero/WeekFort/Coming up, and Calendar projection all succeeded with zero errors.
 
   - Design options first, through the HTML mock kit in
     `docs/DESIGN-SYSTEM.md` (navy and orange, orange only for the next
@@ -148,6 +148,7 @@ build and test it; no Mac or self-hosted runner is involved.
     manual/FIT/recorded runs, upgraded route/series charts and completed
     workout recap, plus fixing hardcoded `'ios'` audit actors across
     freestyle, manual activity, profile, and coach-code endpoints.
+  - Verified live on 2026-12-01 on `tresfort_play_api35` against the deployed API: live activity history grouping, ride detail with 7-zone power, best efforts, private route loop, and speed/HR series charts all rendered cleanly with zero errors.
   - Remaining for P4: live Health Connect permission and route consent
     verification on a personal Android device.
   - Read workouts from Health Connect (exercise sessions with heart rate,
@@ -160,18 +161,19 @@ build and test it; no Mac or self-hosted runner is involved.
   - The Activity tab: history, detail with charts and maps, hand-entered
     runs, rides, swims, walks and other sports, `.fit` import and the effort
     rating, all through existing endpoints.
-- [ ] **P5 — Plan changes on the phone**
+- [x] **P5 — Plan changes on the phone**
   - PR #48 wired date assignment, moving and skipping, date-only editing, the
     workout editor, weekly schedules and run-step prescriptions.
-  - Look C Plan editing pass: Material 3 `DatePickerDialog`s replacing
+  - Look C Plan editing pass ([PR #53](https://github.com/namarks/tres-fort-training/pull/53)): Material 3 `DatePickerDialog`s replacing
     hand-typed `YYYY-MM-DD` fields for date and move-to-date, `schedule.times`
     reminder editing via Material 3 `TimePicker`, Blocks & Events view
     (`plans.meta.program` and `plans.meta.race`, preview & save via
     `POST /api/plan/program/build`, end block with optional `keep_week`),
     and Look C `WorkoutEditor` with workout deletion, superset-safe exercise
     reordering, and superset/circuit authoring (`PUT /api/workouts/:id/groups`).
-  - Remaining for P5: live end-to-end verification of plan mutations against
-    the deployed API once production deployments are approved.
+  - Verified live on 2026-12-01 on `tresfort_play_api35` against the deployed
+    production API: versioned `PUT /api/plan/schedule` reminder write and clear
+    (`v361 → v362 → v363`), Workouts library, and Block tabs all worked cleanly.
   - Change, skip or move a date, add to a day, one-time workouts, workout
     and slot editing, the weekly schedule and the run step editor, matching
     the iPhone's Plan tab. Deep plan design stays on the web.
@@ -207,9 +209,13 @@ build and test it; no Mac or self-hosted runner is involved.
     and `Members` (`GET /api/groups/:id`, per-group nickname via
     `PATCH /api/groups/:id/members/me`, and leave-group via
     `DELETE /api/groups/:id/members/me`).
-  - Remaining for P7: live App Links verification with the installed build's
-    certificate and provider OAuth / coach approval checks against the deployed
-    API on a personal Android device.
+  - Verified live on 2026-12-01 on `tresfort_play_api35` against the deployed
+    API: private groups list, Feed, Stats (`7d`/`30d`), Members, Account Profile,
+    Run/Ride Athlete Thresholds & history, and Connections (intervals.icu, WHOOP,
+    AI apps, with Garmin hidden pre-2026-12-08) all loaded cleanly.
+  - Remaining for P7: live App Links verification with the Play-installed build's
+    certificate and provider OAuth / coach approval return links on a real Android
+    device.
   - Groups (feed, invites through App Links), connections (intervals.icu and
     WHOOP; Garmin no earlier than 2026-12-08 and behind the same switch as
     iOS), approving an AI coach connection from the phone, reminders,
@@ -229,10 +235,8 @@ build and test it; no Mac or self-hosted runner is involved.
 ## Execution frontier
 
 - P1
-- P2
 - P3
 - P4
-- P5
 - P6
 - P7
 - P8
@@ -254,12 +258,13 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@owner):** Approve migrations 0079–0080 and the API/web/website
-deployments for live Google sign-in and account-linking checks, then run the
-remaining hardware and live-API acceptance checks on a personal Android device
-(Google sign-in, Health Connect permissions/routes, locked-screen rest alerts,
-outdoor GPS/Doze + BLE heart-rate strap, App Links) before choosing a Play
-Console account and authorizing Play uploads.
+**Now (@owner):** Complete Google Play Console developer account signup, create
+`com.nmarkspdx.tresfort` with Play App Signing, register Play's app-signing
+SHA-1 in Google Cloud and SHA-256 in `ANDROID_CERT_SHA256`, then build and
+upload the first signed `.aab` (`android/release/build-bundle.sh`) to **Internal
+testing** to run the remaining real-phone hardware checks (Health Connect
+permissions/routes, locked-screen rest alerts, outdoor GPS/Doze + BLE strap,
+and Play-signed App Links) before Closed testing and Production.
 
 ## Notes / open questions
 

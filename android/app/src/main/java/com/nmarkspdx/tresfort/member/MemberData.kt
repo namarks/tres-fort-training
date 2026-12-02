@@ -137,13 +137,23 @@ internal fun parseGroupMembers(groupDetail: JsonObject?, currentUserId: String):
     }
 }
 
+/** Mirrors Worker `avatarInitials`: first letter of the first two words, single initial, or `?`. */
+internal fun memberInitials(name: String?): String {
+    val words = name.orEmpty().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return when {
+        words.isEmpty() -> "?"
+        words.size == 1 -> words[0].substring(0, 1).uppercase(Locale.ROOT)
+        else -> (words[0].substring(0, 1) + words[1].substring(0, 1)).uppercase(Locale.ROOT)
+    }
+}
+
 internal fun parseGroupStats(response: JsonObject?): List<GroupStatRow> {
     val arr = response?.get("members") as? JsonArray ?: return emptyList()
     return arr.mapNotNull { el ->
         val obj = el as? JsonObject ?: return@mapNotNull null
         val uid = obj.text("user_id") ?: return@mapNotNull null
         val name = obj.text("display_name")?.takeIf { it.isNotBlank() } ?: "Member"
-        val initials = obj.text("avatar_initials")?.takeIf { it.isNotBlank() } ?: name.take(2).uppercase()
+        val initials = obj.text("avatar_initials")?.takeIf { it.isNotBlank() } ?: memberInitials(name)
         val isMe = (obj["is_me"] as? JsonPrimitive)?.booleanOrNull == true
         val count = (obj["workout_count"] as? JsonPrimitive)?.intOrNull ?: 0
         val streak = (obj["streak_days"] as? JsonPrimitive)?.intOrNull ?: 0

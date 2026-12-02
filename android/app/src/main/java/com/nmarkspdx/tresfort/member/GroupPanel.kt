@@ -683,7 +683,7 @@ private fun GroupDetail(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            text = member.effectiveDisplayName.take(2).uppercase(),
+                                            text = memberInitials(member.effectiveDisplayName),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = if (member.isMe) colors.onAccent else colors.text,
