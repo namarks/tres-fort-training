@@ -57,4 +57,12 @@ class MemberDataTest {
         assertEquals(listOf("u1", "u2"), stats.map { it.userId })
         assertEquals("Includes Garmin", stats.first().sourceAttribution)
     }
+
+    @Test fun memberInitialsMatchesWorkerRule() {
+        assertEquals("NM", memberInitials("Nick Marks"))
+        assertEquals("NA", memberInitials("Nick Alan Marks"))
+        assertEquals("D", memberInitials("Dad"))
+        assertEquals("?", memberInitials("   "))
+        assertEquals("?", memberInitials(null))
+    }
 }

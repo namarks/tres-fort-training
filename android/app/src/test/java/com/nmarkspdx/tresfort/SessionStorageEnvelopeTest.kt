@@ -1,5 +1,6 @@
 package com.nmarkspdx.tresfort
 
+import java.util.Base64
 import javax.crypto.KeyGenerator
 import kotlin.test.*
 
@@ -24,10 +25,10 @@ class SessionStorageEnvelopeTest {
         assertFails { AesGcmEnvelope.open(key, "lift:member-1:2026-12-01:1", first) }
 
         // Tampered ciphertext must fail authentication.
-        val chars = first.toCharArray()
-        val idx = chars.lastIndex - 2
-        chars[idx] = if (chars[idx] == 'A') 'B' else 'A'
-        assertFails { AesGcmEnvelope.open(key, aad, String(chars)) }
+        val raw = Base64.getDecoder().decode(first.removePrefix(AesGcmEnvelope.PREFIX))
+        raw[raw.lastIndex] = (raw[raw.lastIndex].toInt() xor 0x01).toByte()
+        val tampered = AesGcmEnvelope.PREFIX + Base64.getEncoder().encodeToString(raw)
+        assertFails { AesGcmEnvelope.open(key, aad, tampered) }
     }
 
     @Test fun legacyPlaintextPassesThroughUnchangedForMigration() {
