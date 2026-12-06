@@ -1769,6 +1769,7 @@ final class RunRecorderTests: XCTestCase {
         let start = try XCTUnwrap(liveActivity.shown.last)
         let warmUp = try XCTUnwrap(start.lap)
         XCTAssertTrue(warmUp.planned)
+        XCTAssertFalse(start.leadsWithPace)
         XCTAssertEqual(warmUp.title, "WARM UP")
         XCTAssertEqual(warmUp.startSeconds, 0)
         XCTAssertEqual(warmUp.endSeconds, 60)
@@ -1789,18 +1790,21 @@ final class RunRecorderTests: XCTestCase {
         XCTAssertNil(interval.endSeconds)
         XCTAssertEqual(interval.target, "150–160 bpm")
         XCTAssertTrue(interval.targetIsHeartRate)
+        XCTAssertFalse(try XCTUnwrap(liveActivity.shown.last).leadsWithPace)
         XCTAssertNil(interval.next)
 
         // Paused, the countdown stands still.
         model.pause()
         let paused = try XCTUnwrap(liveActivity.shown.last)
         XCTAssertNil(paused.lap?.timerRange(paused))
+        XCTAssertFalse(paused.leadsWithPace)
 
         // Skipping the last step leaves the next whole mile.
         model.resume()
         model.skipPlanStep()
         let after = try XCTUnwrap(liveActivity.shown.last?.lap)
         XCTAssertFalse(after.planned)
+        XCTAssertTrue(try XCTUnwrap(liveActivity.shown.last).leadsWithPace)
         XCTAssertEqual(after.title, "MILE 1")
     }
 
@@ -1812,6 +1816,51 @@ final class RunRecorderTests: XCTestCase {
         XCTAssertEqual(lap.title, "MILE 1")
         XCTAssertEqual(lap.left, "1.00 mi")
         XCTAssertNil(lap.target)
+    }
+
+    func testFreestyleLockScreenPaceFollowsGPSUnitsAndPauses() async throws {
+        let model = makeModel()
+        await model.start()
+        let start = try XCTUnwrap(liveActivity.shown.last)
+        XCTAssertTrue(start.leadsWithPace)
+        XCTAssertNil(start.currentPace, "Starting a run cannot invent a pace")
+
+        let fixes = [fix(0, seconds: 0, speed: 3), fix(1, seconds: 10, speed: 3),
+                     fix(2, seconds: 20, speed: 3)]
+        clock = clock.addingTimeInterval(20)
+        location.onLocations?(fixes)
+        let miles = try XCTUnwrap(liveActivity.shown.last)
+        XCTAssertTrue(miles.leadsWithPace)
+        XCTAssertEqual(try XCTUnwrap(miles.currentPace), 535, accuracy: 5)
+
+        model.unit = .kilometers
+        let kilometers = try XCTUnwrap(liveActivity.shown.last)
+        XCTAssertEqual(kilometers.unit, .kilometers)
+        XCTAssertEqual(try XCTUnwrap(kilometers.currentPace), 333, accuracy: 3)
+
+        model.pause()
+        let paused = try XCTUnwrap(liveActivity.shown.last)
+        XCTAssertFalse(paused.leadsWithPace, "A paused freestyle run leads with its frozen time")
+        XCTAssertEqual(paused.pausedSeconds, 20)
+        XCTAssertNil(paused.currentPace)
+        clock = clock.addingTimeInterval(30)
+        model.resume()
+        let resumed = try XCTUnwrap(liveActivity.shown.last)
+        XCTAssertTrue(resumed.leadsWithPace)
+        XCTAssertNil(resumed.currentPace, "Resuming needs new movement, not the pace before the stop")
+
+        let resumedFixes = [fix(2, seconds: 1, speed: 3), fix(3, seconds: 11, speed: 3)]
+        clock = clock.addingTimeInterval(11)
+        location.onLocations?(resumedFixes)
+        XCTAssertNotNil(liveActivity.shown.last?.currentPace)
+
+        // Workout metrics can continue after GPS stops delivering fixes.
+        // The next activity update must not present the old pace as current.
+        clock = clock.addingTimeInterval(RunPace.freshness + 1)
+        engine.onMetrics?(.init(distanceMeters: 90, movingSeconds: 42, heartRate: nil))
+        let stale = try XCTUnwrap(liveActivity.shown.last)
+        XCTAssertTrue(stale.leadsWithPace)
+        XCTAssertNil(stale.currentPace)
     }
 
     func testRecoveryWithoutStoredRunsCreatesNoDirectory() async throws {
