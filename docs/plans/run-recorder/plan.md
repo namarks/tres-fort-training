@@ -1,6 +1,6 @@
 # Run recorder on iPhone
 
-Slug: run-recorder · Status: active · Updated: 2026-11-18 · Theme: connected-training
+Slug: run-recorder · Status: active · Updated: 2026-12-05 · Theme: connected-training
 
 ## Goal
 
@@ -508,10 +508,17 @@ coach sees it in the same place as Garmin runs.
     points: a planned step's time left leads, counting down on its own from
     the run's clock with a bar that fills itself, beside the pace (or heart
     rate for a heart-rate target) and an on-target check; then what's next
-    and the run's time and distance. Without a step the run's time leads and
-    the bar counts to the next mile. A step's end or a skip updates it at
-    once. The Dynamic Island and the Watch Smart Stack show the step's time
-    left too.
+    and the run's time and distance. Following the owner's 2026-12-05
+    freestyle-run feedback, without an active planned step current pace
+    leads, with its mile/kilometer unit, moving time beside it and distance
+    below. The bar still counts to the next mile or kilometer. The same
+    priority applies in the Dynamic Island and Watch Smart Stack, including
+    running on after a plan ends. Pausing a freestyle run brings its frozen
+    moving time forward; the compact Island shows a pause symbol. At each
+    update, missing or stale GPS yields no pace, and resuming needs new
+    movement before a pace appears. A step's end or a skip updates the activity at once.
+    Planned time/distance remaining, heart-rate targets and pause/resume
+    controls retain their existing behavior.
   - While recording, the recorder's pages swipe sideways or open by name: a
     planned run opens on Step (the time left as the biggest number, the
     pace or heart rate against the target, what's next, Skip, then time,
@@ -588,7 +595,13 @@ mirrors P1's session.
 
 ## Next step
 
-**Now (@owner):** On the next TestFlight build (after 83, on the owner's
+**Now (@agent):** Complete review and CI for the P8 freestyle pace-first
+display, then on an authorized device build check pace and units,
+pause/resume, and a planned run's segment countdown with the phone locked.
+Auto-pause tuning is unchanged: clarify whether the reported stop paused
+correctly before treating this feedback as evidence for a detector change.
+
+**Existing device checks (@owner):** On the next TestFlight build (after 83, on the owner's
 go-ahead), run intervals with real stops and music playing. That one run
 checks P4's quicker pause once the phone is still and P9's 3-2-1 beeps and
 short step cues, both merged on 2026-11-18 (iOS only, no server change), and

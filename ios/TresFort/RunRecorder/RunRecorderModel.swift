@@ -1051,7 +1051,7 @@ final class RunRecorderModel: ObservableObject {
         return .init(clockStart: time.addingTimeInterval(-moving),
                      pausedSeconds: phase == .paused ? moving : nil,
                      meters: run.distanceMeters,
-                     currentPace: RunPace.current(run, unit: unit),
+                     currentPace: RunPace.fresh(run, at: time, unit: unit),
                      unit: unit,
                      lap: lap?.activityLap(value: targetValue(lap?.target, at: time), unit: unit),
                      heartRate: heartRate)

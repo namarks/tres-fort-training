@@ -24,6 +24,11 @@ struct RunActivityAttributes: ActivityAttributes {
 
         var isPaused: Bool { pausedSeconds != nil }
 
+        /// A freestyle run (including running on after the plan) leads with
+        /// current pace. A planned step leads with what's left; pausing a
+        /// freestyle run brings its frozen moving time forward.
+        var leadsWithPace: Bool { !isPaused && lap?.planned != true }
+
         /// When the moving clock reaches `seconds` of moving time, while
         /// running. Nil while paused, when the clock stands still.
         func date(atMovingSeconds seconds: Double) -> Date? {
@@ -36,7 +41,7 @@ struct RunActivityAttributes: ActivityAttributes {
         /// "RUN · REP 2 OF 4", "WARM UP", or "MILE 3" for a split.
         var title: String
         /// A planned step, whose time left leads the Lock Screen. A split
-        /// leaves the run's time in front.
+        /// leaves the current pace in front while running.
         var planned: Bool
         /// The run's moving seconds when the lap started and, for a timed
         /// step, when it ends, so the Lock Screen counts down on its own.

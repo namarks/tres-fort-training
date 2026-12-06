@@ -24,22 +24,38 @@ struct RunActivityWidget: Widget {
                         .font(.caption).foregroundStyle(accent).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    islandNumber(ctx.state)
+                    primaryNumber(ctx.state)
                         .font(.system(.title2, design: .rounded)).bold()
                         .monospacedDigit().foregroundStyle(accent)
                         .frame(maxWidth: 96)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack {
-                        Text(islandDetail(ctx.state))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if ctx.state.leadsWithPace {
+                            HStack(spacing: 4) {
+                                clock(ctx.state)
+                                Text("· " + distance(ctx.state))
+                            }
+                            .font(.caption).monospacedDigit()
+                            .foregroundStyle(.secondary).lineLimit(1)
+                        } else {
+                            Text(islandDetail(ctx.state))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                         controls(ctx)
                     }
                 }
             } compactLeading: {
                 Image(systemName: "figure.run").foregroundStyle(accent)
             } compactTrailing: {
-                islandNumber(ctx.state).monospacedDigit().foregroundStyle(accent).frame(maxWidth: 52)
+                Group {
+                    if ctx.state.isPaused {
+                        Image(systemName: "pause.fill").accessibilityLabel("Run paused")
+                    } else {
+                        primaryNumber(ctx.state)
+                    }
+                }
+                .monospacedDigit().foregroundStyle(accent).frame(maxWidth: 52)
             } minimal: {
                 Image(systemName: ctx.state.isPaused ? "pause.fill" : "figure.run").foregroundStyle(accent)
             }
@@ -50,7 +66,7 @@ struct RunActivityWidget: Widget {
 
     /// Lock Screen and banner (P8). A planned step's time left leads,
     /// with the pace or heart rate against its target and what's next.
-    /// Without a step, the run's time leads and the bar counts to the next
+    /// Without a step, current pace leads and the bar counts to the next
     /// whole mile or kilometer. The content takes the dark-mode colors,
     /// since the activity sits on navy.
     private func lockScreenLayout(_ ctx: ActivityViewContext<RunActivityAttributes>) -> some View {
@@ -65,21 +81,31 @@ struct RunActivityWidget: Widget {
                 controls(ctx)
             }
             HStack(alignment: .lastTextBaseline) {
-                if let lap, lap.planned {
-                    lapLeft(lap, state)
-                        .font(.system(size: 56, weight: .heavy, design: .rounded))
-                        .monospacedDigit().foregroundStyle(accent)
-                        .lineLimit(1).minimumScaleFactor(0.6)
+                primaryNumber(state)
+                    .font(.system(size: 56, weight: .heavy, design: .rounded))
+                    .monospacedDigit().foregroundStyle(accent)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if lap?.planned == true {
                     Text("LEFT").font(.system(size: 11, weight: .bold)).foregroundStyle(BrandPalette.muted)
-                } else {
-                    clock(state)
-                        .font(.system(size: 56, weight: .heavy, design: .rounded))
-                        .monospacedDigit().foregroundStyle(accent)
-                        .lineLimit(1).minimumScaleFactor(0.6)
+                } else if state.leadsWithPace {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("PACE")
+                        Text("/\(state.unit.abbreviation)")
+                    }
+                    .font(.system(size: 11, weight: .bold)).foregroundStyle(BrandPalette.muted)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
-                    reading(state)
+                    if state.leadsWithPace {
+                        clock(state)
+                            .font(.system(size: 26, weight: .heavy, design: .rounded))
+                            .monospacedDigit().foregroundStyle(BrandPalette.text)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Text("MOVING TIME")
+                            .font(.system(size: 10, weight: .bold)).foregroundStyle(BrandPalette.muted)
+                    } else {
+                        reading(state)
+                    }
                     if let lap, let target = lap.target {
                         Text((lap.verdict.map { lap.onTarget ? "✓ " : "\($0) · " } ?? "") + target)
                             .font(.caption.bold())
@@ -166,7 +192,7 @@ struct RunActivityWidget: Widget {
     }
 
     /// Apple Watch Smart Stack: a planned step's time left first, else the
-    /// run's time, then distance and pace, then the same controls as the
+    /// current pace, then distance and moving time, then the same controls as the
     /// Lock Screen (Finish only while paused).
     private func wristLayout(_ ctx: ActivityViewContext<RunActivityAttributes>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -178,30 +204,39 @@ struct RunActivityWidget: Widget {
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                     .monospacedDigit()
             }
-            Group {
-                if let lap = ctx.state.lap, lap.planned {
-                    lapLeft(lap, ctx.state)
-                } else {
-                    clock(ctx.state)
+            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                primaryNumber(ctx.state)
+                if ctx.state.leadsWithPace {
+                    Text("/\(ctx.state.unit.abbreviation)").font(.caption2)
                 }
             }
+            .lineLimit(1).minimumScaleFactor(0.7)
             .font(.system(size: 30, weight: .heavy, design: .rounded))
             .monospacedDigit().foregroundStyle(accent)
             HStack(spacing: 6) {
-                Text(pace(ctx.state))
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .monospacedDigit().lineLimit(1)
+                Group {
+                    if ctx.state.leadsWithPace {
+                        clock(ctx.state)
+                    } else {
+                        Text(pace(ctx.state))
+                    }
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+                .monospacedDigit().lineLimit(1)
                 Spacer(minLength: 0)
                 controls(ctx, font: .caption2.bold())
             }
         }
     }
 
-    /// The Dynamic Island's number: a timed step's countdown, else the
-    /// run's time.
-    @ViewBuilder private func islandNumber(_ state: RunActivityAttributes.ContentState) -> some View {
+    /// The same priority on every surface: the planned step's time or
+    /// distance left, a freestyle run's current pace, or its paused clock.
+    @ViewBuilder private func primaryNumber(_ state: RunActivityAttributes.ContentState) -> some View {
         if let lap = state.lap, lap.planned {
             lapLeft(lap, state)
+        } else if state.leadsWithPace {
+            Text(RunFormat.pace(state.currentPace))
+                .accessibilityLabel("Current pace, \(pace(state))")
         } else {
             clock(state)
         }
