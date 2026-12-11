@@ -10,10 +10,12 @@ struct RunSplit: Equatable {
     /// Moving seconds per unit over the whole run so far.
     var averagePace: Double
 
-    /// "Mile 3. Split 8 32. Average pace 8 41 a mile."
+    /// "Mile 3 in 8 32. Average 8 41 a mile." The time of the mile just run,
+    /// then the pace over the whole run so far. "Split" and "average pace"
+    /// side by side left the owner unsure which was which (2026-12-10).
     var spokenText: String {
-        "\(unit.spokenName.capitalized) \(number). Split \(Self.spokenPace(seconds)). "
-            + "Average pace \(Self.spokenPace(averagePace)) a \(unit.spokenName)."
+        "\(unit.spokenName.capitalized) \(number) in \(Self.spokenPace(seconds)). "
+            + "Average \(Self.spokenPace(averagePace)) a \(unit.spokenName)."
     }
 
     /// A pace or split time the way a runner says it: "6 30", "6 oh 5", or

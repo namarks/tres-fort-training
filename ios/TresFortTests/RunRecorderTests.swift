@@ -336,9 +336,9 @@ final class RunRecorderTests: XCTestCase {
     func testSplitAnnouncementReadsAsWords() {
         let split = RunSplit(number: 3, unit: .miles, seconds: 512, averagePace: 521)
         XCTAssertEqual(split.spokenText,
-                       "Mile 3. Split 8 32. Average pace 8 41 a mile.")
+                       "Mile 3 in 8 32. Average 8 41 a mile.")
         XCTAssertEqual(RunSplit(number: 1, unit: .kilometers, seconds: 300, averagePace: 300).spokenText,
-                       "Kilometer 1. Split 5 minutes. Average pace 5 minutes a kilometer.")
+                       "Kilometer 1 in 5 minutes. Average 5 minutes a kilometer.")
         XCTAssertEqual(RunSplit.spokenPace(390), "6 30")
         XCTAssertEqual(RunSplit.spokenPace(365), "6 oh 5")
         XCTAssertEqual(RunSplit.spokenPace(60), "1 minute")
@@ -491,7 +491,7 @@ final class RunRecorderTests: XCTestCase {
         clock = clock.addingTimeInterval(470)
         engine.onMetrics?(.init(distanceMeters: 3_219, movingSeconds: 950, heartRate: nil))
         XCTAssertEqual(speaker.spoken.count, 1)
-        XCTAssertTrue(speaker.spoken[0].hasPrefix("Mile 2. Split 7 50."))
+        XCTAssertTrue(speaker.spoken[0].hasPrefix("Mile 2 in 7 50."))
 
         // Nothing is spoken while paused, even if the distance settles.
         model.pause()
@@ -1139,6 +1139,68 @@ final class RunRecorderTests: XCTestCase {
         shake(0.2, at: 1...10, after: started)
         location.onLocations?((1...10).map {
             fix(meters: Double($0) * 0.8, seconds: TimeInterval($0) - 60, speed: 0.7)
+        })
+        XCTAssertEqual(model.phase, .running)
+    }
+
+    /// Shaped like the owner's stop on 2026-12-10: running levels, then the
+    /// phone quiet at 0.14 g as he stood and handled it, while the speed
+    /// reading still read 2.4 m/s for five seconds and the positions crept
+    /// on at about a meter a second. The run paused only once the reading
+    /// fell, four seconds late; now it pauses two quiet seconds after the
+    /// running stops.
+    func testAQuietPhoneRightAfterRunningPausesBeforeTheSpeedReadingFalls() async throws {
+        let model = makeModel()
+        await model.start()
+        let started = clock
+        clock = started.addingTimeInterval(60)
+        func at(_ meters: Double, _ second: TimeInterval, speed: CLLocationSpeed) -> CLLocation {
+            fix(meters: meters, seconds: second - 60, speed: speed)
+        }
+        shake(1.8, at: 1...6, after: started)
+        shake(0.14, at: 7...14, after: started)
+        location.onLocations?([at(0, 1, speed: 3.3), at(3.3, 2, speed: 3.3), at(6.6, 3, speed: 3.3),
+                               at(9.9, 4, speed: 3.3), at(13.2, 5, speed: 3.3), at(16.5, 6, speed: 3.3),
+                               at(18, 7, speed: 2.5), at(19, 8, speed: 2.5)])
+        XCTAssertEqual(model.phase, .running, "One quiet second isn't a stop")
+        location.onLocations?([at(20, 9, speed: 2.4)])
+        XCTAssertEqual(model.phase, .paused, "Two quiet seconds after running, whatever the reading says")
+        XCTAssertTrue(model.isAutoPaused)
+        XCTAssertEqual(model.run?.pauses.last?.start, started.addingTimeInterval(9))
+
+        shake(1.6, at: 15...17, after: started)
+        location.onLocations?([at(20, 15, speed: 0.4), at(22, 16, speed: 2.6)])
+        XCTAssertEqual(model.phase, .running, "Steps and one fix over an easy walk resume, as before")
+    }
+
+    /// Walking after running reads 0.18 g and up, so it stays steps, not a
+    /// stop, however slowly GPS says it goes.
+    func testAWalkRightAfterRunningDoesntPause() async throws {
+        let model = makeModel()
+        await model.start()
+        let started = clock
+        clock = started.addingTimeInterval(60)
+        shake(1.8, at: 1...4, after: started)
+        shake(0.2, at: 5...12, after: started)
+        location.onLocations?((1...4).map {
+            fix(meters: Double($0) * 3.3, seconds: TimeInterval($0) - 60, speed: 3.3)
+        } + (5...12).map {
+            fix(meters: 13.2 + Double($0 - 4) * 0.8, seconds: TimeInterval($0) - 60, speed: 0.5)
+        })
+        XCTAssertEqual(model.phase, .running)
+    }
+
+    /// A quiet phone with fixes still covering ground, such as one on a
+    /// stroller, isn't a stop even right after running levels.
+    func testAQuietPhoneRightAfterRunningDoesntPauseWhileTheFixesCoverGround() async throws {
+        let model = makeModel()
+        await model.start()
+        let started = clock
+        clock = started.addingTimeInterval(60)
+        shake(1.8, at: 1...4, after: started)
+        shake(0.12, at: 5...10, after: started)
+        location.onLocations?((1...10).map {
+            fix(meters: Double($0) * 2.5, seconds: TimeInterval($0) - 60, speed: 2.5)
         })
         XCTAssertEqual(model.phase, .running)
     }
