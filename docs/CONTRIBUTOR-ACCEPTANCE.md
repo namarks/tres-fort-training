@@ -34,8 +34,11 @@ something needs to stay private, email **nick@tresfort.app**.
 ## What the check does
 
 The [`Contributor rights` workflow](../.github/workflows/contributor-rights.yml)
-runs from `main` when a pull request opens or changes, when someone comments
-on a pull request, when `main` moves, and on the owner's manual run. It never
+runs from `main` when a pull request's CI run starts (the pull request opened,
+reopened or got new commits), when someone comments on a pull request, when
+`main` moves, and on the owner's manual run. A first-time contributor's CI run
+starts only after the owner's "Approve and run"; commenting the acceptance
+sentence re-checks right away either way. It never
 checks out or runs pull-request code. Each run re-checks every open pull
 request and sets the status on its current head commit:
 

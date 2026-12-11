@@ -1,6 +1,6 @@
 # Establish Tres Fort Training as the public development repository
 
-Slug: public-repository · Status: gated · Updated: 2026-11-18 · Theme: release
+Slug: public-repository · Status: gated · Updated: 2026-12-11 · Theme: release
 
 ## Goal
 
@@ -126,6 +126,11 @@ not bypass protected main or treat smoke coverage as release qualification.
   another same-repository writer.
 - Raw provider logos stay outside public Git history. Official releases supply
   licensed artwork through ignored paths in `docs/RELEASE-ASSETS.md`.
+- GitHub blocks `pull_request_target` in public repositories by default since
+  2026-12-02, so the contributor rights check stopped reporting on new PR
+  heads (each run was a startup failure). It now re-checks when a PR's `CI`
+  run is requested (`workflow_run`), still running only main's copy of the
+  workflow. No Actions event policy for `pull_request_target` is needed.
 - The protection API accepts `required_status_checks.checks` or legacy `contexts`
   for input, not both together. The committed payload uses app-bound `checks`.
 - Optional automatic dependency-update PRs and extended secret-scanning settings

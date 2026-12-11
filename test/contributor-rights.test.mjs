@@ -7,7 +7,7 @@ import { acceptanceLine, CONTEXT, contributors, execute, githubAPI, REPOSITORY, 
 const MAIN = 'a'.repeat(40), HEAD = 'b'.repeat(40), OTHER = 'c'.repeat(40);
 const TERMS = '# Synthetic terms\n\nVersion 1.1 · 2026-11-15\n\nSynthetic text.\n';
 const ENV = {
-  GITHUB_REPOSITORY: REPOSITORY, GITHUB_EVENT_NAME: 'pull_request_target',
+  GITHUB_REPOSITORY: REPOSITORY, GITHUB_EVENT_NAME: 'workflow_run',
   GITHUB_REF: 'refs/heads/main', GITHUB_SHA: MAIN,
   GITHUB_WORKFLOW_REF: `${REPOSITORY}/.github/workflows/contributor-rights.yml@refs/heads/main`,
   GITHUB_ACTOR: 'contributor', GITHUB_TRIGGERING_ACTOR: 'contributor', GITHUB_ACTOR_ID: '901',
@@ -17,7 +17,7 @@ const DISPATCH = {GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_ACTOR: 'namarks
   GITHUB_TRIGGERING_ACTOR: 'namarks', GITHUB_ACTOR_ID: '5323089',
   INPUT_PR_NUMBER: '7', INPUT_HEAD_SHA: HEAD, INPUT_DECISION: 'approve', INPUT_CONFIRMATION: 'true'};
 const EVENT = {repository: {full_name: REPOSITORY, default_branch: 'main', private: false},
-  action: 'opened', number: 7};
+  action: 'requested', workflow_run: {event: 'pull_request'}};
 const SAM = {id: 901, login: 'sam-example', type: 'User'};
 const FORK_PR = {number: 7, state: 'open', merged: false, user: SAM, commits: 1,
   head: {sha: HEAD, repo: {full_name: 'sam-example/tres-fort-training'}},
@@ -276,6 +276,9 @@ test('another repository, branch, workflow or event cannot use the script', asyn
     [{GITHUB_REF: 'refs/heads/untrusted'}, {}],
     [{GITHUB_WORKFLOW_REF: `${REPOSITORY}/.github/workflows/contributor-rights.yml@refs/heads/untrusted`}, {}],
     [{GITHUB_EVENT_NAME: 'pull_request'}, {}],
+    [{GITHUB_EVENT_NAME: 'pull_request_target'}, {action: 'opened', number: 7}],
+    [{}, {workflow_run: {event: 'push'}}],
+    [{}, {action: 'completed'}],
     [{GITHUB_SHA: 'main'}, {}],
     [{}, {repository: {full_name: 'someone/example', default_branch: 'main'}}],
     [{}, {repository: {full_name: REPOSITORY, default_branch: 'other'}}],
@@ -307,7 +310,10 @@ test('API token never follows redirects or appears in request URLs/errors', asyn
 
 test('privileged workflow only checks out trusted main and never executes PR content', () => {
   const workflow = readFileSync(new URL('../.github/workflows/contributor-rights.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /pull_request_target:/);
+  // GitHub blocks pull_request_target in public repositories by default.
+  assert.doesNotMatch(workflow, /^  pull_request_target:/m);
+  assert.match(workflow, /workflow_run:\n    workflows: \[CI\]\n    types: \[requested\]\n/);
+  assert.match(workflow, /github\.event\.workflow_run\.event == 'pull_request'/);
   assert.match(workflow, /issue_comment:/);
   assert.match(workflow, /contains\(github\.event\.comment\.body, 'Contributor'\)\s+&& contains\(github\.event\.comment\.body, 'Terms'\)/);
   assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
@@ -317,7 +323,7 @@ test('privileged workflow only checks out trusted main and never executes PR con
   assert.match(workflow, /\n  group: contributor-rights\n  cancel-in-progress: false\n/);
   assert.match(workflow, /statuses: write/);
   assert.doesNotMatch(workflow, /pull_request\.head|comment\.body \}\}|npm (ci|install|test)|secrets\.|write-all|issues: write|pull-requests: write|contents: write/);
-  assert.equal((workflow.match(/run:/g) || []).length, 1);
+  assert.equal((workflow.match(/^\s*run:/gm) || []).length, 1);
   assert.match(workflow, /run: node scripts\/contributor-rights\.mjs/);
   for (const [, action] of workflow.matchAll(/^\s*- uses: (\S+)/gm)) assert.match(action, /^actions\/[a-z-]+@[a-f0-9]{40}$/);
 });
