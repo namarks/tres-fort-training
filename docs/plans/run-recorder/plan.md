@@ -1,6 +1,6 @@
 # Run recorder on iPhone
 
-Slug: run-recorder · Status: active · Updated: 2026-12-05 · Theme: connected-training
+Slug: run-recorder · Status: active · Updated: 2026-12-11 · Theme: connected-training
 
 ## Goal
 
@@ -216,6 +216,29 @@ coach sees it in the same place as Garmin runs.
     the first still second, about a second and a half after the runner
     stood still; nothing else pauses and the resumes don't change. Next:
     the owner's next run with stops on a build that carries it.
+  - Auto-pause, quicker right after running, after the owner's run on
+    2026-12-10 (read from the diagnostics lookups, with his runs of
+    2026-11-17, 11-26, 12-01 and 12-05): he still found the pause too slow.
+    Every stop paused, but three to eight seconds after he stopped running,
+    while every resume came one to two seconds after he set off. Standing
+    after a run read 0.04 to 0.17 g as he handled the phone, so the still
+    line (0.1 g) often missed it, and the speed reading kept reading 2 to
+    4 m/s for three to seven seconds after the phone had dropped from
+    running levels (1 g and up). Walking after running read 0.18 g and up.
+    Now, within 8 seconds of a level at or over 0.8 g, two seconds of levels
+    averaging at or under 0.17 g, a second apart, pause the run at that fix
+    unless the fixes of the last two seconds moved 1.4 m/s or more; the
+    lagging speed reading no longer vetoes it. While auto-paused, a phone
+    averaging at or under 0.17 g never resumes the run, so that lagging
+    reading can't resume it a second later either. Replayed on the five runs'
+    fixes, every stop from a run pauses one to four seconds sooner (seven
+    at one where he shuffled before stopping), on 2026-12-10 at the fourth
+    second instead of the eighth, and nothing else pauses: no walk, no
+    jog with the phone held steady. Stops after a walk and the resume rules
+    don't change. The mile announcement now says "Mile 3 in 8 32. Average
+    8 41 a mile." in place of "Split 8 32. Average pace 8 41", which left
+    the owner unsure which number was which. iOS only, no server change.
+    Next: the owner's next run with stops on a build that carries it.
 
 - [ ] **P5 — Keep recorded runs in Tres Fort**
   - The owner decided on 2026-11-02 that the recorder saves runs straight to
@@ -598,8 +621,8 @@ mirrors P1's session.
 **Now (@agent):** Complete review and CI for the P8 freestyle pace-first
 display, then on an authorized device build check pace and units,
 pause/resume, and a planned run's segment countdown with the phone locked.
-Auto-pause tuning is unchanged: clarify whether the reported stop paused
-correctly before treating this feedback as evidence for a detector change.
+Auto-pause now pauses sooner right after running (P4, 2026-12-10): the
+diagnostics showed every reported stop paused, three to eight seconds late.
 
 **Existing device checks (@owner):** On the next TestFlight build (after 83, on the owner's
 go-ahead), run intervals with real stops and music playing. That one run
