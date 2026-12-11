@@ -14,7 +14,8 @@ import Foundation
 /// owner's 2026-11-12 intervals the speed reading dipped to 0.4 to 0.7 m/s
 /// while he walked his recoveries, under the old 0.8 m/s line, and the run
 /// paused twice mid-walk. Steps shake the phone; standing doesn't. So:
-/// - while the phone shows steps, the run never pauses;
+/// - while the phone shows steps, the run never pauses, unless it has just
+///   gone quiet after running (below);
 /// - once it has been still for two seconds, the run pauses at the first fix
 ///   whose speed reading is missing or under walking pace (0.8 m/s), unless
 ///   the fixes of the last two seconds still cover ground;
@@ -30,10 +31,24 @@ import Foundation
 /// running pace, or goes missing. Trusting the still phone and using GPS
 /// only to veto a pause takes the pause to the first still second.
 ///
+/// Standing still after running is quicker to see from the motion than from
+/// GPS. On the owner's runs from 2026-11-26 to 2026-12-10 the speed reading
+/// kept reading 2 to 4 m/s for three to seven seconds after the phone had
+/// dropped from running levels (1 g and up) to standing ones (0.04 to
+/// 0.17 g, as he handled the phone), so the pause came three to eight
+/// seconds after the stop. Walking after running read 0.18 g and up. So,
+/// within eight seconds of a running level, two seconds of levels
+/// averaging at or under 0.17 g, a second apart, pause the run unless the
+/// fixes of the last two seconds still cover ground, whatever the lagging
+/// speed reading says. Replayed on those runs it pauses the stops from a
+/// run one to four seconds sooner (seven where he shuffled before
+/// stopping), and pauses nothing else.
+///
 /// A resume needs every fix over an easy walk for two seconds, by its speed
 /// reading or else by how far it moved from the fix before, or a single
-/// such fix while the phone shows steps. A phone that stays still never
-/// resumes the run, so a GPS jump while standing can't.
+/// such fix while the phone shows steps. A phone that stays quiet (levels
+/// averaging at or under 0.17 g) never resumes the run, so neither a GPS
+/// jump nor the lagging reading after a stop can.
 struct RunAutoPause {
     /// Slower than walking pace (about 2.9 km/h), once the phone is still.
     static let pauseSpeed: CLLocationSpeed = 0.8
@@ -66,6 +81,15 @@ struct RunAutoPause {
     /// Every level at or over this: steps. A walk with the phone in hand
     /// read 0.18 g and up on that run, a run 1.5 g and up.
     static let stepsLevel = 0.15
+    /// Levels averaging at or under this over the two seconds before a fix
+    /// and the two before the second before it: the runner has stopped, if
+    /// they were running moments ago. Standing after a run read 0.04 to
+    /// 0.17 g on the owner's runs to 2026-12-10, walking 0.18 g and up.
+    static let quietLevel = 0.17
+    /// A level at or over this is running (1 g and up on the owner's runs,
+    /// a walk at most about 0.5 g), and counts for `runningWindow` seconds.
+    static let runningLevel = 0.8
+    static let runningWindow: TimeInterval = 8
 
     enum Change: Equatable {
         /// Pause from this time: the fix that showed the stop. Not dated back
@@ -128,6 +152,25 @@ struct RunAutoPause {
         return levels.reduce(0, +) / Double(levels.count)
     }
 
+    /// Whether the levels before `time` average at or under the quiet line:
+    /// standing, at most handling the phone.
+    func quiet(at time: Date) -> Bool {
+        let levels = motionWindow(at: time)
+        guard levels.count >= Self.motionMinimumSamples else { return false }
+        return levels.reduce(0, +) / Double(levels.count) <= Self.quietLevel
+    }
+
+    /// Whether the runner stopped running moments ago: a running level in
+    /// the last few seconds, and the phone quiet since, by the average of
+    /// the levels before `time` and before the second before it.
+    func stoppedRunning(at time: Date) -> Bool {
+        guard quiet(at: time), quiet(at: time.addingTimeInterval(-1)) else { return false }
+        return motionSamples.contains {
+            let age = time.timeIntervalSince($0.timestamp)
+            return age <= Self.runningWindow && age >= -0.5 && $0.level >= Self.runningLevel
+        }
+    }
+
     /// A fix while the run is moving.
     mutating func running(_ location: CLLocation) -> Change? {
         previous = location
@@ -135,18 +178,26 @@ struct RunAutoPause {
         let time = location.timestamp
         recent.append(location)
         recent.removeAll { time.timeIntervalSince($0.timestamp) > Self.pauseWindow }
+        let lastSeconds = recent.filter { time.timeIntervalSince($0.timestamp) <= Self.stillWindow }
+        // Just stopped running: the speed reading lags by seconds, so only
+        // the positions can veto.
+        if stoppedRunning(at: time), lastSeconds.count >= Self.stillMinimumFixes,
+           let first = lastSeconds.first, time.timeIntervalSince(first.timestamp) >= Self.stillMinimumSpan,
+           Self.speed(of: lastSeconds, until: time) < Self.resumeSpeed {
+            return .pause(at: time)
+        }
         let phone = motion(at: time)
         // Steps mean the runner hasn't stopped, whatever GPS says.
         guard phone != .steps else { return nil }
         let still = phone == .still
-        let fixes = still ? recent.filter { time.timeIntervalSince($0.timestamp) <= Self.stillWindow } : recent
+        let fixes = still ? lastSeconds : recent
         let minimumFixes = still ? Self.stillMinimumFixes : Self.pauseMinimumFixes
         guard fixes.count >= minimumFixes, let first = fixes.first else { return nil }
         let span = time.timeIntervalSince(first.timestamp)
         guard span >= (still ? Self.stillMinimumSpan : Self.pauseMinimumSpan),
               // Not while the latest fix shows the runner off again.
               location.speed <= Self.resumeSpeed else { return nil }
-        let moved = zip(fixes, fixes.dropFirst()).reduce(0.0) { $0 + $1.1.distance(from: $1.0) } / span
+        let moved = Self.speed(of: fixes, until: time)
         if still {
             // The speed reading lags a stop by seconds and often goes missing
             // as the runner stands, so only the latest one can veto, with
@@ -182,6 +233,13 @@ struct RunAutoPause {
             }
         }
         previous = location
+        // A quiet phone hasn't set off, whatever the speed reading, which
+        // can still read running pace seconds after the stop. Standing
+        // levels of 0.15 to 0.17 g would otherwise read as steps.
+        if quiet(at: time) {
+            fastSince = nil
+            return nil
+        }
         switch motion(at: time) {
         case .still:
             // A still phone hasn't set off, whatever GPS says.
@@ -195,6 +253,13 @@ struct RunAutoPause {
         fastSince = speed > Self.resumeSpeed ? fastSince ?? time : nil
         guard let fastSince, time.timeIntervalSince(fastSince) >= Self.resumeDelay else { return nil }
         return .resume(at: time)
+    }
+
+    /// How fast the fixes' positions moved, from the first fix to `time`.
+    static func speed(of fixes: [CLLocation], until time: Date) -> Double {
+        guard let first = fixes.first, time > first.timestamp else { return 0 }
+        let meters = zip(fixes, fixes.dropFirst()).reduce(0.0) { $0 + $1.1.distance(from: $1.0) }
+        return meters / time.timeIntervalSince(first.timestamp)
     }
 
     static func median(_ values: [Double]) -> Double {
