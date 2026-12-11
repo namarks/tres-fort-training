@@ -1170,7 +1170,10 @@ final class RunRecorderTests: XCTestCase {
 
         // Standing on, the reading still lags at running pace and 0.16 g
         // would read as steps; the quiet phone holds the pause.
-        location.onLocations?((10...13).map { at(20 + Double($0 - 9), TimeInterval($0), speed: 2.4) })
+        let standing: [CLLocation] = (10...13).map { second in
+            at(Double(11 + second), TimeInterval(second), speed: 2.4)
+        }
+        location.onLocations?(standing)
         XCTAssertEqual(model.phase, .paused, "A quiet phone doesn't resume on a lagging reading")
         XCTAssertEqual(model.run?.pauses.count, 1)
 
@@ -1189,11 +1192,14 @@ final class RunRecorderTests: XCTestCase {
         clock = started.addingTimeInterval(60)
         shake(1.8, at: 1...4, after: started)
         shake(0.2, at: 5...12, after: started)
-        location.onLocations?((1...4).map {
-            fix(meters: Double($0) * 3.3, seconds: TimeInterval($0) - 60, speed: 3.3)
-        } + (5...12).map {
-            fix(meters: 13.2 + Double($0 - 4) * 0.8, seconds: TimeInterval($0) - 60, speed: 0.5)
-        })
+        let running: [CLLocation] = (1...4).map { second in
+            fix(meters: Double(second) * 3.3, seconds: TimeInterval(second) - 60, speed: 3.3)
+        }
+        let walking: [CLLocation] = (5...12).map { second in
+            fix(meters: 13.2 + Double(second - 4) * 0.8, seconds: TimeInterval(second) - 60, speed: 0.5)
+        }
+        location.onLocations?(running)
+        location.onLocations?(walking)
         XCTAssertEqual(model.phase, .running)
     }
 
