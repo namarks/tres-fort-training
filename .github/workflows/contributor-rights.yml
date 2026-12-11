@@ -1,11 +1,14 @@
 name: Contributor rights
 
 on:
-  # Re-check every open PR. Only trusted main is read; this workflow never
-  # checks out or executes a contributor's PR code.
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, edited]
+  # Re-check every open PR when a PR's CI run starts (it opened, reopened or
+  # got new commits). GitHub blocks pull_request_target in public repositories
+  # by default since 2026-12-02, so the check rides CI's run instead. This
+  # still runs main's copy of this file; it never checks out or executes a
+  # contributor's PR code.
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
   # A contributor accepts the terms once by commenting the acceptance line.
   issue_comment:
     types: [created, edited]
@@ -48,6 +51,8 @@ jobs:
       github.repository == 'namarks/tres-fort-training'
       && github.ref == 'refs/heads/main'
       && !github.event.repository.private
+      && (github.event_name != 'workflow_run'
+          || github.event.workflow_run.event == 'pull_request')
       && (github.event_name != 'workflow_dispatch'
           || (github.actor == 'namarks' && github.triggering_actor == 'namarks'
               && github.actor_id == '5323089'))

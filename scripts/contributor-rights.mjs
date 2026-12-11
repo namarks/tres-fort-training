@@ -51,7 +51,7 @@ export function validateContext(env, event) {
     && env.GITHUB_WORKFLOW_REF === WORKFLOW && SHA.test(env.GITHUB_SHA ?? ''),
   'Only the trusted main-branch workflow may administer rights status.');
   const name = env.GITHUB_EVENT_NAME;
-  requireThat(['workflow_dispatch', 'pull_request_target', 'push', 'issue_comment'].includes(name),
+  requireThat(['workflow_dispatch', 'workflow_run', 'push', 'issue_comment'].includes(name),
     'Unsupported event.');
   if (name === 'workflow_dispatch') {
     requireThat(env.GITHUB_ACTOR === OWNER && env.GITHUB_TRIGGERING_ACTOR === OWNER
@@ -269,9 +269,10 @@ export async function execute({env, event, api}) {
     return {mode: env.INPUT_DECISION, number, head: pr.head.sha, version, results};
   }
 
-  if (name === 'pull_request_target') {
-    requireThat(['opened', 'reopened', 'synchronize', 'edited'].includes(event.action)
-      && Number.isSafeInteger(event.number) && event.number > 0, 'Unsupported pull-request event.');
+  if (name === 'workflow_run') {
+    // A pull request's CI run started: the PR opened, reopened or moved.
+    requireThat(event.action === 'requested' && event.workflow_run?.event === 'pull_request',
+      'Only a pull request\'s CI run re-checks every PR.');
   } else if (name === 'push') {
     requireThat(event.ref === 'refs/heads/main', 'Only main changes re-check every PR.');
   } else {
