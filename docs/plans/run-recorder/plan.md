@@ -228,7 +228,9 @@ coach sees it in the same place as Garmin runs.
     Now, within 8 seconds of a level at or over 0.8 g, two seconds of levels
     averaging at or under 0.17 g, a second apart, pause the run at that fix
     unless the fixes of the last two seconds moved 1.4 m/s or more; the
-    lagging speed reading no longer vetoes it. Replayed on the five runs'
+    lagging speed reading no longer vetoes it. While auto-paused, a phone
+    averaging at or under 0.17 g never resumes the run, so that lagging
+    reading can't resume it a second later either. Replayed on the five runs'
     fixes, every stop from a run pauses one to four seconds sooner (seven
     at one where he shuffled before stopping), on 2026-12-10 at the fourth
     second instead of the eighth, and nothing else pauses: no walk, no

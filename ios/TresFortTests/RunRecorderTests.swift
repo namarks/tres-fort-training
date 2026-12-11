@@ -1144,7 +1144,7 @@ final class RunRecorderTests: XCTestCase {
     }
 
     /// Shaped like the owner's stop on 2026-12-10: running levels, then the
-    /// phone quiet at 0.14 g as he stood and handled it, while the speed
+    /// phone quiet at 0.16 g as he stood and handled it, while the speed
     /// reading still read 2.4 m/s for five seconds and the positions crept
     /// on at about a meter a second. The run paused only once the reading
     /// fell, four seconds late; now it pauses two quiet seconds after the
@@ -1158,7 +1158,7 @@ final class RunRecorderTests: XCTestCase {
             fix(meters: meters, seconds: second - 60, speed: speed)
         }
         shake(1.8, at: 1...6, after: started)
-        shake(0.14, at: 7...14, after: started)
+        shake(0.16, at: 7...14, after: started)
         location.onLocations?([at(0, 1, speed: 3.3), at(3.3, 2, speed: 3.3), at(6.6, 3, speed: 3.3),
                                at(9.9, 4, speed: 3.3), at(13.2, 5, speed: 3.3), at(16.5, 6, speed: 3.3),
                                at(18, 7, speed: 2.5), at(19, 8, speed: 2.5)])
@@ -1168,9 +1168,16 @@ final class RunRecorderTests: XCTestCase {
         XCTAssertTrue(model.isAutoPaused)
         XCTAssertEqual(model.run?.pauses.last?.start, started.addingTimeInterval(9))
 
+        // Standing on, the reading still lags at running pace and 0.16 g
+        // would read as steps; the quiet phone holds the pause.
+        location.onLocations?((10...13).map { at(20 + Double($0 - 9), TimeInterval($0), speed: 2.4) })
+        XCTAssertEqual(model.phase, .paused, "A quiet phone doesn't resume on a lagging reading")
+        XCTAssertEqual(model.run?.pauses.count, 1)
+
         shake(1.6, at: 15...17, after: started)
-        location.onLocations?([at(20, 15, speed: 0.4), at(22, 16, speed: 2.6)])
+        location.onLocations?([at(24, 15, speed: 0.4), at(26.6, 16, speed: 2.6)])
         XCTAssertEqual(model.phase, .running, "Steps and one fix over an easy walk resume, as before")
+        XCTAssertEqual(model.run?.pauses.count, 1, "One pause for the one stop, no toggling")
     }
 
     /// Walking after running reads 0.18 g and up, so it stays steps, not a

@@ -46,8 +46,9 @@ import Foundation
 ///
 /// A resume needs every fix over an easy walk for two seconds, by its speed
 /// reading or else by how far it moved from the fix before, or a single
-/// such fix while the phone shows steps. A phone that stays still never
-/// resumes the run, so a GPS jump while standing can't.
+/// such fix while the phone shows steps. A phone that stays quiet (levels
+/// averaging at or under 0.17 g) never resumes the run, so neither a GPS
+/// jump nor the lagging reading after a stop can.
 struct RunAutoPause {
     /// Slower than walking pace (about 2.9 km/h), once the phone is still.
     static let pauseSpeed: CLLocationSpeed = 0.8
@@ -151,16 +152,19 @@ struct RunAutoPause {
         return levels.reduce(0, +) / Double(levels.count)
     }
 
+    /// Whether the levels before `time` average at or under the quiet line:
+    /// standing, at most handling the phone.
+    func quiet(at time: Date) -> Bool {
+        let levels = motionWindow(at: time)
+        guard levels.count >= Self.motionMinimumSamples else { return false }
+        return levels.reduce(0, +) / Double(levels.count) <= Self.quietLevel
+    }
+
     /// Whether the runner stopped running moments ago: a running level in
     /// the last few seconds, and the phone quiet since, by the average of
     /// the levels before `time` and before the second before it.
     func stoppedRunning(at time: Date) -> Bool {
-        func quiet(_ time: Date) -> Bool {
-            let levels = motionWindow(at: time)
-            guard levels.count >= Self.motionMinimumSamples else { return false }
-            return levels.reduce(0, +) / Double(levels.count) <= Self.quietLevel
-        }
-        guard quiet(time), quiet(time.addingTimeInterval(-1)) else { return false }
+        guard quiet(at: time), quiet(at: time.addingTimeInterval(-1)) else { return false }
         return motionSamples.contains {
             let age = time.timeIntervalSince($0.timestamp)
             return age <= Self.runningWindow && age >= -0.5 && $0.level >= Self.runningLevel
@@ -229,6 +233,13 @@ struct RunAutoPause {
             }
         }
         previous = location
+        // A quiet phone hasn't set off, whatever the speed reading, which
+        // can still read running pace seconds after the stop. Standing
+        // levels of 0.15 to 0.17 g would otherwise read as steps.
+        if quiet(at: time) {
+            fastSince = nil
+            return nil
+        }
         switch motion(at: time) {
         case .still:
             // A still phone hasn't set off, whatever GPS says.
