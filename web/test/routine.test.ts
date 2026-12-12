@@ -180,6 +180,9 @@ describe('weekly routine controls', () => {
     expect(html).toContain('aria-label="Edit Tuesday"');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('Timed core');
+    expect(html).toContain('data-activity-icon="core"');
+    expect(html).toContain('aria-describedby=');
+    expect(html).toContain('class="calendar-description"');
     expect(html).toContain('7:00');
     expect(html).toContain('8:00');
     expect(html).toContain('Rest');

@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { MAX_SCHEDULE_EXTRAS, WEEKDAYS, type Weekday } from '../../src/types';
 import { AddWorkout } from './AddWorkout';
+import { CalendarActivityChip } from './ActivityIcon';
+import { workoutIcon } from './calendarActivity';
 import { planWrites, type Reviewed, type StateResponse } from './api';
 import type { Adder } from './CalendarEditing';
 import { formatScheduleTime, isRunOnlyWorkout, WEEKDAY_LABELS, type Workout } from './model';
@@ -44,6 +46,7 @@ export function EveryWeekRow(props: {
 }) {
   const { schedule, selected, onSelect, disabled, hint } = props;
   const choosable = choosableWorkouts(props.workouts);
+  const descriptionId = useId();
   return (
     <div role="row" className="grid-row every-week" aria-label="Every week">
       <div role="rowheader" className="week-head">
@@ -54,16 +57,19 @@ export function EveryWeekRow(props: {
       {WEEKDAYS.map((day) => {
         const draft = routineDay(schedule, day);
         const ids = [...(draft.primary ? [draft.primary] : []), ...draft.extras];
+        const description = ids.map(id => [choosable.find(workout => workout.id === id)?.name ?? 'Unavailable workout',
+          draft.times[id] ? formatScheduleTime(draft.times[id]) : null].filter(Boolean).join(' · ')).join(', ') || 'Rest';
         return (
           <button key={day} type="button" role="gridcell" className={`day every ${selected === day ? 'selected' : ''}`}
-            disabled={disabled} aria-pressed={selected === day} aria-label={`Edit ${WEEKDAY_LABELS[day]}`} onClick={() => onSelect(day)}>
+            disabled={disabled} aria-pressed={selected === day} aria-label={`Edit ${WEEKDAY_LABELS[day]}`}
+            aria-describedby={`${descriptionId}-${day}`} title={description} onClick={() => onSelect(day)}>
+            <span id={`${descriptionId}-${day}`} className="calendar-description">{description}</span>
             {ids.length === 0 && <span className="every-rest">Rest</span>}
-            {ids.map((id, index) => (
-              <span className="every-entry" key={`${id}-${index}`}>
-                <strong>{choosable.find((workout) => workout.id === id)?.name ?? 'Unavailable workout'}</strong>
-                {draft.times[id] ? <small>{formatScheduleTime(draft.times[id])}</small> : null}
-              </span>
-            ))}
+            {ids.map((id, index) => {
+              const workout = choosable.find(entry => entry.id === id);
+              return <CalendarActivityChip key={`${id}-${index}`} className="every-entry" kind={workoutIcon(workout)}
+                name={workout?.name ?? 'Unavailable workout'} time={draft.times[id] ? formatScheduleTime(draft.times[id]) : null} />;
+            })}
             {ids.length === 0 && <span className="every-add" aria-hidden="true">+ Add</span>}
           </button>
         );

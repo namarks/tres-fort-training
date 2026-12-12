@@ -98,6 +98,8 @@ export async function routeRecordsJourney({ page, origin, apiCall, width, switch
   const courseId = courses[0].id;
   await page.getByRole('button', { name: 'Check activities', exact: true }).click();
   await page.getByText(/Available history checked\./).waitFor();
+  // The scan message precedes reloading the matched attempts into the page.
+  await page.getByRole('button', { name: 'Check activities', exact: true }).click({ trial: true });
   let detail = await apiCall('GET', `/api/route-records/${courseId}`);
   assert.equal(detail.coverage, 'available_history');
   assert(detail.checked_at);
