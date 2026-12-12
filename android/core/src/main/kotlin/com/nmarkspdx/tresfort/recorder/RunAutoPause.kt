@@ -140,8 +140,8 @@ class RunAutoPause {
         fastSince = null
         val time = fix.elapsedMs
         recent.add(fix)
-        recent.removeAll { time - it.elapsedMs > PAUSE_WINDOW_MS }
-        val lastSeconds = recent.filter { time - it.elapsedMs <= STILL_WINDOW_MS }
+        recent.removeAll { time - it.elapsedMs > MAX_PAUSE_RETENTION_MS }
+        val lastSeconds = windowFixes(time, STILL_WINDOW_MS, STILL_MIN_FIXES)
 
         // Just stopped running: the GPS speed reading lags by seconds, so only
         // the positions can veto.
@@ -158,7 +158,7 @@ class RunAutoPause {
         if (phone == Motion.STEPS) return null
 
         val still = phone == Motion.STILL
-        val fixes = if (still) lastSeconds else recent
+        val fixes = if (still) lastSeconds else windowFixes(time, PAUSE_WINDOW_MS, PAUSE_MIN_FIXES)
         val minFixes = if (still) STILL_MIN_FIXES else PAUSE_MIN_FIXES
         if (fixes.size < minFixes) return null
         val first = fixes.first()
@@ -229,10 +229,21 @@ class RunAutoPause {
         return if (time - since >= RESUME_DELAY_MS) Change.Resume(time) else null
     }
 
+    /**
+     * Prefers all fixes inside [windowMs] (standard 1 Hz cadence), and when GPS
+     * delivers fixes more slowly (e.g. every 2–3 seconds) falls back to the
+     * last [minFixes] fixes retained within [MAX_PAUSE_RETENTION_MS].
+     */
+    private fun windowFixes(time: Long, windowMs: Long, minFixes: Int): List<Fix> {
+        val inWindow = recent.filter { time - it.elapsedMs <= windowMs }
+        return if (inWindow.size >= minFixes) inWindow else recent.takeLast(minFixes)
+    }
+
     companion object {
         const val PAUSE_SPEED = 0.8
         const val GPS_ONLY_PAUSE_SPEED = 0.4
         const val PAUSE_WINDOW_MS = 3_000L
+        const val MAX_PAUSE_RETENTION_MS = 6_000L
         const val PAUSE_MIN_FIXES = 3
         const val PAUSE_MIN_SPAN_MS = 2_000L
         const val STILL_WINDOW_MS = 2_000L

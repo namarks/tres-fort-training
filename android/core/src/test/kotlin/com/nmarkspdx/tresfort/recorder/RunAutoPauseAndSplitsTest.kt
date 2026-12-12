@@ -112,6 +112,35 @@ class RunAutoPauseAndSplitsTest {
         assertNull(detector.paused(fix(6_000L, 37.001, null)))
     }
 
+    @Test fun gpsOnlyAutoPauseWorksOnTwoSecondFixCadence() {
+        val e = RunEngine(Run.start("owner", start, emptyList(), auto = true, strap = null), 0)
+        // Stationary fixes arriving every 2 seconds with no motion samples must still pause.
+        e.position(0L, fix(0L, 37.0, 0.0))
+        e.position(2_000L, fix(2_000L, 37.0, 0.0))
+        assertEquals(RunPhase.RUNNING, e.run.phase)
+        e.position(4_000L, fix(4_000L, 37.0, 0.0))
+        assertEquals(RunPhase.AUTO_PAUSED, e.run.phase)
+
+        // Resumes on 2-second cadence once moving > 1.4 m/s across 2 seconds.
+        assertNull(e.position(8_000L, fix(8_000L, 37.00004, 2.2)))
+        assertNotNull(e.position(10_000L, fix(10_000L, 37.00008, 2.2)))
+        assertEquals(RunPhase.RUNNING, e.run.phase)
+
+        // A > 6s gap between stationary fixes does not count stale history toward a pause.
+        val sparse = RunAutoPause()
+        assertNull(sparse.running(fix(0L, 37.0, 0.0)))
+        assertNull(sparse.running(fix(7_000L, 37.0, 0.0)))
+        assertNull(sparse.running(fix(14_000L, 37.0, 0.0)))
+    }
+
+    @Test fun stillPhoneAutoPauseWorksOnThreeSecondFixCadence() {
+        val detector = RunAutoPause()
+        detector.addMotion(RunMotionSample(2_000L, 0.05))
+        detector.addMotion(RunMotionSample(3_000L, 0.05))
+        assertNull(detector.running(fix(0L, 37.0, 0.5)))
+        assertEquals(RunAutoPause.Change.Pause(3_000L), detector.running(fix(3_000L, 37.0, 0.5)))
+    }
+
     @Test fun splitAnnouncementsMatchIosWordingAndUnits() {
         val mileSplit = RunSplit(number = 3, unit = RunDistanceUnit.MILES, seconds = 512.0, averagePace = 521.0)
         assertEquals("Mile 3 in 8 32. Average 8 41 a mile.", mileSplit.spokenText)
