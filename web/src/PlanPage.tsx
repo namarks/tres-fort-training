@@ -4,6 +4,8 @@ import { isLayered, splitBlockDay, standingOn } from '../../src/programLayers';
 import { WEEKDAYS, type TrainingProgram, type Weekday, type WeeklySchedule } from '../../src/types';
 import type { StateActivity, StateResponse } from './api';
 import { AwayDates, DateActions } from './CalendarEditing';
+import { CalendarActivityChip, CalendarIconLegend } from './ActivityIcon';
+import { calendarItemIcon, workoutIcon } from './calendarActivity';
 import { splitTrips } from './scheduling';
 import { AddWorkoutToWeek, EveryWeekRow, EveryWeekdayPanel } from './EveryWeek';
 import { RouteMap } from './RouteMapView';
@@ -371,6 +373,7 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
             </div>
           )}
         </div>
+        <CalendarIconLegend />
         <div className="plan-more">
           <p className="muted fine">Dashed: planned. Filled: done or started. “This date only” marks a date you changed on its own.</p>
         </div>
@@ -576,38 +579,39 @@ function DayCell(props: {
     const time = plannedReminderTime(schedule, id, date, workoutStatus);
     return time ? `${name} · ${formatScheduleTime(time)}` : name;
   };
-  // A chip keeps the time on its own line, so a long name never cuts it short.
-  const chipText = (name: string, id: string | null, workoutStatus: string | undefined) => {
-    const time = plannedReminderTime(schedule, id, date, workoutStatus);
-    // A block workout still to do says what its week asks for.
-    const target = id && (workoutStatus === 'projected' || workoutStatus === 'planned') ? own?.get(id) : undefined;
-    return <><span>{name}</span>{target ? <small className="target">{target}</small> : null}{time ? <small>{formatScheduleTime(time)}</small> : null}</>;
-  };
   const ownClass = (id: string | null | undefined) => (id && own?.has(id) ? ' own' : '');
+  const workoutChip = (entry: Workout | undefined, id: string | null, name: string, workoutStatus: string | undefined, freestyle = false) => {
+    const time = plannedReminderTime(schedule, id, date, workoutStatus);
+    const target = id && (workoutStatus === 'projected' || workoutStatus === 'planned') ? own?.get(id) : undefined;
+    return <CalendarActivityChip className={`chip lift ${workoutStatus ?? ''}${ownClass(id)}`}
+      kind={freestyle ? 'strength' : workoutIcon(entry)} name={name} status={workoutStatus} target={target}
+      time={time ? formatScheduleTime(time) : null} />;
+  };
   const additionalNames = additional.map((session) =>
     `${nameAt(session.kind === 'freestyle' ? 'Freestyle' : workouts.get(session.workout_id ?? '')?.name ?? 'Workout', session.workout_id, session.status)}, ${session.status.replaceAll('_', ' ')}`);
   const label = [formatLongDate(date), calendarStatusLabel(cell),
     ...(workout ? [nameAt(workout.name, workout.id, status)] : []), ...additionalNames,
     ...extras.map((extra) => `${nameAt(extra.name, extra.id, 'projected')}, planned`),
+    ...(cell?.items.map(item => `${itemTitle(item, sports)}, ${item.completed ? 'completed' : 'planned'}`) ?? []),
     ...(own?.size ? [`from your block: ${[...own.keys()].map((id) => workouts.get(id)?.name ?? 'workout').join(', ')}`] : []),
     ...(ownDate ? ['this date only'] : [])].join(', ');
   return (
-    <button type="button" role="gridcell" className={classes} onClick={onSelect} onDoubleClick={onAdd} aria-label={label} aria-pressed={isSelected}>
+    <button type="button" role="gridcell" className={classes} onClick={onSelect} onDoubleClick={onAdd} aria-label={label} title={label} aria-pressed={isSelected}>
       <span className="day-number">{monthLabel || dayOfMonth === 1 ? `${MONTHS[Number(date.slice(5, 7)) - 1]} ${dayOfMonth}` : dayOfMonth}</span>
       {status === 'unavailable' || status === 'light' ? <span className="chip away">Away</span> : null}
-      {workout && showWorkout ? <span className={`chip lift ${status ?? ''}${ownClass(workout.id)}`}>{chipText(workout.name, workout.id, status)}</span> : null}
+      {workout && showWorkout ? workoutChip(workout, workout.id, workout.name, status) : null}
       {additional.map((session) => (
-        <span key={session.id} className={`chip lift ${session.status}${ownClass(session.workout_id)}`}>
-          {chipText(session.kind === 'freestyle' ? 'Freestyle' : workouts.get(session.workout_id ?? '')?.name ?? 'Workout', session.workout_id, session.status)}
-        </span>
+        <Fragment key={session.id}>
+          {workoutChip(workouts.get(session.workout_id ?? ''), session.workout_id,
+            session.kind === 'freestyle' ? 'Freestyle' : workouts.get(session.workout_id ?? '')?.name ?? 'Workout', session.status, session.kind === 'freestyle')}
+        </Fragment>
       ))}
       {extras.map((extra) => (
-        <span key={`planned:${extra.id}`} className={`chip lift projected${ownClass(extra.id)}`}>{chipText(extra.name, extra.id, 'projected')}</span>
+        <Fragment key={`planned:${extra.id}`}>{workoutChip(extra, extra.id, extra.name, 'projected')}</Fragment>
       ))}
       {cell?.items.map((item) => (
-        <span key={item.id} className={`chip endurance ${item.completed ? 'completed' : ''}`}>
-          <span>{itemTitle(item, sports)}</span>
-        </span>
+        <CalendarActivityChip key={item.id} className={`chip endurance ${item.completed ? 'completed' : 'projected'}`}
+          kind={calendarItemIcon(item, sports)} name={itemTitle(item, sports)} status={item.completed ? 'completed' : 'planned'} />
       ))}
       {ownDate && !(workout && showWorkout) ? <span className="own-rest">{status === 'skipped' ? 'Skipped' : 'Rest'}</span> : null}
       {ownDate ? <small className="own-date">This date only</small> : null}

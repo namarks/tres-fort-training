@@ -41,7 +41,7 @@ function slot(overrides: Partial<Slot>): Slot {
     target_sets: 3, target_reps: 5, target_reps_max: null, target_rpe: null,
     rest_seconds: 120, target_weight: 225, target_weight_unit: 'lb', target_duration_s: null,
     progression: null, run_steps: null, cues: null, is_warmup: 0, created_at: 0, updated_at: 0,
-    exercise_name: 'Back Squat', exercise_unit: 'lb', exercise_muscle: 'legs', exercise_modality: 'strength',
+    exercise_name: 'Back Squat', exercise_unit: 'lb', exercise_muscle: 'legs', exercise_modality: 'barbell',
     exercise_laterality: 'bilateral', exercise_load_mode: 'total', exercise_demo_slug: null,
     ...overrides,
   };
@@ -141,7 +141,7 @@ describe('mixed-session calendar', () => {
         exercise_name: 'Outdoor run', exercise_modality: 'cardio', target_sets: 1,
         target_weight: null, target_duration_s: 1800, run_steps: '[{"kind":"work","duration_s":1800}]' })]),
       workout('core', 'Evening core', [slot({ id: 'core-slot', workout_id: 'core', exercise_id: 'ex_plank',
-        exercise_name: 'Plank', exercise_modality: 'timed', target_sets: 3,
+        exercise_name: 'Plank', exercise_modality: 'timed', exercise_muscle: 'core', target_sets: 3,
         target_weight: null, target_duration_s: 45, rest_seconds: 20 })]),
     ];
     const pattern = { week: { ...blankWeek, thu: 'run' }, extras: { thu: ['core'] } };
@@ -203,7 +203,10 @@ describe('mixed-session calendar', () => {
   it('shows separate weekly workouts and their times before either starts', () => {
     const { day, detail } = rendered(mixedState());
     expect(day).toMatch(/aria-label="[^"]*Morning run[^\"]*Evening core[^\"]*planned/);
-    expect(day.match(/class="chip lift projected"/g)).toHaveLength(2);
+    expect(day.match(/class="chip lift projected calendar-icon-chip"/g)).toHaveLength(2);
+    expect([...day.matchAll(/data-activity-icon="([^"]+)"/g)].map(match => match[1])).toEqual(['run', 'core']);
+    expect(day).toMatch(/title="Morning run[^\"]*7:00/);
+    expect(day).toMatch(/title="Evening core[^\"]*6:00/);
     expect(detail).toContain('<time dateTime="07:00">');
     expect(detail).toContain('<time dateTime="18:00">');
     expect(detail).toContain('Plank');
@@ -252,7 +255,7 @@ describe('mixed-session calendar', () => {
     data.sessions.push(session('core', 1, 'in_progress'));
     expect(plannedExtraWorkouts(projected(data), byID)).toEqual([]);
     let { day, detail } = rendered(data);
-    expect(day.match(/class="chip lift in_progress"/g)).toHaveLength(1);
+    expect(day.match(/class="chip lift in_progress calendar-icon-chip"/g)).toHaveLength(1);
     expect(detail.match(/<h3>Evening core<\/h3>/g)).toHaveLength(1);
     expect(detail).toContain('Workout 2 · in progress');
     data.sessions[1]!.status = 'completed';
@@ -271,7 +274,7 @@ describe('mixed-session calendar', () => {
     const cell = projected(data);
     expect(calendarStatusLabel(cell)).toBe('Planned workouts');
     const { day, detail } = rendered(data);
-    expect(day.match(/class="chip lift projected"/g)).toHaveLength(1);
+    expect(day.match(/class="chip lift projected calendar-icon-chip"/g)).toHaveLength(1);
     expect(detail).not.toContain('A rest day.');
     expect(detail.match(/<h3>Evening core<\/h3>/g)).toHaveLength(1);
     data.sessions = [session('core', 1)];
