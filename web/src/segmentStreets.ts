@@ -39,9 +39,14 @@ export function streetPreview(course: RouteCourseGeometry, streets: Street[]): S
   if (!course.points.every(inRegion)) return;
   const xs = course.points.map(p => p.lon), ys = course.points.map(p => p.lat);
   const west = Math.min(...xs), east = Math.max(...xs), south = Math.min(...ys), north = Math.max(...ys);
-  const margin = Math.max(0.006, (north - south) * 1.6, (east - west) * 0.4);
-  const nearby = streets.filter(street => street.points.some(p =>
-    p.lat >= south - margin && p.lat <= north + margin && p.lon >= west - margin && p.lon <= east + margin));
+  // A lone card can be 724 × 240, with up to 52 px of padding and
+  // longitude scaled by cos(latitude). Allow the full width on vertical
+  // courses, including the wider frame used when labels don't initially fit.
+  const xMargin = Math.max(0.006, (north - south) * 3.5, (east - west) * 0.5);
+  const yMargin = Math.max(0.006, (north - south) * 0.5, east - west);
+  const nearby = streets.filter(({ points }) =>
+    !points.every(p => p.lat < south - yMargin) && !points.every(p => p.lat > north + yMargin)
+    && !points.every(p => p.lon < west - xMargin) && !points.every(p => p.lon > east + xMargin));
   // Check the path at evenly spaced distances. A road crossing, a parallel
   // street and another road around a corner should not win a name by chance.
   const samples = Array.from({ length: 9 }, (_, i) => {

@@ -15,6 +15,17 @@ const item: RouteSuggestion = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('finding a name on the local street map', () => {
+  it('retains the sides of a wide preview and streets crossing the frame without an endpoint inside', () => {
+    const vertical = (lon: number) => [{ lat: 37.75, lon }, { lat: 37.76, lon }];
+    const path = vertical(-122.426);
+    const streets = [-122.45, -122.426, -122.402].map((lon, n) => ({
+      name: `Road ${n}`, area: 'Park', points: vertical(lon),
+    }));
+    streets.push({ name: 'Crossing', area: 'Park', points: [{ lat: 37.755, lon: -122.48 }, { lat: 37.755, lon: -122.37 }] });
+    expect(streetPreview({ kind: 'section', points: path, distance_m: routeLengthMeters(path) }, streets)?.streets)
+      .toEqual(streets);
+  });
+
   it('matches a road in either direction despite a crossing, with a neighborhood for context', () => {
     const streets = [road('Lake Dr', 37.77005), {
       name: 'Cross St', area: 'Park', points: [{ lat: 37.768, lon: -122.46 }, { lat: 37.772, lon: -122.46 }],
