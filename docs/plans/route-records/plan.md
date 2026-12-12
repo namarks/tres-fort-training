@@ -55,7 +55,8 @@ chooses whether to contribute records and whether to include earlier attempts.
 
 ## Next step
 
-**Now (@agent):** Complete P2 for the PR on `codex/web-route-records`:
+**Now (@agent):** Complete P2 for [PR #59](https://github.com/namarks/tres-fort-training/pull/59)
+on `codex/web-route-records`:
 the agent verifies the configured exact-head review/checks; the owner merges
 once they pass. Production release and live basemap verification remain P3.
 

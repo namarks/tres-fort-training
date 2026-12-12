@@ -163,7 +163,9 @@ describe('per-set weight_unit (migration 0055)', () => {
     expect((await ok(`sessions/${lb.id}/summary`)).records).toEqual([expect.objectContaining({
       exercise_id: 'ex_back_squat', weight: 53, unit: 'lb', value: 9, previous: 8,
       previous_weight: 24, previous_unit: 'kg' })]);
-  });
+    // Twenty dependent real-Worker requests across four completed sessions
+    // need the same bounded integration budget as program and MCP journeys.
+  }, 10_000);
 
   it('labels group feed, history and volume trend loads in the unit each set was logged in', async () => {
     const workout = await completed('2026-09-09', [[60, 5, 'kg'], [100, 5, 'lb']]);
