@@ -4,7 +4,7 @@ import { buildRouteCourse, pointAlong, routeLengthMeters, type RouteCourseSelect
 import { ApiError, SignedOutError } from './api';
 import { RouteCourseMap } from './RouteCourseMap';
 import { createRouteRecord, fetchRouteEvidence, type CreateRouteRecord, type RouteEvidence } from './routeRecordsApi';
-import { loopDirection, routeDistance, suggestedCourseName } from './routeRecordEditor';
+import { courseDirection, loopDirection, routeDistance } from './routeRecordEditor';
 import type { RouteSuggestion } from './routeSuggestions';
 
 interface Props { activityId: string; accountId: string; miles: boolean; onSignedOut: (error?: unknown) => void; suggestion?: RouteSuggestion }
@@ -51,7 +51,7 @@ function Creator({ evidence, accountId, miles, onSignedOut, suggestion }: Omit<P
   const back = useRef<HTMLAnchorElement>(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  // On mobile, focusing the prefilled name would open the keyboard and
+  // On mobile, focusing the name would open the keyboard and
   // scroll past the suggested start and finish.
   useEffect(() => { if (suggestion) back.current?.focus(); }, [suggestion]);
   const loopChoice = useMemo(() => {
@@ -64,7 +64,12 @@ function Creator({ evidence, accountId, miles, onSignedOut, suggestion }: Omit<P
     catch (reason) { return { course: null, error: reason instanceof Error ? reason.message : 'Choose a longer stretch of this route.' }; }
   }, [evidence.route, kind, track, start, end, reverse]);
   const points = chosen.course?.points ?? source;
-  const name = customName ?? (suggestion && chosen.course ? suggestedCourseName(chosen.course) : '');
+  // Keep a verified place for a rotated or reversed lap. Moving either
+  // boundary of a section may put it on a different street.
+  const sameCourse = track === initial?.track_index && kind === initial.kind
+    && (kind === 'loop' || (start === initial.start_m && end === initial.end_m));
+  const place = sameCourse ? suggestion?.preview?.label : undefined;
+  const name = customName ?? (place && chosen.course ? `${place.title} · ${courseDirection(chosen.course)}` : '');
   const startAt = kind === 'loop' && chosen.course ? points[0]! : pointAlong(source, start);
   const finishAt = kind === 'loop' ? startAt : pointAlong(source, end);
   const active = step === 'review' ? undefined : step;
