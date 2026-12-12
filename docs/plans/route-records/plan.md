@@ -71,4 +71,3 @@ once they pass. Production release and live basemap verification remain P3.
   member's complete activity trace. Direct Garmin and WHOOP evidence is excluded.
 - A source fingerprint detects a change when evidence is fetched; it is not a
   guarantee that an upstream provider has not changed since the last check.
-
