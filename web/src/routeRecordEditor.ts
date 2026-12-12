@@ -1,4 +1,4 @@
-import { distanceMeters, routeLengthMeters } from '../../src/routeRecords';
+import { distanceMeters, routeLengthMeters, type RouteCourseGeometry } from '../../src/routeRecords';
 import type { LatLon } from './routeMap';
 
 /** Project onto the recorded line. At repeated crossings, prefer the occurrence
@@ -30,6 +30,14 @@ export function loopDirection(points: readonly LatLon[]): 'Clockwise' | 'Counter
     area += a.lon * b.lat - b.lon * a.lat;
   }
   return area < 0 ? 'Clockwise' : 'Counterclockwise';
+}
+
+export function suggestedCourseName(course: RouteCourseGeometry) {
+  if (course.kind === 'loop') return loopDirection(course.points) + ' loop';
+  const a = course.points[0]!, b = course.points.at(-1)!;
+  const angle = Math.atan2(((b.lon - a.lon + 540) % 360 - 180) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat);
+  const direction = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
+  return direction[(Math.round(angle / (Math.PI / 4)) + 8) % 8] + 'bound stretch';
 }
 
 export function routeDistance(meters: number, miles: boolean): string {

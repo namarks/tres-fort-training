@@ -148,6 +148,26 @@ p { margin: 0 0 0.75rem; }
 .course-panel { margin-top: 24px; }
 .course-panel h2 { margin-bottom: 12px; }
 .course-panel .course-field { max-width: 420px; }
+.route-suggestions { margin: 0 0 32px; }
+.route-suggestions p { margin: 0; }
+.route-suggestions .muted { font-size: 0.875rem; margin-top: 4px; }
+.route-suggestions [role='status']:not(:empty), .route-suggestions [role='alert'] { margin-top: 16px; }
+.suggestions-header, .suggestion-list li { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.route-suggestions button { flex-shrink: 0; color: var(--accent); font-weight: 650; }
+.suggestion-list { list-style: none; margin: 16px 0 0; padding: 0; font-variant-numeric: tabular-nums; }
+.suggestion-list li { padding: 16px 0; border-top: 1px solid var(--line); }
+.suggestion-list li:last-child { padding-bottom: 0; }
+.suggestion-list svg { width: 120px; flex: none; border-radius: 10px; background: var(--surface-2); }
+.suggestion-arrow { fill: var(--text); stroke: var(--surface-2); stroke-width: 3; }
+.suggestion-list li > div { flex: 1; overflow-wrap: anywhere; }
+.suggestion-list h3 { margin: 0 0 4px; line-height: 1.25; }
+.suggestion-list strong { color: var(--text); }
+@media (max-width: 650px) {
+  .suggestions-header { flex-direction: column; align-items: stretch; }
+  .suggestion-list li { flex-wrap: wrap; gap: 12px; }
+  .suggestion-list svg { width: 80px; }
+  .suggestion-list button { width: 100%; }
+}
 .course-table-scroll { overflow-x: auto; }
 .course-table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
 .course-table th { color: var(--muted); font-size: 0.875rem; font-weight: 500; }

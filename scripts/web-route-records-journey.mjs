@@ -28,6 +28,7 @@ async function seed(apiCall) {
   const recordings = [];
   for (const [date, secondsPerSample, name] of [
     ['2026-12-10', 2, 'Synthetic park laps'], ['2026-12-09', 3, 'Synthetic easy laps'],
+    ['2026-12-08', 4, 'Synthetic recovery laps'],
   ]) {
     const form = new FormData();
     const id = crypto.randomUUID();
@@ -46,6 +47,38 @@ export async function routeRecordsJourney({ page, origin, apiCall, width, switch
   const fixture = await seed(apiCall);
   await page.goto(`${origin}/#routes`);
   await page.getByRole('heading', { name: 'Routes', exact: true }).waitFor();
+  const suggestions = page.getByRole('region', { name: 'Suggested segments' });
+  await suggestions.getByRole('button', { name: 'Find segments' }).click();
+  await suggestions.getByText(/Full loop · 3 runs/).waitFor();
+  assert.match(await suggestions.innerText(), /6:00/);
+  await screenshot(page, width, 'suggested-segments');
+  const review = suggestions.getByRole('button', { name: 'Review segment' });
+  const evidencePattern = '**/api/activities/*/route-record-evidence';
+  await page.route(evidencePattern, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), evidence_hash: 'changed' } });
+  });
+  try {
+    await review.click();
+    await page.getByText(/recorded route changed/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Save segment' }).count(), 0);
+  } finally { await page.unroute(evidencePattern); }
+  await page.getByRole('link', { name: '← Routes' }).click();
+  await review.click();
+  await page.getByRole('button', { name: 'Save segment' }).waitFor();
+  assert.match(await page.getByLabel('Segment name', { exact: true }).inputValue(), /loop/i);
+  assert.equal((await apiCall('GET', '/api/route-records')).courses.length, 0, 'Finding and reviewing are read-only.');
+  await page.getByRole('button', { name: 'Adjust segment' }).click();
+  await page.getByRole('slider', { name: 'Start / finish position', exact: true }).waitFor();
+  await page.getByLabel('Clockwise', { exact: true }).check();
+  await page.getByRole('button', { name: 'Review segment' }).click();
+  assert.equal(await page.getByLabel('Segment name', { exact: true }).inputValue(), 'Clockwise loop');
+  await page.getByLabel('Segment name', { exact: true }).fill('Custom loop');
+  await page.getByRole('button', { name: 'Adjust segment' }).click();
+  await page.getByLabel('Counterclockwise', { exact: true }).check();
+  await page.getByRole('button', { name: 'Review segment' }).click();
+  assert.equal(await page.getByLabel('Segment name', { exact: true }).inputValue(), 'Custom loop');
+  await page.getByRole('link', { name: '← Routes' }).click();
   await page.getByRole('combobox', { name: /^Source activity/ }).selectOption(fixture.recordings[0].activity_id);
   await page.getByRole('button', { name: 'Choose segment', exact: true }).click();
   await page.getByRole('heading', { name: 'New segment', exact: true }).waitFor();
@@ -104,7 +137,7 @@ export async function routeRecordsJourney({ page, origin, apiCall, width, switch
   assert.equal(detail.coverage, 'available_history');
   assert(detail.checked_at);
   assert(detail.best && Math.abs(detail.best.elapsed_ms - 360000) < 1000, JSON.stringify(detail));
-  assert.equal(detail.attempts.length, 4, 'Two complete crossings in each three-lap recording; partial ends do not count.');
+  assert.equal(detail.attempts.length, 6, 'Two complete crossings in each three-lap recording; partial ends do not count.');
   assert.match(await page.getByRole('region', { name: 'Your best recorded time', exact: true }).innerText(), /6:00/);
 
   await page.getByRole('combobox', { name: /^Group/ }).selectOption(fixture.group.id);
@@ -140,7 +173,7 @@ export async function routeRecordsJourney({ page, origin, apiCall, width, switch
     const offPageBest = (await apiCall('GET', `/api/route-records/${courseId}`)).best;
     await page.reload();
     await page.getByRole('heading', { name: 'Park circuit', exact: true }).waitFor();
-    assert.equal(await page.getByRole('region', { name: 'Your attempts', exact: true }).getByRole('button', { name: 'Exclude attempt', exact: true }).count(), 3);
+    assert.equal(await page.getByRole('region', { name: 'Your attempts', exact: true }).getByRole('button', { name: 'Exclude attempt', exact: true }).count(), 5);
     await page.getByRole('button', { name: 'Exclude this best time', exact: true }).click();
     await page.getByText(/^Excluded .* recorded /).waitFor();
     assert.equal((await apiCall('GET', `/api/route-records/${courseId}`)).attempts.find(a => a.id === offPageBest.id).excluded, true);
@@ -158,7 +191,7 @@ export async function routeRecordsJourney({ page, origin, apiCall, width, switch
   detail = await apiCall('GET', `/api/route-records/${courseId}`);
   assert.equal(detail.attempts.filter(a => a.excluded).length, 1);
   await page.getByRole('button', { name: 'Include attempt', exact: true }).click();
-  await page.getByRole('button', { name: 'Exclude attempt', exact: true }).nth(3).waitFor();
+  await page.getByRole('button', { name: 'Exclude attempt', exact: true }).nth(5).waitFor();
   await screenshot(page, width, 'saved-records');
   if (width === 1280) {
     await page.emulateMedia({ colorScheme: 'dark' });

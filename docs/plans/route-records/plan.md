@@ -35,33 +35,43 @@ chooses whether to contribute records and whether to include earlier attempts.
   fences a delayed earlier exclusion. Apple MapKit event contracts are covered
   with SDK stubs; the browser
   journeys use the explicit shape fallback because no local MapKit token is set.
-- [ ] **P2 — Repository review and integration**
+- [x] **P2 — Repository review and integration**
   Complete local independent review and configured checks on the final head,
   obtain the required Codex review and hosted checks, and leave the PR for the
   owner to merge. Record the integrated commit after it is actually merged.
   Local `npm test` passed all three real-D1 shards (1,904 tests), the 489 web
   tests/build, and the website/shell prerequisites. TypeScript, plan validation,
   independent local review and the final desktop/mobile browser journeys passed.
-  Exact-head hosted review/checks and owner integration are the remaining gate.
+  The owner merged [PR #59](https://github.com/namarks/tres-fort-training/pull/59)
+  at `39ed069f264804a61fd9020e9354470ddb2c1207` after review and checks.
 - [ ] **P3 — Authorized release and live acceptance**
-  Apply the additive migration before the Worker release, release the web
-  gateway/assets, and verify one real route and an explicitly consenting group.
-  Production migration, deployment and real-member actions need separate owner
-  authority; repository delivery does not perform them.
+  The owner authorized the initial release on 2026-12-12. Migration 0081,
+  the Worker and website shipped. A real recorded run reached Review on
+  Apple Maps using taps and sliders. Marker drag completion and a live
+  consenting group remain unverified. Group behavior has synthetic coverage.
+- [x] **P4 — Private suggestions on the website**
+  An explicit search compares up to 60 recent runs and rides in the browser.
+  Suggest up to five directed stretches or loops with timed matches in at
+  least three distinct same-sport activities. Show coverage and preview times.
+  Recheck the source fingerprint before opening the editable draft. Saving
+  and sharing remain separate choices. Synthetic tests exercise repeated
+  laps, overlapping paths, account changes, cancellation and stale evidence.
+- [ ] **P5 — Review, integrate and release suggestions**
+  Complete review and hosted checks for the current head of
+  `codex/route-suggestions`. The owner merges. Website release requires
+  separate authorization. No Worker or database changes are needed.
 
 ## Dependencies
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
-| P2 | gated_by | external:route-records-reviewed-integration | Required exact-head review/checks and owner merge must complete before release. |
-| P3 | gated_by | external:route-records-release-authority | Production migration, deployment and live acceptance are separate actions. |
+| P3 | gated_by | external:route-records-live-group | Live sharing and contribution need consenting members. |
+| P5 | gated_by | external:route-suggestions-integration | Review and checks must pass before owner merge and separate release authorization. |
 
 ## Next step
 
-**Now (@agent):** Complete P2 for [PR #59](https://github.com/namarks/tres-fort-training/pull/59)
-on `codex/web-route-records`:
-the agent verifies the configured exact-head review/checks; the owner merges
-once they pass. Production release and live basemap verification remain P3.
+**Now (@agent):** Verify P5 review and checks on the suggestions PR and
+leave the merge to the owner. P3 live group acceptance remains independent.
 
 ## Notes / open questions
 

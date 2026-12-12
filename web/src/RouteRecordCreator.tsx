@@ -4,42 +4,56 @@ import { buildRouteCourse, pointAlong, routeLengthMeters, type RouteCourseSelect
 import { ApiError, SignedOutError } from './api';
 import { RouteCourseMap } from './RouteCourseMap';
 import { createRouteRecord, fetchRouteEvidence, type CreateRouteRecord, type RouteEvidence } from './routeRecordsApi';
-import { loopDirection, routeDistance } from './routeRecordEditor';
+import { loopDirection, routeDistance, suggestedCourseName } from './routeRecordEditor';
+import type { RouteSuggestion } from './routeSuggestions';
 
-interface Props { activityId: string; accountId: string; miles: boolean; onSignedOut: (error?: unknown) => void }
-export function RouteRecordCreator({ activityId, accountId, miles, onSignedOut }: Props) {
+interface Props { activityId: string; accountId: string; miles: boolean; onSignedOut: (error?: unknown) => void; suggestion?: RouteSuggestion }
+export function RouteRecordCreator({ activityId, accountId, miles, onSignedOut, suggestion }: Props) {
   const [evidence, setEvidence] = useState<RouteEvidence | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    fetchRouteEvidence(activityId, accountId).then(found => { if (live) setEvidence(found); }).catch(reason => {
+    fetchRouteEvidence(activityId, accountId).then(found => {
+      if (!live) return;
+      if (suggestion && (found.activity_id !== suggestion.activity_id || found.evidence_hash !== suggestion.evidence_hash
+        || found.sport !== suggestion.sport || found.timing !== 'recorded')) {
+        setError('The recorded route changed. Return to Routes and find segments again to update this suggestion.');
+        return;
+      }
+      setEvidence(found);
+    }).catch(reason => {
       if (!live) return;
       if (reason instanceof SignedOutError) onSignedOut(reason);
       else setError('This activity’s route is unavailable. Return to Activity and choose a run or ride with a recorded GPS route.');
     });
     return () => { live = false; };
-  }, [activityId, accountId, onSignedOut]);
+  }, [activityId, accountId, onSignedOut, suggestion]);
   if (!evidence) return <main className="route-records-page"><a href="#routes">← Routes</a><h1>New segment</h1><p role={error ? 'alert' : 'status'}>{error ?? 'Loading your activity’s route…'}</p></main>;
-  return <Creator key={`${accountId}:${activityId}`} evidence={evidence} accountId={accountId} miles={miles} onSignedOut={onSignedOut} />;
+  return <Creator key={`${accountId}:${activityId}`} evidence={evidence} accountId={accountId} miles={miles} onSignedOut={onSignedOut} suggestion={suggestion} />;
 }
 
-function Creator({ evidence, accountId, miles, onSignedOut }: Omit<Props, 'activityId'> & { evidence: RouteEvidence }) {
+function Creator({ evidence, accountId, miles, onSignedOut, suggestion }: Omit<Props, 'activityId'> & { evidence: RouteEvidence }) {
   const tracks = useMemo(() => decodeRoute(evidence.route), [evidence.route]);
-  const [track, setTrack] = useState(0);
-  const [kind, setKind] = useState<'section' | 'loop'>('section');
+  const initial = suggestion?.selection;
+  const [track, setTrack] = useState(initial?.track_index ?? 0);
+  const [kind, setKind] = useState<'section' | 'loop'>(initial?.kind ?? 'section');
   const source = tracks[track] ?? [];
   const length = useMemo(() => routeLengthMeters(source), [source]);
-  const [start, setStart] = useState(0);
-  const [end, setEnd] = useState(() => routeLengthMeters(tracks[0] ?? []));
-  const [reverse, setReverse] = useState(false);
-  const [step, setStep] = useState<'start' | 'finish' | 'review'>('start');
-  const [name, setName] = useState('');
+  const [start, setStart] = useState(initial?.start_m ?? 0);
+  const [end, setEnd] = useState(initial?.end_m ?? length);
+  const [reverse, setReverse] = useState(initial?.reverse ?? false);
+  const [step, setStep] = useState<'start' | 'finish' | 'review'>(suggestion ? 'review' : 'start');
+  const [customName, setName] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<CreateRouteRecord | null>(null);
   const [requiresReload, setRequiresReload] = useState(false);
+  const back = useRef<HTMLAnchorElement>(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // On mobile, focusing the prefilled name would open the keyboard and
+  // scroll past the suggested start and finish.
+  useEffect(() => { if (suggestion) back.current?.focus(); }, [suggestion]);
   const loopChoice = useMemo(() => {
     try { return { course: buildRouteCourse(evidence.route, { kind: 'loop', track_index: track, start_m: 0 }), reason: null }; }
     catch (reason) { return { course: null, reason: reason instanceof Error ? reason.message : 'This track does not contain an unambiguous complete loop.' }; }
@@ -50,6 +64,7 @@ function Creator({ evidence, accountId, miles, onSignedOut }: Omit<Props, 'activ
     catch (reason) { return { course: null, error: reason instanceof Error ? reason.message : 'Choose a longer stretch of this route.' }; }
   }, [evidence.route, kind, track, start, end, reverse]);
   const points = chosen.course?.points ?? source;
+  const name = customName ?? (suggestion && chosen.course ? suggestedCourseName(chosen.course) : '');
   const startAt = kind === 'loop' && chosen.course ? points[0]! : pointAlong(source, start);
   const finishAt = kind === 'loop' ? startAt : pointAlong(source, end);
   const active = step === 'review' ? undefined : step;
@@ -98,7 +113,7 @@ function Creator({ evidence, accountId, miles, onSignedOut }: Omit<Props, 'activ
     } finally { if (alive.current) setBusy(false); }
   }
   return <main className="route-records-page">
-    <a href="#routes">← Routes</a>
+    <a href="#routes" ref={back}>← Routes</a>
     <div className="course-heading"><div><p className="lede">{evidence.sport === 'run' ? 'Running' : 'Cycling'}</p><h1>New segment</h1></div><span className="muted">From your recorded activity</span></div>
     <div className="course-editor">
       <div className="course-canvas">
@@ -129,13 +144,13 @@ function Creator({ evidence, accountId, miles, onSignedOut }: Omit<Props, 'activ
         </> : <>
           <h2>Review your segment</h2>
           <p>{kind === 'loop' ? 'One full loop, starting and finishing at the same line.' : 'The highlighted section, from S to F.'} Attempts must follow the shown direction.</p>
-          <label className="course-field">Segment name<input autoFocus type="text" maxLength={100} value={name} disabled={!canEdit} placeholder="e.g. Lake loop clockwise" onChange={event => setName(event.target.value)} /></label>
+          <label className="course-field">Segment name<input autoFocus={!suggestion} type="text" maxLength={100} value={name} disabled={!canEdit} placeholder="e.g. Lake loop clockwise" onChange={event => setName(event.target.value)} /></label>
           <p className="course-summary">{routeDistance(distance ?? 0, miles)} · {evidence.sport === 'run' ? 'Run' : 'Ride'} · {kind === 'loop' ? 'Full loop' : 'Section'}</p>
           <p className="muted">Saved privately. After saving, you can check your activities and choose whether to share this segment with a private group.</p>
           {evidence.timing === 'unavailable' && <p>This activity has a route but no usable recorded timing. You can save its shape; it will not count as a timed attempt.</p>}
           {error && <p className="problem" role="alert">{error}</p>}
           {requiresReload && <button onClick={() => window.location.reload()}>Reload activity route</button>}
-          <div className="course-actions"><button disabled={!canEdit} onClick={() => setStep(kind === 'loop' ? 'start' : 'finish')}>Back</button><button className="primary" disabled={busy || requiresReload || !name.trim()} onClick={() => void save()}>{busy ? 'Saving…' : pending.current ? 'Retry saving segment' : 'Save segment'}</button></div>
+          <div className="course-actions"><button disabled={!canEdit} onClick={() => setStep(suggestion || kind === 'loop' ? 'start' : 'finish')}>{suggestion ? 'Adjust segment' : 'Back'}</button><button className="primary" disabled={busy || requiresReload || !chosen.course || !name.trim()} onClick={() => void save()}>{busy ? 'Saving…' : pending.current ? 'Retry saving segment' : 'Save segment'}</button></div>
         </>}
       </section>
     </div>

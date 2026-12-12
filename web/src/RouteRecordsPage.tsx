@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, SignedOutError, type StateResponse } from './api';
 import { RouteCourseMap } from './RouteCourseMap';
 import { RouteRecordCreator } from './RouteRecordCreator';
+import { RouteSuggestionsPanel, type SuggestionResult } from './RouteSuggestionsPanel';
+import type { RouteSuggestion } from './routeSuggestions';
 import { prefersMiles } from './model';
 import { routableActivityIds } from './routeMap';
 import { routeDistance, routeTime } from './routeRecordEditor';
@@ -22,13 +24,30 @@ interface Props {
 export function RouteRecordsPage(props: Props) {
   const miles = prefersMiles();
   return <><nav className="plan-tabs" aria-label="Activity pages"><a href="#activity">History</a><a href="#routes" aria-current="page">Routes</a></nav>
-    {props.activityId ? <RouteRecordCreator key={`${props.accountId}:${props.activityId}`} activityId={props.activityId} accountId={props.accountId} miles={miles} onSignedOut={props.onSignedOut} />
-      : props.courseId ? <RouteDetail key={`${props.accountId}:${props.courseId}`} courseId={props.courseId} accountId={props.accountId} miles={miles} onSignedOut={props.onSignedOut} />
-      : <RouteList key={props.accountId} accountId={props.accountId} state={props.state} miles={miles} onSignedOut={props.onSignedOut} />}
+    {props.courseId ? <RouteDetail key={`${props.accountId}:${props.courseId}`} courseId={props.courseId} accountId={props.accountId} miles={miles} onSignedOut={props.onSignedOut} />
+      : <RouteBrowser key={props.accountId} accountId={props.accountId} activityId={props.activityId} state={props.state} miles={miles} onSignedOut={props.onSignedOut} />}
   </>;
 }
 
-function RouteList({ accountId, state, miles, onSignedOut }: Pick<Props, 'accountId' | 'state' | 'onSignedOut'> & { miles: boolean }) {
+function RouteBrowser({ accountId, activityId, state, miles, onSignedOut }: Omit<Props, 'courseId'> & { miles: boolean }) {
+  // Keep the shortlist while reviewing a choice. Leaving Routes, opening a
+  // saved course or changing accounts discards it, including all coordinates.
+  const [result, setResult] = useState<SuggestionResult | null>(null);
+  const [selected, setSelected] = useState<RouteSuggestion>();
+  function openEditor(id: string, suggestion?: RouteSuggestion) {
+    setSelected(suggestion);
+    window.location.hash = `#routes/new/${encodeURIComponent(id)}`;
+  }
+  if (activityId) return <RouteRecordCreator key={activityId} activityId={activityId} accountId={accountId} miles={miles}
+    suggestion={selected?.activity_id === activityId ? selected : undefined} onSignedOut={onSignedOut} />;
+  return <RouteList accountId={accountId} state={state} miles={miles} onSignedOut={onSignedOut}
+    result={result} setResult={setResult} openEditor={openEditor} />;
+}
+
+function RouteList({ accountId, state, miles, onSignedOut, result, setResult, openEditor }: Pick<Props, 'accountId' | 'state' | 'onSignedOut'> & {
+  miles: boolean; result: SuggestionResult | null; setResult: (value: SuggestionResult | null) => void;
+  openEditor: (id: string, suggestion?: RouteSuggestion) => void;
+}) {
   const [courses, setCourses] = useState<SavedRoute[] | null>(null);
   const [error, setError] = useState(false);
   const [source, setSource] = useState('');
@@ -57,15 +76,20 @@ function RouteList({ accountId, state, miles, onSignedOut }: Pick<Props, 'accoun
   }
   const activities = useMemo(() => {
     const routable = routableActivityIds(state);
-    return state.external_activities.filter(a => routable.has(a.id) && (a.kind === 'run' || a.kind === 'ride')).sort((a, b) => b.date.localeCompare(a.date));
-  }, [state]);
+    return state.external_activities.filter(a => a.user_id === accountId && a.canonical === 1 && a.duplicate_of === null
+      && a.deleted_at === null && (routable.has(a.id) || a.source === 'fit') && (a.kind === 'run' || a.kind === 'ride'))
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.start_date_local_ms ?? 0) - (a.start_date_local_ms ?? 0));
+  }, [state, accountId]);
   return <main className="route-records-page">
     <div className="course-heading"><div><h1>Routes</h1><p className="muted">Your best recorded times on familiar ground.</p></div></div>
     <section className="course-create-card"><div><h2>Create a segment</h2><p>Choose a recorded run or ride, then mark a section or a full loop.</p></div>
       <label className="course-field">Source activity<select value={source} onChange={event => setSource(event.target.value)}><option value="">Choose an activity</option>{activities.map(a => <option key={a.id} value={a.id}>{a.date} · {a.name || (a.kind === 'run' ? 'Run' : 'Ride')}</option>)}</select></label>
-      <button className="primary" disabled={!source} onClick={() => { window.location.hash = `#routes/new/${encodeURIComponent(source)}`; }}>Choose segment</button>
+      <button className="primary" disabled={!source} onClick={() => openEditor(source)}>Choose segment</button>
       {!activities.length && <p className="muted">A recorded GPS run or ride will appear here after it syncs.</p>}
     </section>
+    <RouteSuggestionsPanel accountId={accountId} activities={activities} miles={miles} courses={error ? null : courses}
+      nextCursor={nextCursor} result={result} onResult={setResult} onSignedOut={onSignedOut}
+      onReview={item => openEditor(item.activity_id, item)} />
     <section aria-labelledby="saved-routes-title"><h2 id="saved-routes-title">Saved segments</h2>
       {error ? <p role="alert">Segments could not be loaded. Reload this page to try again.</p> : courses === null ? <p role="status">Loading segments…</p> : courses.length === 0 ? <p className="muted">Your saved segments and segments shared by your groups will appear here.</p> : <ul className="course-list">{courses.map(course => <li key={course.id}><a href={`#routes/${encodeURIComponent(course.id)}`}><span><strong>{course.name}</strong><span className="muted">{routeDistance(course.distance_m, miles)} · {course.sport === 'run' ? 'Run' : 'Ride'} · {course.kind === 'loop' ? 'Full loop' : 'Section'}{!course.is_owner ? ' · Group segment' : ''}</span></span><span className="course-list-best">{course.best ? <><strong>{routeTime(course.best.elapsed_ms)}</strong><span className="muted">Your best recorded time</span></> : 'View segment →'}</span></a></li>)}</ul>}
     </section>
