@@ -67,7 +67,7 @@ const ROUTE_SOURCES = new Set(['recording', 'intervals', 'healthkit']);
  */
 export function routableActivityIds(state: StateResponse): Set<string> {
   return new Set(state.external_activities
-    .filter((a) => a.deleted_at === null && (a.source === 'health_connect' || (a.kind === 'run' && ROUTE_SOURCES.has(a.source))
+    .filter((a) => a.deleted_at === null && (a.source === 'health_connect' || ((a.kind === 'run' || a.kind === 'ride') && ROUTE_SOURCES.has(a.source))
       // An open-water swim's track (sport-activities P4): the Apple Health
       // route, also behind the copy it was matched to, or intervals.icu's.
       || (a.kind === 'swim' && (a.distance_m ?? 0) > 0)))

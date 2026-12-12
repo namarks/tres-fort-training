@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+
+/** Synthetic three-lap recording, through the same TCX import as the recorder.
+ * Distances and clocks stay physical: 180 samples/circuit on a 150 m circle. */
+function circleRecording(startMs, secondsPerSample) {
+  const iso = ms => new Date(ms).toISOString();
+  const samples = 540;
+  const radius = 150;
+  const points = Array.from({ length: samples + 1 }, (_, i) => {
+    const angle = i * Math.PI * 2 / 180;
+    const lat = 37.77 + radius * Math.sin(angle) / 111195;
+    const lon = -122.47 + radius * Math.cos(angle) / (111195 * Math.cos(37.77 * Math.PI / 180));
+    return `<Trackpoint><Time>${iso(startMs + i * secondsPerSample * 1000)}</Time>`
+      + `<Position><LatitudeDegrees>${lat.toFixed(7)}</LatitudeDegrees><LongitudeDegrees>${lon.toFixed(7)}</LongitudeDegrees></Position>`
+      + `<AltitudeMeters>15</AltitudeMeters><DistanceMeters>${(i * Math.PI * 2 * radius / 180).toFixed(2)}</DistanceMeters>`
+      + '<HeartRateBpm><Value>145</Value></HeartRateBpm></Trackpoint>';
+  }).join('');
+  return `<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities>`
+    + `<Activity Sport="Running"><Id>${iso(startMs)}</Id><Lap StartTime="${iso(startMs)}">`
+    + `<TotalTimeSeconds>${samples * secondsPerSample}</TotalTimeSeconds><DistanceMeters>${Math.PI * 2 * radius * 3}</DistanceMeters>`
+    + `<Calories>100</Calories><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${points}</Track>`
+    + '</Lap></Activity></Activities></TrainingCenterDatabase>';
+}
+
+async function seed(apiCall) {
+  const recordings = [];
+  for (const [date, secondsPerSample, name] of [
+    ['2026-12-10', 2, 'Synthetic park laps'], ['2026-12-09', 3, 'Synthetic easy laps'],
+  ]) {
+    const form = new FormData();
+    const id = crypto.randomUUID();
+    form.set('id', id); form.set('date', date); form.set('name', name);
+    form.set('file', new Blob([circleRecording(Date.parse(`${date}T15:00:00Z`), secondsPerSample)],
+      { type: 'application/xml' }), `${id}.tcx`);
+    const result = await apiCall('POST', '/api/activities/recordings', form);
+    assert(result.activity_id, 'The recorder import must keep a real activity.');
+    recordings.push({ ...result, secondsPerSample });
+  }
+  const group = await apiCall('POST', '/api/groups', { name: 'Synthetic route group' });
+  return { recordings, group, me: await apiCall('GET', '/api/me') };
+}
+
+export async function routeRecordsJourney({ page, origin, apiCall, width, switchAccount, otherCourses }) {
+  const fixture = await seed(apiCall);
+  await page.goto(`${origin}/#routes`);
+  await page.getByRole('heading', { name: 'Routes', exact: true }).waitFor();
+  await page.getByRole('combobox', { name: /^Source activity/ }).selectOption(fixture.recordings[0].activity_id);
+  await page.getByRole('button', { name: 'Choose segment', exact: true }).click();
+  await page.getByRole('heading', { name: 'New segment', exact: true }).waitFor();
+  await page.getByLabel('Full loop', { exact: true }).check();
+  const line = page.getByRole('slider', { name: 'Start / finish position', exact: true });
+  const setRange = async (locator, value) => {
+    await locator.evaluate((input, next) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(next));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+  };
+  const distanceBefore = (await page.locator('.course-map-caption').innerText()).split(' · ')[0];
+  await setRange(line, 50);
+  assert.equal((await page.locator('.course-map-caption').innerText()).split(' · ')[0], distanceBefore);
+  await setRange(line, 236);
+  assert.equal((await page.locator('.course-map-caption').innerText()).split(' · ')[0], distanceBefore,
+    'Moving the shared start/finish line preserves one circuit.');
+  assert(Number(await line.getAttribute('max')) < 1000, 'Three recorded laps reduce to one course circuit.');
+  await page.getByLabel('Clockwise', { exact: true }).check();
+  assert.match(await page.locator('.course-map-caption').innerText(), /Clockwise/);
+  await page.getByLabel('Counterclockwise', { exact: true }).check();
+  await page.getByText('Map unavailable. The recorded route shape is shown below; use the position controls to choose your line.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('img', { name: 'Recorded route shape, without a basemap' }).count(), 1,
+    'Missing local map credentials produce an honest, usable fallback.');
+  await screenshot(page, width, 'loop-creation');
+  await page.getByRole('button', { name: 'Review segment', exact: true }).click();
+  await page.getByLabel('Segment name', { exact: true }).fill('Park circuit');
+  const saves = [];
+  const savePattern = '**/api/route-records';
+  await page.route(savePattern, async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    saves.push(route.request().postDataJSON());
+    const response = await route.fetch();
+    if (saves.length === 1) {
+      assert(response.ok(), await response.text());
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"synthetic_lost_ack"}' });
+    } else await route.fulfill({ response });
+  });
+  try {
+    await page.getByRole('button', { name: 'Save segment', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry saving segment', exact: true }).waitFor();
+    assert(await page.getByLabel('Segment name', { exact: true }).isDisabled());
+    await page.getByRole('button', { name: 'Retry saving segment', exact: true }).click();
+    await page.getByRole('heading', { name: 'Park circuit', exact: true }).waitFor();
+    assert.deepEqual(saves[1], saves[0], 'An ambiguous save retries the identical receipt and geometry selection.');
+  } finally { await page.unroute(savePattern); }
+  const { courses } = await apiCall('GET', '/api/route-records');
+  assert.equal(courses.length, 1, 'A committed save with a lost response creates one course.');
+  const courseId = courses[0].id;
+  await page.getByRole('button', { name: 'Check activities', exact: true }).click();
+  await page.getByText(/Available history checked\./).waitFor();
+  let detail = await apiCall('GET', `/api/route-records/${courseId}`);
+  assert.equal(detail.coverage, 'available_history');
+  assert(detail.checked_at);
+  assert(detail.best && Math.abs(detail.best.elapsed_ms - 360000) < 1000, JSON.stringify(detail));
+  assert.equal(detail.attempts.length, 4, 'Two complete crossings in each three-lap recording; partial ends do not count.');
+  assert.match(await page.getByRole('region', { name: 'Your best recorded time', exact: true }).innerText(), /6:00/);
+
+  await page.getByRole('combobox', { name: /^Group/ }).selectOption(fixture.group.id);
+  await page.getByRole('button', { name: 'Share segment with group', exact: true }).click();
+  await page.getByRole('button', { name: 'Share my times with this group', exact: true }).waitFor();
+  const leaderboard = () => apiCall('GET', `/api/route-records/${courseId}/leaderboard?group_id=${fixture.group.id}`);
+  assert.equal((await leaderboard()).entries.length, 0, 'Publication alone shares no times.');
+  assert.equal(await page.getByLabel('Include my previous activities', { exact: true }).isChecked(), false);
+  await page.getByRole('button', { name: 'Share my times with this group', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop sharing my times', exact: true }).waitFor();
+  assert.equal((await leaderboard()).entries.length, 0, 'New participation does not include earlier activities by default.');
+  await page.getByLabel('Include my previous activities', { exact: true }).check();
+  await page.getByRole('button', { name: 'Update history sharing', exact: true }).click();
+  await page.getByRole('table', { name: 'Best recorded time per participating member', exact: true }).waitFor();
+  let board = await leaderboard();
+  assert.equal(board.entries.length, 1);
+  assert.equal(board.entries[0].user_id, fixture.me.id);
+  assert.equal(board.entries[0].rank, 1);
+  assert(!('activity_id' in board.entries[0]) && !('route' in board.entries[0]), 'The group result contains no private trace link.');
+  await page.getByRole('button', { name: 'Exclude attempt', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Include attempt', exact: true }).waitFor();
+  detail = await apiCall('GET', `/api/route-records/${courseId}`);
+  assert.equal(detail.attempts.filter(a => a.excluded).length, 1);
+  await page.getByRole('button', { name: 'Include attempt', exact: true }).click();
+  await page.getByRole('button', { name: 'Exclude attempt', exact: true }).nth(3).waitFor();
+  await screenshot(page, width, 'saved-records');
+  if (width === 1280) {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await screenshot(page, width, 'saved-records-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+  }
+  await page.reload();
+  await page.getByRole('heading', { name: 'Park circuit', exact: true }).waitFor();
+  assert.match(await page.getByRole('region', { name: 'Your best recorded time', exact: true }).innerText(), /6:00/);
+  await page.getByRole('button', { name: 'Stop sharing my times', exact: true }).click();
+  await page.getByRole('button', { name: 'Share my times with this group', exact: true }).waitFor();
+  assert.equal((await leaderboard()).entries.length, 0, 'Withdrawal removes the member from the board.');
+
+  // The separate section flow and the server account fence are exercised with
+  // a reviewed draft kept open while another tab changes the session cookie.
+  await page.goto(`${origin}/#routes/new/${fixture.recordings[1].activity_id}`);
+  await page.getByRole('slider', { name: 'Start position', exact: true }).waitFor();
+  await setRange(page.getByRole('slider', { name: 'Start position', exact: true }), 100);
+  await page.getByRole('button', { name: 'Choose finish', exact: true }).click();
+  await setRange(page.getByRole('slider', { name: 'Finish position', exact: true }), 400);
+  await page.getByRole('button', { name: 'Review segment', exact: true }).click();
+  await page.getByLabel('Segment name', { exact: true }).fill('Private draft section');
+  const beforeOther = await otherCourses();
+  await switchAccount('other');
+  await page.getByRole('button', { name: 'Save segment', exact: true }).click();
+  await page.getByRole('heading', { name: 'Your account changed in another tab', exact: true }).waitFor();
+  assert.deepEqual(await otherCourses(), beforeOther, 'A stale creator cannot save in another account.');
+  assert.equal((await apiCall('GET', '/api/route-records')).courses.length, 1);
+  await switchAccount('original');
+  await page.goto(`${origin}/?route-records=section#routes/new/${fixture.recordings[0].activity_id}`);
+  await page.getByRole('slider', { name: 'Start position', exact: true }).waitFor();
+  await setRange(page.getByRole('slider', { name: 'Start position', exact: true }), 100);
+  await page.getByRole('button', { name: 'Choose finish', exact: true }).click();
+  await setRange(page.getByRole('slider', { name: 'Finish position', exact: true }), 400);
+  await screenshot(page, width, 'section-creation');
+  await page.getByRole('button', { name: 'Review segment', exact: true }).click();
+  await page.getByLabel('Segment name', { exact: true }).fill('Park stretch');
+  await page.getByRole('button', { name: 'Save segment', exact: true }).click();
+  await page.getByRole('heading', { name: 'Park stretch', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Check activities', exact: true }).click();
+  await page.getByText(/Available history checked\./).waitFor();
+  const section = (await apiCall('GET', '/api/route-records')).courses.find(c => c.name === 'Park stretch');
+  assert(section && section.kind === 'section' && Math.abs(section.distance_m - 300) < 1);
+  const sectionDetail = await apiCall('GET', `/api/route-records/${section.id}`);
+  assert(sectionDetail.best && Math.abs(sectionDetail.best.elapsed_ms - 114600) < 1000);
+  await page.getByRole('button', { name: 'Delete segment…', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep segment', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Delete segment', exact: true }).click();
+  await page.getByRole('heading', { name: 'Routes', exact: true }).waitFor();
+  assert.equal((await apiCall('GET', '/api/route-records')).courses.length, 1);
+}
+
+async function screenshot(page, width, name) {
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false,
+    `Route records must fit the ${width}px viewport.`);
+  const folder = process.env.WEB_ROUTE_RECORDS_EVIDENCE_DIR;
+  if (!folder) return;
+  await mkdir(folder, { recursive: true });
+  await page.screenshot({ path: path.join(folder, `${name}-${width}.png`), fullPage: true });
+}

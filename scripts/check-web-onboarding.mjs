@@ -21,10 +21,11 @@ import { manualProgressionJourney } from './web-manual-progression-journey.mjs';
 import { blockBesideWeekJourney } from './web-block-journey.mjs';
 import { addToDayJourney } from './web-add-to-day-journey.mjs';
 import { setupJourney } from './web-setup-journey.mjs';
+import { routeRecordsJourney } from './web-route-records-journey.mjs';
 
 // Optional exact journey names keep a diagnosed failure's rerun focused.
 // With no arguments the standard command still runs every journey.
-const journeyNames = [1280, 800, 'account-switch', 'conflict-refresh', 'one-date-edit', 'one-date-account', 'one-date-removed', 'lifting-prescriptions', 'lifting-creation', 'lifting-creation-mobile', 'workout-feedback', 'workout-feedback-mobile', 'strength-review', 'strength-review-mobile', 'group-maintenance', 'group-maintenance-mobile', 'programming-drafts', 'programming-drafts-mobile', 'manual-progression', 'manual-progression-mobile', 'block-beside-week', 'block-beside-week-mobile', 'add-to-day', 'add-to-day-mobile', 'setup', 'setup-mobile'];
+const journeyNames = [1280, 800, 'account-switch', 'conflict-refresh', 'one-date-edit', 'one-date-account', 'one-date-removed', 'lifting-prescriptions', 'lifting-creation', 'lifting-creation-mobile', 'workout-feedback', 'workout-feedback-mobile', 'strength-review', 'strength-review-mobile', 'group-maintenance', 'group-maintenance-mobile', 'programming-drafts', 'programming-drafts-mobile', 'manual-progression', 'manual-progression-mobile', 'block-beside-week', 'block-beside-week-mobile', 'add-to-day', 'add-to-day-mobile', 'setup', 'setup-mobile', 'route-records', 'route-records-mobile'];
 const requested = new Set(process.argv.slice(2));
 const known = new Set([...journeyNames.map(String), 'signed-out-1280', 'signed-out-390']);
 assert([...requested].every(name => known.has(name)), 'Unknown browser journey name.');
@@ -158,13 +159,21 @@ try {
       page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(15000);
       const apiCall = async (method, pathname, body, extraHeaders = {}) => {
+        const multipart = body instanceof FormData;
         const response = await testFetch(`${apiOrigin}${pathname}`, { method,
-          headers: { Authorization: `Bearer ${jwt}`, 'content-type': 'application/json', 'X-TresFort-Capabilities': 'groups', ...extraHeaders },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+          headers: { Authorization: `Bearer ${jwt}`, ...(multipart ? {} : { 'content-type': 'application/json' }), 'X-TresFort-Capabilities': 'groups', ...extraHeaders },
+          ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }) });
         assert(response.ok, `${method} ${pathname}: ${response.status} ${await response.clone().text()}`);
         return response.json();
       };
-      if (width === 'setup' || width === 'setup-mobile') {
+      if (width === 'route-records' || width === 'route-records-mobile') {
+        await routeRecordsJourney({ page, origin: webOrigin, apiCall, width: width.endsWith('-mobile') ? 390 : 1280,
+          switchAccount: async choice => context.addCookies([{ name: '__Host-tf_session', value: choice === 'other' ? owner.jwt : jwt,
+            url: webOrigin, secure: true, httpOnly: true, sameSite: 'Lax' }]),
+          otherCourses: async () => (await testFetch(`${apiOrigin}/api/route-records`, { headers: { Authorization: `Bearer ${owner.jwt}` } })).json(),
+        });
+        console.log('PASS: recorded activity maps create immutable sections and full loops; available history supplies elapsed records; group publication and record consent are separate; retries and account changes cannot duplicate or misattribute a course.');
+      } else if (width === 'setup' || width === 'setup-mobile') {
         await setupJourney({ page, origin: webOrigin, apiCall, width: width.endsWith('-mobile') ? 390 : 1280 });
         console.log('PASS: a new member opens a three-step setup that saves a weekly run and an event as they are made, focuses its workout editor on mobile, returns to its step after a provider, finishes on the plan without starting a block, and finds Connections and AI coach in Settings.');
       } else if (width === 'add-to-day' || width === 'add-to-day-mobile') {

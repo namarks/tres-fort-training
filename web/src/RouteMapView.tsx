@@ -10,7 +10,7 @@ import { lapRows, type LapRow } from './runLaps';
  * own, then a planned run's laps. Shows nothing for an activity without a
  * route, or while intervals.icu can't send its track.
  */
-export function RouteMap({ activityId, label, miles }: { activityId: string; label: string; miles: boolean }) {
+export function RouteMap({ activityId, label, miles, canCreateSegment = false }: { activityId: string; label: string; miles: boolean; canCreateSegment?: boolean }) {
   const [loaded, setLoaded] = useState<{
     id: string; segments: LatLon[][]; recovery: string | null; laps: LapRow[];
   } | null>(null);
@@ -45,6 +45,7 @@ export function RouteMap({ activityId, label, miles }: { activityId: string; lab
     <>
       {recovery !== null ? <p className="route-recovery">Heart rate recovery: {recovery}</p> : null}
       {segments.length > 0 ? <RouteView key={activityId} replayKey={activityId} segments={segments} label={label} /> : null}
+      {segments.length > 0 && canCreateSegment && <p className="course-create-link"><a href={`#routes/new/${encodeURIComponent(activityId)}`}>Create segment</a><span className="muted"> · Time a section or a full loop</span></p>}
       {laps.length > 0 ? <LapList laps={laps} /> : null}
     </>
   );

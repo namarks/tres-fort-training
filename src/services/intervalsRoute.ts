@@ -16,7 +16,7 @@ interface IntervalsRouteDependencies {
 }
 
 export type IntervalsRouteResult =
-  | { ok: true; activity_id: string; route: EncodedRoute }
+  | { ok: true; activity_id: string; route: EncodedRoute; timing: 'recorded' | 'unavailable' }
   /** No such activity of the member's, no connection, or no GPS track. */
   | { ok: false; reason: 'not_found' }
   /** intervals.icu couldn't answer now (timeout, 429, 5xx); try again later. */
@@ -72,7 +72,13 @@ export function createIntervalsRouteService({ resolveIntervalsCredential }: Inte
       lon: streams.value.lon,
       alt: streams.value.altitude,
     });
-    return route ? { ok: true, activity_id: activityId, route } : NOT_FOUND;
+    // Map geometry remains available without a usable clock. Records must use
+    // this explicit provenance, never infer timing from synthesized route dt.
+    const time = streams.value.time;
+    const recorded = row.start_date_utc_ms !== null && time !== null && time.length === streams.value.lat.length
+      && time.length > 1 && time.every((t, i) => typeof t === 'number' && Number.isFinite(t) && t >= 0
+        && (i === 0 || t > (time[i - 1] ?? Infinity)));
+    return route ? { ok: true, activity_id: activityId, route, timing: recorded ? 'recorded' : 'unavailable' } : NOT_FOUND;
   }
 
   /**

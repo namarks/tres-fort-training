@@ -26,6 +26,7 @@ import {
 } from './services/athleteThresholds';
 import { createIntervalsActivityWriteService } from './services/intervalsActivityWrite';
 import { createIntervalsRouteService } from './services/intervalsRoute';
+import { createRouteRecordService } from './services/routeRecords';
 import { isPartnerWorkoutInput, isPartnerStartInput, partnerRequestJSON, partnerSlotKeys,
   type PartnerWorkoutInput, type PartnerStartInput, type PartnerSlot } from './partnerTraining';
 import { validWorkoutTags, normalizeWorkoutTags, validArchivedAt } from './workoutMetadata';
@@ -1438,6 +1439,15 @@ export async function deleteUserAccount(
         .bind(await sha256Hex(user.apple_sub), deletionTime),
     );
   }
+
+  // Explicit cleanup also covers the owner's retained tombstone account.
+  statements.push(
+    db.prepare('DELETE FROM route_record_participation WHERE user_id=?1').bind(userId),
+    db.prepare('DELETE FROM route_record_groups WHERE shared_by=?1').bind(userId),
+    db.prepare('DELETE FROM route_record_attempts WHERE user_id=?1').bind(userId),
+    db.prepare('DELETE FROM route_record_checks WHERE user_id=?1').bind(userId),
+    db.prepare('DELETE FROM route_record_courses WHERE owner_id=?1').bind(userId),
+  );
 
   // Empty groups owned by the caller have no shared state to preserve.
   statements.push(
@@ -2888,6 +2898,11 @@ export async function exportUserData(
     db.prepare('SELECT client,build,os_version,first_seen_at,last_seen_at FROM member_app_use WHERE user_id=?1 ORDER BY client,first_seen_at,build').bind(userId),
     db.prepare('SELECT day,client FROM member_active_days WHERE user_id=?1 ORDER BY day,client').bind(userId),
     db.prepare('SELECT provider,email,created_at FROM user_identities WHERE user_id=?1 ORDER BY created_at,provider').bind(userId),
+    db.prepare('SELECT * FROM route_record_courses WHERE owner_id=?1 ORDER BY created_at,id').bind(userId),
+    db.prepare('SELECT * FROM route_record_attempts WHERE user_id=?1 ORDER BY start_ms,id').bind(userId),
+    db.prepare('SELECT * FROM route_record_groups WHERE shared_by=?1 ORDER BY course_id,group_id').bind(userId),
+    db.prepare('SELECT * FROM route_record_participation WHERE user_id=?1 ORDER BY course_id,group_id').bind(userId),
+    db.prepare('SELECT * FROM route_record_checks WHERE user_id=?1 ORDER BY course_id').bind(userId),
   ]);
   const rowsAt = (index: number): Record<string, unknown>[] =>
     projection[index]?.results ?? [];
@@ -2952,6 +2967,8 @@ export async function exportUserData(
       starter_workout_receipts: rowsAt(19),
       freestyle_workout_receipts: rowsAt(20),
       athlete_thresholds: rowsAt(21),
+      route_records: { courses: rowsAt(33).map(({ geometry, ...row }) => ({ ...row, points: JSON.parse(geometry as string) })),
+        attempts: rowsAt(34), publications: rowsAt(35), participation: rowsAt(36), checks: rowsAt(37) },
       // Recorded runs' GPS routes in src/activityRoute.ts's encoding.
       activity_routes: rowsAt(22).map((row) => ({
         ...row,
@@ -10704,6 +10721,14 @@ export const {
   resolveIntervalsCredential, syncExternalActivities,
 });
 export const { getIntervalsActivityRoute, getIntervalsActivityStreams } = createIntervalsRouteService({ resolveIntervalsCredential });
+export const { getRouteRecordEvidence, createRouteRecord, getRouteRecord, listRouteRecords, deleteRouteRecord,
+  refreshRouteRecord, setRouteRecordGroup, setRouteRecordParticipation, getRouteRecordLeaderboard,
+  setRouteRecordAttemptExcluded } = createRouteRecordService({
+    getActivityRoute, getIntervalsActivityRoute,
+    visibleGroupMembers: async (db, groupId, userId) => (await visibleGroupMembers(db, groupId, userId)).map(m => ({
+      user_id: m.user_id, display_name: sharedText(resolveDisplayName(m.per_group_name, m.global_name, m.email), 'Member')!,
+    })),
+  });
 export type { IntervalsRouteResult, IntervalsStreamsResult } from './services/intervalsRoute';
 
 /** HealthKit encodes the device-local wall clock as UTC-like epoch ms. */

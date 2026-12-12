@@ -36,7 +36,7 @@ describe('a recorded route', () => {
     expect(drawableSegments({ ...ROUTE, dlat: [95000000, 0, 0, 0, 0] })).toEqual([]);
   });
 
-  it('is looked for only on runs recorded in the app, from intervals.icu or from Apple Health', () => {
+  it('looks for run and ride routes from supported sources', () => {
     const activity = (id: string, source: string, kind: string, deleted_at: number | null = null) =>
       ({ id, source, kind, deleted_at });
     const state = {
@@ -53,7 +53,7 @@ describe('a recorded route', () => {
       ],
     } as unknown as StateResponse;
     expect([...routableActivityIds(state)])
-      .toEqual(['recording:activity:u:r1', 'intervals:activity:i1', 'healthkit:h1', 'fit:activity:s1']);
+      .toEqual(['recording:activity:u:r1', 'intervals:activity:i1', 'healthkit:h1', 'intervals:activity:i2', 'fit:activity:s1']);
   });
 });
 
