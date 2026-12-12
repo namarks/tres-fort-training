@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.hardware.*
 import android.location.*
 import android.media.AudioManager
@@ -27,6 +28,8 @@ class RunRecordingService : Service() {
     @Volatile private var capture: Capture? = null
     private var locations: LocationListener? = null
     private var pressure: SensorEventListener? = null
+    private var motion: SensorEventListener? = null
+    private val motionAccumulator = RunMotionAccumulator()
     private var strap: HeartStrap? = null
     private var speech: TextToSpeech? = null
     private var tones: ToneGenerator? = null
@@ -162,6 +165,22 @@ class RunRecordingService : Service() {
                         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
                     }.also { sensors.registerListener(it, sensor, SensorManager.SENSOR_DELAY_NORMAL, worker) }
                 }
+                sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let { sensor ->
+                    motionAccumulator.reset()
+                    motion = object : SensorEventListener {
+                        override fun onSensorChanged(event: SensorEvent) {
+                            val sample = motionAccumulator.add(
+                                event.values[0].toDouble(),
+                                event.values[1].toDouble(),
+                                event.values[2].toDouble(),
+                                event.timestamp,
+                                SystemClock.elapsedRealtime(),
+                            ) ?: return
+                            withCapture(intended) { it.motion(sample) }
+                        }
+                        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+                    }.also { sensors.registerListener(it, sensor, MOTION_SAMPLING_US, worker) }
+                }
                 row.strap?.let { address ->
                     strap = HeartStrap(this) { bpm ->
                         worker.post {
@@ -177,7 +196,7 @@ class RunRecordingService : Service() {
         when (action) {
             RESUME -> {
                 e.resume(now)
-                if (e.run.movingMs == 0L) e.run.step?.let { e.announcement(it.instruction) }
+                if (e.run.movingMs == 0L && e.run.speakSplits) e.run.step?.let { e.announcement(it.instruction) }
             }
             PAUSE -> e.pause(now)
             SKIP -> if (e.run.phase == RunPhase.RUNNING) {
@@ -223,7 +242,10 @@ class RunRecordingService : Service() {
         val nowElapsed = SystemClock.elapsedRealtime()
         syncWakeLock(e.run.phase, nowElapsed)
         liveRun.value = e.run
-        bpm.value = e.currentHr(nowElapsed)
+        val hrNow = e.currentHr(nowElapsed)
+        val paceNow = e.currentPaceSecondsPerUnit(nowElapsed)
+        bpm.value = hrNow
+        currentPaceSecPerUnit.value = paceNow
         val shouldFlush = shouldFlushRunCheckpoint(
             lastSaved = lastSavedRun,
             current = e.run,
@@ -242,7 +264,7 @@ class RunRecordingService : Service() {
         } else if (force || nowElapsed - lastNotification >= 5000) {
             lastNotification = nowElapsed
             requireNotNull(getSystemService(NotificationManager::class.java))
-                .notify(NOTIFICATION, notification(requireNotNull(capture), e.run))
+                .notify(NOTIFICATION, notification(requireNotNull(capture), e.run, paceNow, hrNow))
         }
     }
 
@@ -252,7 +274,12 @@ class RunRecordingService : Service() {
         }
     }
 
-    private fun notification(intended: Capture, run: Run?): Notification {
+    private fun notification(
+        intended: Capture,
+        run: Run?,
+        paceSecPerUnit: Double? = null,
+        heartRate: Int? = null,
+    ): Notification {
         val launch = packageManager.getLaunchIntentForPackage(packageName)?.setAction(OPEN)?.apply {
             putExtra("owner", intended.permit.owner)
             putExtra("permit", intended.permit.generation)
@@ -260,14 +287,14 @@ class RunRecordingService : Service() {
             data = Uri.Builder().scheme("tresfort-recorder").authority("run")
                 .appendPath(intended.permit.generation).appendPath(intended.id).build()
         }
-        val text = when (run?.phase) {
-            RunPhase.PAUSED, RunPhase.AUTO_PAUSED -> "Paused"
-            RunPhase.RECOVERY -> "Measuring recovery heart rate"
-            else -> "Recording"
-        }
-        return Notification.Builder(this, CHANNEL).setContentTitle("Très Fort run")
-            .setContentText(text).setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).setOngoing(true)
+        val content = formatRunNotification(run, paceSecPerUnit, heartRate)
+        return Notification.Builder(this, CHANNEL)
+            .setContentTitle(content.title)
+            .setContentText(content.text)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
             .apply {
                 if (launch != null) {
                     setContentIntent(
@@ -278,6 +305,40 @@ class RunRecordingService : Service() {
                             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                         ),
                     )
+                }
+                if (run != null) {
+                    val control = when (run.phase) {
+                        RunPhase.RUNNING -> PAUSE to ("Pause" to 1)
+                        RunPhase.PAUSED, RunPhase.AUTO_PAUSED -> RESUME to ("Resume" to 2)
+                        else -> null
+                    }
+                    control?.let { (controlAction, meta) ->
+                        val (label, requestCode) = meta
+                        val controlIntent = Intent(this@RunRecordingService, RunRecordingService::class.java)
+                            .setAction(controlAction)
+                            .putExtra("owner", intended.permit.owner)
+                            .putExtra("id", intended.id)
+                            .putExtra("permit", intended.permit.generation)
+                            .putExtra("strap", run.strap != null)
+                        val pending = PendingIntent.getForegroundService(
+                            this@RunRecordingService,
+                            requestCode,
+                            controlIntent,
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        )
+                        val iconRes = if (controlAction == PAUSE) {
+                            android.R.drawable.ic_media_pause
+                        } else {
+                            android.R.drawable.ic_media_play
+                        }
+                        addAction(
+                            Notification.Action.Builder(
+                                Icon.createWithResource(this@RunRecordingService, iconRes),
+                                label,
+                                pending,
+                            ).build(),
+                        )
+                    }
                 }
             }
             .build()
@@ -299,9 +360,13 @@ class RunRecordingService : Service() {
         locations?.let { listener ->
             runCatching { requireNotNull(getSystemService(LocationManager::class.java)).removeUpdates(listener) }
         }
-        pressure?.let { requireNotNull(getSystemService(SensorManager::class.java)).unregisterListener(it) }
+        val sensors = requireNotNull(getSystemService(SensorManager::class.java))
+        pressure?.let { sensors.unregisterListener(it) }
+        motion?.let { sensors.unregisterListener(it) }
         locations = null
         pressure = null
+        motion = null
+        motionAccumulator.reset()
         strap?.close()
         strap = null
         engine = null
@@ -313,6 +378,7 @@ class RunRecordingService : Service() {
             active.value = null
             liveRun.value = null
             bpm.value = null
+            currentPaceSecPerUnit.value = null
         }
     }
 
@@ -339,6 +405,7 @@ class RunRecordingService : Service() {
     companion object {
         private const val CHANNEL = "outdoor-runs"
         private const val NOTIFICATION = 17931
+        private const val MOTION_SAMPLING_US = 40_000
         const val OPEN = "com.nmarkspdx.tresfort.OPEN_RUN_RECORDER"
         internal const val RESUME = "resume"
         internal const val PAUSE = "pause"
@@ -347,6 +414,7 @@ class RunRecordingService : Service() {
         internal val active = MutableStateFlow<Pair<String, String>?>(null)
         internal val liveRun = MutableStateFlow<Run?>(null)
         internal val bpm = MutableStateFlow<Int?>(null)
+        internal val currentPaceSecPerUnit = MutableStateFlow<Double?>(null)
         internal val errors = MutableStateFlow<Pair<String, String>?>(null)
         @Volatile private var instance: RunRecordingService? = null
         private val ownership = RunOwnership()
