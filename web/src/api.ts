@@ -113,13 +113,14 @@ export function isVersionConflict(error: unknown): boolean {
 /** Every API call carries this header; the gateway refuses calls without it. */
 const WEB_HEADERS = { 'x-tres-fort-web': '1', accept: 'application/json' };
 
-export async function request<T>(method: string, path: string, body?: unknown, expectedAccountId?: string): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, expectedAccountId?: string, signal?: AbortSignal): Promise<T> {
   const headers = { ...WEB_HEADERS, ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     ...(expectedAccountId === undefined ? {} : { 'x-tresfort-account': expectedAccountId }) };
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
     headers,
+    ...(signal ? { signal } : {}),
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (response.status === 401) throw new SignedOutError();
