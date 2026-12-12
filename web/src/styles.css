@@ -1012,19 +1012,36 @@ a.ghost { text-decoration: none; display: inline-block; }
   display: block; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
   padding: 0.25rem 0.4rem; line-height: 1.25;
 }
-.every-entry strong {
-  font-size: 0.78rem; font-weight: 650; overflow: hidden; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+/* The activity remains legible in a narrow day; names live in its tooltip and day details. */
+.activity-icon { width: 26px; height: 26px; flex: none; display: block; }
+.weeks .calendar-icon-chip {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  align-self: flex-start; width: 44px; max-width: 100%; min-height: 44px; padding: 6px 3px;
+  border-radius: 8px; white-space: normal; color: var(--accent);
 }
-/* A workout's name and time take two lines before they are cut short. */
-.weeks .chip { white-space: normal; }
+.weeks .calendar-icon-chip.projected, .weeks .calendar-icon-chip.planned {
+  background: transparent; border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.weeks .calendar-icon-chip.completed { color: var(--done); }
+.weeks .calendar-icon-chip.own { padding-left: 3px; }
+.calendar-icon-picture { display: block; position: relative; }
+.calendar-icon-status {
+  position: absolute; right: -4px; bottom: -4px; background: var(--surface); border-radius: 50%;
+  font-size: 11px; font-weight: 700; line-height: 14px; min-width: 14px; text-align: center;
+}
+.weeks .calendar-icon-chip > small { font-size: 0.6875rem; white-space: normal; overflow-wrap: normal; text-align: center; }
+.calendar-description {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.calendar-icon-legend {
+  display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; list-style: none; padding: 0; margin: 0.75rem 0;
+  color: var(--muted); font-size: 0.75rem;
+}
+.calendar-icon-legend li { display: inline-flex; align-items: center; gap: 0.35rem; }
+.calendar-icon-legend .activity-icon { width: 22px; height: 22px; }
 .weeks .day .own-date { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }
 .weeks .day .own-rest { font-size: 0.78rem; color: var(--muted); }
-.weeks .chip > small { display: block; font-size: 0.7rem; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.weeks .chip > span {
-  overflow: hidden; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
-}
 .every-entry small { display: block; font-size: 0.7rem; color: var(--muted); }
 .every-rest { color: var(--muted); font-size: 0.8125rem; }
 .every-add {
@@ -1065,8 +1082,8 @@ a.ghost { text-decoration: none; display: inline-block; }
   .weeks .week-head { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
   .weeks .week-head .week-menu { flex-basis: 100%; }
   .weeks .week-row .day, .weeks .every-week .day { min-height: 64px; }
-  .every-entry { padding: 0.1rem 0.2rem; }
-  .every-entry strong { font-size: 0.68rem; }
+  .weeks .calendar-icon-chip { padding: 5px 2px; }
+  .weeks .activity-icon { width: 22px; height: 22px; }
   .every-add { display: none; }
   .grid.weeks { max-height: 70vh; }
 }
@@ -1086,11 +1103,9 @@ a.ghost { text-decoration: none; display: inline-block; }
 .block-end a.ghost { margin-left: auto; min-height: 44px; display: inline-flex; align-items: center; }
 .plan-legend { display: inline-flex; align-items: center; gap: 0.4rem; }
 .plan-legend .chip { white-space: nowrap; }
-/* A block's own workout on a date: a solid navy edge and what its week asks
-   for. What repeats every week keeps the plain chip. */
+/* A block's own workout on a date keeps a solid navy edge. */
 .chip.own { box-shadow: inset 3px 0 0 var(--accent); padding-left: 0.55rem; font-weight: 650; }
 .chip.own.completed { box-shadow: inset 3px 0 0 var(--done); }
-.weeks .chip > small.target { font-family: JetBrains, monospace; font-variant-numeric: tabular-nums; font-weight: 400; opacity: 1; }
 .week-row.in-block .week-head .kicker { color: var(--accent); }
 .week-row.in-block.current .week-head .kicker { color: var(--signal); }
 .block-day a.ghost { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; }
