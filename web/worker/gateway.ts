@@ -71,6 +71,14 @@ const SEGMENT = '[^/]+';
  * Connecting intervals.icu or WHOOP goes through `/connect/*` below.
  */
 const WRITE_ROUTES: { method: string; path: RegExp }[] = [
+  // Activity → Routes: immutable courses, the member's own history checks,
+  // and explicit group publication/participation. Group membership stays blocked.
+  { method: 'POST', path: /^\/api\/route-records$/ },
+  { method: 'DELETE', path: new RegExp(`^/api/route-records/${SEGMENT}$`) },
+  { method: 'POST', path: new RegExp(`^/api/route-records/${SEGMENT}/refresh$`) },
+  { method: 'PUT', path: new RegExp(`^/api/route-records/${SEGMENT}/groups/${SEGMENT}$`) },
+  { method: 'PUT', path: new RegExp(`^/api/route-records/${SEGMENT}/groups/${SEGMENT}/participation$`) },
+  { method: 'PUT', path: new RegExp(`^/api/route-records/${SEGMENT}/attempts/${SEGMENT}$`) },
   // Feedback on an already completed exact session; lifecycle and set writes stay blocked.
   { method: 'PATCH', path: new RegExp(`^/api/sessions/${SEGMENT}/feedback$`) },
   { method: 'PUT', path: /^\/api\/plan\/active$/ },

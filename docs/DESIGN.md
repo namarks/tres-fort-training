@@ -812,6 +812,45 @@ edits = right-sized.
 
 ---
 
+### Route and segment records
+
+The website's Activity → Routes surface defines an immutable, directed section
+or full loop from a member's own activity route. A section has separate start
+and finish positions; a loop has one combined line and a direction. Saving
+derives the course on the Worker from the selected source track and an evidence
+fingerprint. A changed source requires review again. The client-generated course
+UUID is its creation receipt, including after an ambiguous response or deletion.
+
+Migration `0081` separates `route_record_courses`, `route_record_attempts`,
+`route_record_checks`, `route_record_groups` and `route_record_participation`.
+The pure geometry and matching rules live in `src/routeRecords.ts`; the internal
+service in `src/services/routeRecords.ts` receives identity, visibility and
+provider helpers through `db.ts`. REST uses that facade. These records do not
+mutate the workout plan or its version and are not exposed through MCP.
+
+`POST /api/route-records/:id/refresh` checks the caller's available history in
+bounded pages. The matcher requires the complete directed path and reliable
+timestamped crossings. It includes stationary time, rejects missing GPS spans
+and shortcuts, and never uses chart moving time or synthetic display-map clocks.
+Stored attempts carry source identity, revisions, a route fingerprint and the
+matcher version. Current source deletion, dedup ownership and local geometry
+are checked before attempts are shown. A provider fingerprint only detects
+changes observed on a fetch; the interface shows when history was checked and
+does not claim complete lifetime coverage. A member can exclude an attempt.
+
+Publishing a course shares only that course's geometry. A member separately
+opts into a group's records, optionally including earlier attempts. Current
+membership, bilateral blocks, platform restrictions and health-sharing consent
+filter eligible records before ranking. Direct Garmin and WHOOP evidence is
+excluded. Group reads use persisted attempts and never scan providers on
+another member's behalf. Membership-linked foreign keys remove publication or
+consent on departure; rejoining does not restore it. Account export includes
+the member's course data, and permanent account deletion removes their records.
+
+The additive migration precedes an authorized Worker/web release. The
+[route-records plan](plans/route-records/plan.md) owns delivery and live acceptance
+status; repository implementation does not itself authorize a production write.
+
 ## 8. Live Activity (rest timer)
 
 - Widget Extension target. Shared `ActivityAttributes` (`RestTimer`:

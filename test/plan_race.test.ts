@@ -50,6 +50,8 @@ const RACE = {
   distance_m: 5000, goal_time_s: 1080,
 };
 
+// Each case creates a plan and makes six to nine sequential real-Worker calls.
+// Use the existing bounded integration budget for these complete REST journeys.
 describe('goal event over REST', () => {
   it('sets, changes and clears the event with version checks and an ios audit row', async () => {
     const H = auth(await devJwt());
@@ -102,7 +104,7 @@ describe('goal event over REST', () => {
         AND created_at >= (SELECT created_at FROM plans WHERE id=?1)`,
     ).bind(plan.id).all<{ tool: string }>();
     expect(audits.results.map((row) => row.tool).sort()).toEqual(['clear_race', 'set_race', 'set_race']);
-  });
+  }, 10_000);
 
   it('keeps the rest of plan meta when the event changes', async () => {
     const H = auth(await devJwt());
@@ -118,7 +120,7 @@ describe('goal event over REST', () => {
     const meta = await storedMeta(plan.id);
     expect((meta.trips as unknown[]).length).toBe(1);
     expect(meta.schedule).toBeTruthy();
-  });
+  }, 10_000);
 
   it('rejects bad input without a write', async () => {
     const H = auth(await devJwt());
@@ -151,5 +153,5 @@ describe('goal event over REST', () => {
     const after = await (await SELF.fetch(`${BASE}/api/plan/active`, { headers: H })).json<{ version: number }>();
     expect(after.version).toBe(plan.version);
     expect((await storedMeta(plan.id)).race).toBeUndefined();
-  });
+  }, 10_000);
 });

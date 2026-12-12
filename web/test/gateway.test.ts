@@ -629,6 +629,41 @@ describe('API forwarding', () => {
     expect(await forwarded.text()).toBe(body);
   });
 
+  it('limits route records to the reviewed course actions and preserves the account guard', async () => {
+    for (const [method, path] of [
+      ['POST', '/api/route-records'],
+      ['DELETE', '/api/route-records/course'],
+      ['POST', '/api/route-records/course/refresh'],
+      ['PUT', '/api/route-records/course/groups/group'],
+      ['PUT', '/api/route-records/course/groups/group/participation'],
+      ['PUT', '/api/route-records/course/attempts/attempt'],
+    ]) expect(isAllowedWrite(method!, path!)).toBe(true);
+    const { env, apiFetch } = makeEnv(() => Response.json({ ok: true }));
+    for (const [method, path] of [
+      ['PATCH', '/api/route-records/course'],
+      ['PUT', '/api/route-records/course'],
+      ['POST', '/api/route-records/course/groups/group'],
+      ['PUT', '/api/route-records/course/groups/group/members'],
+      ['PUT', '/api/route-records/course/groups/group/participation/extra'],
+      ['POST', '/api/route-records/course/refresh/all'],
+      ['POST', '/api/route-records//refresh'],
+      ['DELETE', '/api/route-records/course/attempts/attempt'],
+    ]) {
+      const response = await handle(new Request(`${ORIGIN}${path}`, { method, headers: writeHeaders, body: '{}' }), env);
+      expect(response.status, `${method} ${path}`).toBe(405);
+    }
+    expect(apiFetch).not.toHaveBeenCalled();
+    const body = JSON.stringify({ enabled: true, include_history: false });
+    const response = await handle(new Request(`${ORIGIN}/api/route-records/course/groups/group/participation`, {
+      method: 'PUT', body, headers: { ...writeHeaders, 'x-tresfort-account': 'reviewed-member' },
+    }), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const sent = apiFetch.mock.calls[0]![0];
+    expect(sent.headers.get('x-tresfort-account')).toBe('reviewed-member');
+    expect(await sent.text()).toBe(body);
+  });
+
   it('forwards an allowed write with its JSON body', async () => {
     const { env, apiFetch } = makeEnv(() => Response.json({ id: 'slot-1' }, { status: 201 }));
     const body = JSON.stringify({ exercise: 'Bench Press', target_sets: 3, target_reps: 5, expected_version: 4 });

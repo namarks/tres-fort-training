@@ -113,7 +113,7 @@ export function isVersionConflict(error: unknown): boolean {
 /** Every API call carries this header; the gateway refuses calls without it. */
 const WEB_HEADERS = { 'x-tres-fort-web': '1', accept: 'application/json' };
 
-async function request<T>(method: string, path: string, body?: unknown, expectedAccountId?: string): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, expectedAccountId?: string): Promise<T> {
   const headers = { ...WEB_HEADERS, ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     ...(expectedAccountId === undefined ? {} : { 'x-tresfort-account': expectedAccountId }) };
   const response = await fetch(path, {

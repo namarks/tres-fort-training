@@ -679,7 +679,7 @@ function ActivityRecord({ entry, state, miles }: { entry: Entry; state: StateRes
       {activityLoad(activity) ? <p className="muted method-link"><a href={methodologyHref('load')}>How load is worked out</a></p> : null}
       {activity.source_attribution ? <p className="muted attribution">{activity.source_attribution}</p> : null}
       {activity.kind === 'swim' ? <SwimRecord activityId={activity.id} miles={miles} /> : null}
-      {routable.has(activity.id) ? <RouteMap activityId={activity.id} label={`Route of ${entry.title}`} miles={miles} /> : null}
+      {routable.has(activity.id) ? <RouteMap activityId={activity.id} label={`Route of ${entry.title}`} miles={miles} canCreateSegment={activity.kind === 'run' || activity.kind === 'ride'} /> : null}
       {chartable.has(activity.id) ? <ActivityCharts activityId={activity.id} kind={chartable.get(activity.id)!} miles={miles} /> : null}
     </>
   );

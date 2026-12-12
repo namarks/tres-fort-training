@@ -8,6 +8,7 @@ import type { Context } from 'hono';
 import type { HonoEnv } from '../types';
 import { issueAppJwt, requireAppJwt } from '../auth';
 import { ownerDiagnosticsRoutes } from './diagnostics';
+import { routeRecordRoutes } from './routeRecords';
 import { PROBLEM_REPORT_LIMITS, parseProblemReport, screenshotType } from '../problemReports';
 import { submitProblemReport } from '../db';
 import { garminStartAvailable } from '../garmin';
@@ -3089,3 +3090,6 @@ apiRoutes.post('/partner/cancel-start', async (c) => {
   const result=await cancelPartnerStart(c.env.DB,c.get('userId'),parsed.body);
   return c.json(result,'cancelled' in result ? 200 : 409);
 });
+
+// Course geometry, private attempts and opt-in group records use the service facade.
+apiRoutes.route('/', routeRecordRoutes);

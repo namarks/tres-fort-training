@@ -191,6 +191,9 @@ Worker deployment and iOS distribution require separate owner authority.
 
 ### Connected training (`connected-training`)
 
+- [Route and segment records](route-records/plan.md) — website-first course
+  creation, personal elapsed-time records and private, opt-in group comparisons.
+
 Keep imported activity and private-group behavior correct before adding more
 integration or social breadth.
 

@@ -11,7 +11,7 @@ export interface MapKitApi {
   addEventListener(type: 'error', listener: (event: unknown) => void): void;
   Map: new (parent: HTMLElement, options?: Record<string, unknown>) => MapKitMap;
   Coordinate: new (latitude: number, longitude: number) => unknown;
-  PolylineOverlay: new (points: unknown[], options?: { style?: MapKitStyle }) => MapKitPolyline;
+  PolylineOverlay: new (points: unknown[], options?: { style?: MapKitStyle; enabled?: boolean }) => MapKitPolyline;
   Annotation: new (coordinate: unknown, factory: () => HTMLElement, options?: Record<string, unknown>) => MapKitAnnotation;
   Style: new (options?: Record<string, unknown>) => MapKitStyle;
   Padding: new (top: number, right: number, bottom: number, left: number) => unknown;

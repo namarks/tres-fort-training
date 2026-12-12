@@ -17,6 +17,7 @@ import {
 import { describeWriteError } from './editing';
 import { WorkoutsPage, type Catalog, type Write } from './WorkoutEditor';
 import { ActivityPage } from './ActivityPage';
+import { RouteRecordsPage } from './RouteRecordsPage';
 import { BlockPage } from './BlockPage';
 import { PlanPage } from './PlanPage';
 import { PlanTabs } from './PlanTabs';
@@ -132,6 +133,7 @@ type View =
   | { kind: 'plan'; scheduleWorkoutId?: string | null }
   | { kind: 'block'; start?: boolean }
   | { kind: 'activity'; entryKey: string | null }
+  | { kind: 'routes'; courseId: string | null; activityId: string | null }
   | { kind: 'analysis'; page: AnalysisPageKey; section: MethodSection | null }
   | { kind: 'workouts'; workoutId: string | null }
   | { kind: 'diagnostics' }
@@ -158,6 +160,10 @@ export function viewFromHash(hash: string): View {
   if (hash === '#block') return { kind: 'block' };
   if (hash === '#block/start') return { kind: 'block', start: true };
   if (hash === '#setup') return { kind: 'setup' };
+  const newRoute = /^#routes\/new\/([^/]+)$/.exec(hash);
+  if (newRoute) return { kind: 'routes', courseId: null, activityId: safeDecode(newRoute[1]!) };
+  const route = /^#routes(?:\/([^/]+))?$/.exec(hash);
+  if (route) return { kind: 'routes', courseId: route[1] ? safeDecode(route[1]) : null, activityId: null };
   const settings = /^#settings(?:\/(connections|coach|sign-in))?(?:\?.*)?$/.exec(hash);
   if (settings) return { kind: 'settings', section: settings[1] === 'coach' || settings[1] === 'sign-in' ? settings[1] : 'connections' };
   if (hash === '#analysis') return { kind: 'analysis', page: 'overview', section: null };
@@ -181,6 +187,7 @@ export function hashFor(view: View): string {
   if (view.kind === 'settings') return `#settings/${view.section}`;
   if (view.kind === 'diagnostics') return '#diagnostics';
   if (view.kind === 'members') return '#members';
+  if (view.kind === 'routes') return view.activityId ? `#routes/new/${encodeURIComponent(view.activityId)}` : view.courseId ? `#routes/${encodeURIComponent(view.courseId)}` : '#routes';
   if (view.kind === 'analysis') {
     if (view.page === 'overview') return '#analysis';
     if (view.page === 'strength') return '#analysis/strength';
@@ -413,7 +420,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
         <div className="brand"><img src="/assets/app-icon.png" alt="" width={32} height={32} /><span className="wordmark">Très Fort</span></div>
         <nav className="views" aria-label="Views">
           <a href="#plan" aria-current={view.kind === 'plan' || view.kind === 'block' || view.kind === 'workouts' ? 'page' : undefined}>Plan</a>
-          <a href="#activity" aria-current={view.kind === 'activity' ? 'page' : undefined}>Activity</a>
+          <a href="#activity" aria-current={view.kind === 'activity' || view.kind === 'routes' ? 'page' : undefined}>Activity</a>
           <a href="#analysis" aria-current={view.kind === 'analysis' ? 'page' : undefined}>Analysis</a>
           <a href="#settings/connections" aria-current={view.kind === 'settings' ? 'page' : undefined}>Settings</a>
           {isOwner && <a href="#members" aria-current={view.kind === 'members' ? 'page' : undefined}>Members</a>}
@@ -472,9 +479,11 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
         <><PlanTabs current="block" /><BlockPage key={`${me.id}:${state.plan?.id ?? 'none'}${view.start ? ':start' : ''}`} initialStarting={view.start} state={state} write={write} busy={busy}
           accountId={me.id} catalog={catalog ?? { kind: 'loading' }} miles={prefersMiles()}
           onEditWorkout={(workoutId) => go({ kind: 'workouts', workoutId })} /></>
+      ) : view.kind === 'routes' ? (
+        <RouteRecordsPage accountId={me.id} state={state} courseId={view.courseId} activityId={view.activityId} onSignedOut={onSignedOut} />
       ) : view.kind === 'activity' ? (
-        <ActivityPage key={view.entryKey ?? ''} state={state} catalog={catalog?.kind === 'ready' ? catalog.exercises : null} initialKey={view.entryKey}
-          accountId={me.id} reload={reload} onSignedOut={onSignedOut} onFeedbackSaved={onFeedbackSaved} />
+        <><nav className="plan-tabs" aria-label="Activity pages"><a href="#activity" aria-current="page">History</a><a href="#routes">Routes</a></nav><ActivityPage key={view.entryKey ?? ''} state={state} catalog={catalog?.kind === 'ready' ? catalog.exercises : null} initialKey={view.entryKey}
+          accountId={me.id} reload={reload} onSignedOut={onSignedOut} onFeedbackSaved={onFeedbackSaved} /></>
       ) : view.kind === 'analysis' ? (
         <AnalysisPage state={state} page={view.page} section={view.section} write={write} busy={busy}
           catalog={catalog ?? { kind: 'loading' }} retryCatalog={() => setCatalog(null)} />
