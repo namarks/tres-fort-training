@@ -20,7 +20,7 @@ export interface RouteRecordCourse {
 }
 export interface RouteRecordAttempt {
   id: string; activity_id: string; date: string; start_ms: number; end_ms: number; elapsed_ms: number;
-  excluded: boolean; evidence_hash: string;
+  excluded: boolean; evidence_hash: string; exclusion_version: number;
 }
 export interface RouteRecordEvidence {
   activity_id: string; sport: Sport; source: string; route: EncodedRoute;
@@ -41,7 +41,7 @@ interface Dependencies {
   visibleGroupMembers(db: D1Database, groupId: string, userId: string): Promise<{ user_id: string; display_name: string }[]>;
 }
 export class RouteRecordError extends Error {
-  constructor(public status: 400 | 404 | 409 | 503, message: string) { super(message); }
+  constructor(public status: 400 | 404 | 409 | 503, message: string, public attempt?: RouteRecordAttempt) { super(message); }
 }
 const alive = (user: string) => `EXISTS (SELECT 1 FROM users WHERE id=${user})
   AND NOT EXISTS (SELECT 1 FROM account_deletion_intents WHERE user_id=${user})
@@ -71,7 +71,7 @@ const serializeCourse = (c: CourseRow, userId: string): RouteRecordCourse => ({
 });
 const serializeAttempt = (a: AttemptRow): RouteRecordAttempt => ({
   id: a.id, activity_id: a.activity_id, date: a.date, start_ms: a.start_ms, end_ms: a.end_ms,
-  elapsed_ms: a.elapsed_ms, excluded: a.excluded === 1, evidence_hash: a.evidence_hash,
+  elapsed_ms: a.elapsed_ms, excluded: a.excluded === 1, evidence_hash: a.evidence_hash, exclusion_version: a.exclusion_version,
 });
 function audit(db: D1Database, userId: string, actor: string, operation: string, courseId: string) {
   return db.prepare(`INSERT INTO audit_log (id,user_id,actor,tool,args,result,created_at)
@@ -197,7 +197,7 @@ export function createRouteRecordService(deps: Dependencies) {
   // A source change, route removal or dedup change withdraws old attempts at read
   // time, even when no refresh has run since that mutation.
   async function validAttempts(db: D1Database, courseId: string, userId: string,
-    options: { bestOnly?: boolean; since?: number; allowHealth?: boolean } = {}): Promise<AttemptRow[]> {
+    options: { bestOnly?: boolean; since?: number; allowHealth?: boolean; attemptId?: string } = {}): Promise<AttemptRow[]> {
     const rows = (await db.prepare(`SELECT t.*
       FROM route_record_attempts t
       JOIN external_activities a ON a.id=t.activity_id AND a.user_id=t.user_id
@@ -214,8 +214,9 @@ export function createRouteRecordService(deps: Dependencies) {
         AND (t.local_route_hash IS NULL OR r.route IS NOT NULL)
         AND (?4=0 OR t.excluded=0) AND t.start_ms>=?5
         AND (?6=1 OR (s.source NOT IN ('healthkit','health_connect') AND a.source NOT IN ('healthkit','health_connect')))
+        AND (?8 IS NULL OR t.id=?8)
       ORDER BY t.elapsed_ms,t.start_ms,t.id LIMIT ?7`).bind(courseId, userId, ROUTE_MATCHER_VERSION,
-        options.bestOnly ? 1 : 0, options.since ?? 0, options.allowHealth === false ? 0 : 1, options.bestOnly ? 1 : 101).all<AttemptRow & Record<string, unknown>>()).results;
+        options.bestOnly ? 1 : 0, options.since ?? 0, options.allowHealth === false ? 0 : 1, options.bestOnly || options.attemptId ? 1 : 101, options.attemptId ?? null).all<AttemptRow & Record<string, unknown>>()).results;
     const result: AttemptRow[] = [];
     const routeHashes = new Map<string, string>();
     for (const row of rows) {
@@ -334,6 +335,8 @@ export function createRouteRecordService(deps: Dependencies) {
             canonical_revision=excluded.canonical_revision,source_revision=excluded.source_revision,
             excluded=CASE WHEN route_record_attempts.evidence_hash=excluded.evidence_hash
               THEN route_record_attempts.excluded ELSE 0 END,
+            exclusion_version=CASE WHEN route_record_attempts.evidence_hash=excluded.evidence_hash
+              THEN route_record_attempts.exclusion_version ELSE route_record_attempts.exclusion_version+1 END,
             evidence_hash=excluded.evidence_hash,local_route_hash=excluded.local_route_hash,
             matcher_version=excluded.matcher_version,date=excluded.date,start_ms=excluded.start_ms,
             end_ms=excluded.end_ms,elapsed_ms=excluded.elapsed_ms,checked_at=excluded.checked_at`)
@@ -445,18 +448,31 @@ export function createRouteRecordService(deps: Dependencies) {
     return { entries, checked_at: await checkedAt(db, userId, courseId), coverage: 'available_history' as const };
   }
   async function setRouteRecordAttemptExcluded(db: D1Database, userId: string, courseId: string, attemptId: string,
-    excluded: boolean, expectedEvidenceHash: string, actor = 'web') {
+    excluded: boolean, expectedEvidenceHash: string, expectedExclusionVersion: number, actor = 'web') {
+    if (!Number.isSafeInteger(expectedExclusionVersion) || expectedExclusionVersion < 0 || expectedExclusionVersion >= Number.MAX_SAFE_INTEGER)
+      throw new RouteRecordError(400, 'A current exclusion version is required');
     await courseFor(db, userId, courseId);
-    const attempt = (await validAttempts(db, courseId, userId)).find(a => a.id === attemptId);
+    const attempt = (await validAttempts(db, courseId, userId, { attemptId }))[0];
     if (!attempt) throw new RouteRecordError(404, 'Attempt not found');
-    if (attempt.evidence_hash !== expectedEvidenceHash) throw new RouteRecordError(409, 'Attempt evidence changed; refresh and try again');
+    if (attempt.evidence_hash !== expectedEvidenceHash)
+      throw new RouteRecordError(409, 'Attempt evidence changed; refresh and try again', serializeAttempt(attempt));
     const result = await db.batch([
-      db.prepare(`UPDATE route_record_attempts SET excluded=?5 WHERE course_id=?1 AND user_id=?2 AND id=?3
-        AND evidence_hash=?4 AND ${accessible}`).bind(courseId, userId, attemptId, expectedEvidenceHash, excluded ? 1 : 0),
+      // Even a desired-state no-op advances the version: an early Undo must
+      // fence an older exclusion whose request has not reached this batch yet.
+      db.prepare(`UPDATE route_record_attempts SET excluded=?5,exclusion_version=exclusion_version+1
+        WHERE course_id=?1 AND user_id=?2 AND id=?3 AND evidence_hash=?4 AND exclusion_version=?6 AND ${accessible}`)
+        .bind(courseId, userId, attemptId, expectedEvidenceHash, excluded ? 1 : 0, expectedExclusionVersion),
       audit(db, userId, actor, excluded ? 'exclude_route_record_attempt' : 'include_route_record_attempt', courseId),
     ]);
-    if (!result[0]!.meta.changes) throw new RouteRecordError(409, 'Attempt changed; refresh and try again');
-    return { excluded };
+    if (result[0]!.meta.changes) return { excluded, exclusion_version: expectedExclusionVersion + 1 };
+    await courseFor(db, userId, courseId);
+    const current = (await validAttempts(db, courseId, userId, { attemptId }))[0];
+    if (!current) throw new RouteRecordError(404, 'Attempt not found');
+    // A lost response may retry the one committed successor, never a later
+    // matching state reached through Undo or replacement source evidence.
+    if (current.evidence_hash === expectedEvidenceHash && current.exclusion_version === expectedExclusionVersion + 1
+      && (current.excluded === 1) === excluded) return { excluded, exclusion_version: current.exclusion_version };
+    throw new RouteRecordError(409, 'Attempt changed; review the current result and try again', serializeAttempt(current));
   }
   return { getRouteRecordEvidence, createRouteRecord, getRouteRecord, listRouteRecords, deleteRouteRecord,
     refreshRouteRecord, setRouteRecordGroup, setRouteRecordParticipation, getRouteRecordLeaderboard, setRouteRecordAttemptExcluded };

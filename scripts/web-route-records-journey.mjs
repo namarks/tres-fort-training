@@ -122,6 +122,35 @@ export async function routeRecordsJourney({ page, origin, apiCall, width, switch
   assert.equal(board.entries[0].user_id, fixture.me.id);
   assert.equal(board.entries[0].rank, 1);
   assert(!('activity_id' in board.entries[0]) && !('route' in board.entries[0]), 'The group result contains no private trace link.');
+
+  // Simulate a bounded history page that does not contain the independently
+  // selected best. Reads alone are shaped; exclusion/undo still use real D1.
+  // The service fixture covers the actual 101-faster-excluded-row boundary.
+  const detailPattern = `**/api/route-records/${courseId}`;
+  await page.route(detailPattern, async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const found = await response.json();
+    await route.fulfill({ response, json: { ...found,
+      attempts: found.attempts.filter(a => a.id !== found.best?.id), attempts_truncated: true } });
+  });
+  try {
+    const offPageBest = (await apiCall('GET', `/api/route-records/${courseId}`)).best;
+    await page.reload();
+    await page.getByRole('heading', { name: 'Park circuit', exact: true }).waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Your attempts', exact: true }).getByRole('button', { name: 'Exclude attempt', exact: true }).count(), 3);
+    await page.getByRole('button', { name: 'Exclude this best time', exact: true }).click();
+    await page.getByText(/^Excluded .* recorded /).waitFor();
+    assert.equal((await apiCall('GET', `/api/route-records/${courseId}`)).attempts.find(a => a.id === offPageBest.id).excluded, true);
+    await page.getByRole('button', { name: 'Undo best time exclusion', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo best time exclusion', exact: true }).waitFor({ state: 'hidden' });
+    assert.equal((await apiCall('GET', `/api/route-records/${courseId}`)).attempts.find(a => a.id === offPageBest.id).excluded, false);
+    // Undo updates its receipt before the follow-up detail read completes.
+    // Wait for the UI to finish that read before removing its read interceptor.
+    await page.getByRole('button', { name: 'Exclude this best time', exact: true }).click({ trial: true });
+  } finally { await page.unroute(detailPattern); }
+  await page.reload();
+  await page.getByRole('heading', { name: 'Park circuit', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Exclude attempt', exact: true }).first().click();
   await page.getByRole('button', { name: 'Include attempt', exact: true }).waitFor();
   detail = await apiCall('GET', `/api/route-records/${courseId}`);

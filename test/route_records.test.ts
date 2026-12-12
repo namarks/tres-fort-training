@@ -129,14 +129,99 @@ describe('route records', () => {
   it('preserves explicit exclusion across repeat scans and checks its evidence token', async () => {
     const user = await member(); const made = await create(user); await refresh(user, made.id);
     const attempt = (await request(user, `/route-records/${made.id}`)).body.best;
-    expect((await request(user, `/route-records/${made.id}/attempts/${attempt.id}`, 'PUT', { excluded: true, expected_evidence_hash: '0'.repeat(64) })).status).toBe(409);
-    expect((await request(user, `/route-records/${made.id}/attempts/${attempt.id}`, 'PUT', { excluded: true, expected_evidence_hash: attempt.evidence_hash })).status).toBe(200);
+    expect((await request(user, `/route-records/${made.id}/attempts/${attempt.id}`, 'PUT', { excluded: true, expected_evidence_hash: '0'.repeat(64), expected_exclusion_version: 0 })).status).toBe(409);
+    expect((await request(user, `/route-records/${made.id}/attempts/${attempt.id}`, 'PUT', { excluded: true, expected_evidence_hash: attempt.evidence_hash, expected_exclusion_version: attempt.exclusion_version })).status).toBe(200);
     await refresh(user, made.id);
     const detail = (await request(user, `/route-records/${made.id}`)).body;
-    expect(detail.best).toBeNull(); expect(detail.attempts[0]).toMatchObject({ id: attempt.id, excluded: true });
+    expect(detail.best).toBeNull(); expect(detail.attempts[0]).toMatchObject({ id: attempt.id, excluded: true, exclusion_version: 1 });
   });
 
-  it('finds the true best beyond a full page of excluded faster attempts', async () => {
+  it('fences a delayed exclusion when an early no-op Undo has already been acknowledged', async () => {
+    const user = await member(); const made = await create(user); await refresh(user, made.id);
+    const attempt = (await request(user, `/route-records/${made.id}`)).body.best;
+    let entered!: () => void, resume!: () => void;
+    const reachedBatch = new Promise<void>(resolve => { entered = resolve; });
+    const releaseBatch = new Promise<void>(resolve => { resume = resolve; });
+    const delayedDb = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch') return async (statements: D1PreparedStatement[]) => {
+          entered(); await releaseBatch; return target.batch(statements);
+        };
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as D1Database;
+    const service = createRouteRecordService({ getActivityRoute,
+      getIntervalsActivityRoute: async () => ({ ok: false, reason: 'not_found' }), visibleGroupMembers: async () => [],
+    });
+    const delayed = service.setRouteRecordAttemptExcluded(delayedDb, user.id, made.id, attempt.id,
+      true, attempt.evidence_hash, 0).then(value => ({ value }), error => ({ error }));
+    await reachedBatch;
+    let undo, delayedResult;
+    try {
+      undo = await request(user, `/route-records/${made.id}/attempts/${attempt.id}`, 'PUT', {
+        excluded: false, expected_evidence_hash: attempt.evidence_hash, expected_exclusion_version: 0,
+      });
+    } finally { resume(); delayedResult = await delayed; }
+    expect(undo).toEqual({ status: 200, body: { excluded: false, exclusion_version: 1 } });
+    expect(delayedResult).toMatchObject({ error: { status: 409, attempt: { id: attempt.id, excluded: false, exclusion_version: 1 } } });
+    expect((await request(user, `/route-records/${made.id}`)).body.best).toMatchObject({ id: attempt.id, excluded: false, exclusion_version: 1 });
+    const audit = await env.DB.prepare("SELECT tool FROM audit_log WHERE user_id=?1 AND tool IN ('exclude_route_record_attempt','include_route_record_attempt')")
+      .bind(user.id).all<{ tool: string }>();
+    expect(audit.results).toEqual([{ tool: 'include_route_record_attempt' }]);
+  });
+
+  it('acknowledges only the immediate matching retry and rejects correction ABA tokens', async () => {
+    const user = await member(); const made = await create(user); await refresh(user, made.id);
+    const attempt = (await request(user, `/route-records/${made.id}`)).body.best;
+    const mutate = (excluded: boolean, expected_exclusion_version?: number) =>
+      request(user, `/route-records/${made.id}/attempts/${attempt.id}`, 'PUT', {
+        excluded, expected_evidence_hash: attempt.evidence_hash, expected_exclusion_version,
+      });
+    expect((await mutate(true)).status).toBe(400);
+    expect((await mutate(true, -1)).status).toBe(400);
+    expect((await mutate(true, 0.5)).status).toBe(400);
+    expect(await mutate(true, 0)).toEqual({ status: 200, body: { excluded: true, exclusion_version: 1 } });
+    expect(await mutate(true, 0)).toEqual({ status: 200, body: { excluded: true, exclusion_version: 1 } });
+    expect(await mutate(false, 1)).toEqual({ status: 200, body: { excluded: false, exclusion_version: 2 } });
+    expect(await mutate(true, 0)).toMatchObject({ status: 409, body: { attempt: { id: attempt.id, excluded: false, exclusion_version: 2 } } });
+    expect(await mutate(true, 2)).toEqual({ status: 200, body: { excluded: true, exclusion_version: 3 } });
+    expect(await mutate(true, 0)).toMatchObject({ status: 409, body: { attempt: { id: attempt.id, excluded: true, exclusion_version: 3 } } });
+    const audit = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE user_id=?1 AND tool IN ('exclude_route_record_attempt','include_route_record_attempt')")
+      .bind(user.id).first<{ n: number }>();
+    expect(audit?.n).toBe(3);
+  });
+
+  it('preserves exclusion versions on unchanged evidence and advances them through source ABA', async () => {
+    const user = await member(); const made = await create(user); await refresh(user, made.id);
+    const initial = (await request(user, `/route-records/${made.id}`)).body.best;
+    const mutate = (excluded: boolean, expected_exclusion_version: number) =>
+      request(user, `/route-records/${made.id}/attempts/${initial.id}`, 'PUT', {
+        excluded, expected_evidence_hash: initial.evidence_hash, expected_exclusion_version,
+      });
+    expect((await mutate(true, 0)).status).toBe(200);
+    await refresh(user, made.id);
+    expect((await request(user, `/route-records/${made.id}`)).body.attempts[0])
+      .toMatchObject({ id: initial.id, excluded: true, exclusion_version: 1, evidence_hash: initial.evidence_hash });
+    await env.DB.prepare('UPDATE external_activities SET raw=?2 WHERE id=?1').bind(made.activity_id, '{"edit":true}').run();
+    await refresh(user, made.id);
+    const changed = (await request(user, `/route-records/${made.id}`)).body.best;
+    expect(changed).toMatchObject({ id: initial.id, excluded: false, exclusion_version: 2 });
+    expect(changed.evidence_hash).not.toBe(initial.evidence_hash);
+    expect(await mutate(true, 1)).toMatchObject({ status: 409, body: { attempt: changed } });
+    await env.DB.prepare('UPDATE external_activities SET raw=?2 WHERE id=?1').bind(made.activity_id, '{}').run();
+    await refresh(user, made.id);
+    const restored = (await request(user, `/route-records/${made.id}`)).body.best;
+    expect(restored).toMatchObject({ id: initial.id, excluded: false, exclusion_version: 3, evidence_hash: initial.evidence_hash });
+    expect(await mutate(true, 0)).toMatchObject({ status: 409, body: { attempt: restored } });
+    await env.DB.prepare('UPDATE activity_routes SET route=?2 WHERE activity_id=?1').bind(made.activity_id, JSON.stringify(route(6000))).run();
+    await refresh(user, made.id);
+    const rebuilt = (await request(user, `/route-records/${made.id}`)).body.best;
+    expect(rebuilt.id).not.toBe(initial.id);
+    expect(rebuilt).toMatchObject({ excluded: false, exclusion_version: 0 });
+  });
+
+  it('finds and corrects the true best beyond a full page of excluded faster attempts', async () => {
     const user = await member(); const made = await create(user); await refresh(user, made.id);
     await env.DB.prepare(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<101)
       INSERT INTO route_record_attempts(id,course_id,user_id,activity_id,source_activity_id,source,
@@ -149,6 +234,29 @@ describe('route records', () => {
     const detail = (await request(user, `/route-records/${made.id}`)).body;
     expect(detail.attempts).toHaveLength(100); expect(detail.attempts_truncated).toBe(true);
     expect(detail.best.elapsed_ms).toBeGreaterThan(44000); expect(detail.best.excluded).toBe(false);
+    const best = detail.best;
+    expect(detail.attempts.some((a: any) => a.id === best.id)).toBe(false);
+    const exclude = (id: string, excluded: boolean, evidence_hash = best.evidence_hash, expected_exclusion_version = best.exclusion_version) =>
+      request(user, `/route-records/${made.id}/attempts/${id}`, 'PUT', { excluded, expected_evidence_hash: evidence_hash, expected_exclusion_version });
+    expect((await exclude(best.id, true, '0'.repeat(64))).status).toBe(409);
+    expect((await exclude(best.id, true)).status).toBe(200);
+    expect((await request(user, `/route-records/${made.id}`)).body.best).toBeNull();
+    expect((await exclude(best.id, false, best.evidence_hash, best.exclusion_version + 1)).status).toBe(200);
+    const restored = (await request(user, `/route-records/${made.id}`)).body;
+    expect(restored.best).toMatchObject({ id: best.id, excluded: false, exclusion_version: 2 });
+    expect(restored.attempts).toHaveLength(100); expect(restored.attempts_truncated).toBe(true);
+
+    const other = await member(); const otherCourse = await create(other); await refresh(other, otherCourse.id);
+    const foreignBest = (await request(other, `/route-records/${otherCourse.id}`)).body.best;
+    expect((await exclude(foreignBest.id, true, foreignBest.evidence_hash)).status).toBe(404);
+    expect((await request(other, `/route-records/${otherCourse.id}`)).body.best.excluded).toBe(false);
+
+    // Replacing the route withdraws the old attempt even if its ID/hash were
+    // displayed before the replacement. An exact lookup must still fail closed.
+    await env.DB.prepare('UPDATE activity_routes SET route=?2 WHERE activity_id=?1')
+      .bind(made.activity_id, JSON.stringify(route(6000))).run();
+    expect((await exclude(best.id, true)).status).toBe(404);
+    expect((await request(user, `/route-records/${made.id}`)).body.best).toBeNull();
   });
 
   it('pages history at three activities and never scans another member', async () => {

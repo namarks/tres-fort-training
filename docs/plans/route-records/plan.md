@@ -26,17 +26,20 @@ chooses whether to contribute records and whether to include earlier attempts.
   Verify the real gateway, Worker and disposable D1 through a browser journey,
   with focused geometry, authorization, lifecycle and web checks.
   Implemented in `codex/web-route-records`. Verification: 16 geometry fixtures,
-  15 real-D1 route-record tests, account lifecycle regressions, 480 web tests,
+  18 real-D1 route-record tests, account lifecycle regressions, 489 web tests,
   TypeScript and desktop/390px browser journeys against the real gateway,
   Worker and disposable D1. Independent local review found no remaining P1/P2
-  blockers after fixes for source-update races, noisy-loop snapping and section
-  selection. Apple MapKit event contracts are covered with SDK stubs; the browser
+  blockers after fixes for source-update races, noisy-loop snapping, section
+  selection and ordered attempt corrections. The best time can be excluded and
+  restored even when it falls outside the history page; an acknowledged Undo
+  fences a delayed earlier exclusion. Apple MapKit event contracts are covered
+  with SDK stubs; the browser
   journeys use the explicit shape fallback because no local MapKit token is set.
 - [ ] **P2 — Repository review and integration**
   Complete local independent review and configured checks on the final head,
   obtain the required Codex review and hosted checks, and leave the PR for the
   owner to merge. Record the integrated commit after it is actually merged.
-  Local `npm test` passed all three real-D1 shards (1,901 tests), the 480 web
+  Local `npm test` passed all three real-D1 shards (1,904 tests), the 489 web
   tests/build, and the website/shell prerequisites. TypeScript, plan validation,
   independent local review and the final desktop/mobile browser journeys passed.
   Exact-head hosted review/checks and owner integration are the remaining gate.

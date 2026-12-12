@@ -8,7 +8,7 @@ import { getRouteRecordEvidence, createRouteRecord, getRouteRecord, listRouteRec
 export const routeRecordRoutes = new Hono<HonoEnv>();
 routeRecordRoutes.use('*', async (c, next) => { c.header('Cache-Control', 'no-store'); await next(); });
 routeRecordRoutes.onError((error, c) => {
-  if (error instanceof RouteRecordError) return c.json({ error: error.message }, error.status);
+  if (error instanceof RouteRecordError) return c.json({ error: error.message, ...(error.attempt ? { attempt: error.attempt } : {}) }, error.status);
   throw error;
 });
 function bad(message: string): never { throw new RouteRecordError(400, message); }
@@ -62,6 +62,7 @@ routeRecordRoutes.get('/route-records/:id/leaderboard', async c => {
 routeRecordRoutes.put('/route-records/:id/attempts/:attemptId', async c => {
   const b = await body(c);
   if (typeof b.excluded !== 'boolean' || typeof b.expected_evidence_hash !== 'string' || !/^[a-f0-9]{64}$/.test(b.expected_evidence_hash)) bad('Current evidence and exclusion are required');
+  if (!Number.isSafeInteger(b.expected_exclusion_version) || Number(b.expected_exclusion_version) < 0 || Number(b.expected_exclusion_version) >= Number.MAX_SAFE_INTEGER) bad('A current exclusion version is required');
   return c.json(await setRouteRecordAttemptExcluded(c.env.DB, c.get('userId'), c.req.param('id'), c.req.param('attemptId'),
-    b.excluded as boolean, b.expected_evidence_hash as string, c.get('appClient')));
+    b.excluded as boolean, b.expected_evidence_hash as string, b.expected_exclusion_version as number, c.get('appClient')));
 });

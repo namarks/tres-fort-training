@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SignedOutError, type StateResponse } from './api';
+import { ApiError, SignedOutError, type StateResponse } from './api';
 import { RouteCourseMap } from './RouteCourseMap';
 import { RouteRecordCreator } from './RouteRecordCreator';
 import { prefersMiles } from './model';
@@ -7,9 +7,9 @@ import { routableActivityIds } from './routeMap';
 import { routeDistance, routeTime } from './routeRecordEditor';
 import { scanRouteActivities } from './routeRecordScan';
 import {
-  deleteRouteRecord, excludeRouteAttempt, fetchRouteGroups, fetchRouteLeaderboard, fetchRouteRecord,
+  deleteRouteRecord, excludeRouteAttempt, exclusionConflictAttempt, fetchRouteGroups, fetchRouteLeaderboard, fetchRouteRecord,
   fetchRouteRecords, participateInRoute, publishRouteRecord, refreshRouteRecords,
-  type RouteLeaderboard, type RouteRecordDetail, type SavedRoute,
+  type RouteAttempt, type RouteLeaderboard, type RouteRecordDetail, type SavedRoute,
 } from './routeRecordsApi';
 
 interface Props {
@@ -87,6 +87,8 @@ function RouteDetail({ accountId, courseId, miles, onSignedOut }: { accountId: s
   const [board, setBoard] = useState<RouteLeaderboard | null>(null);
   const [boardError, setBoardError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [bestExclusions, setBestExclusions] = useState<BestTimeExclusion[]>([]);
+  const pendingAttemptWrites = useRef(new Map<string, { attempt: RouteAttempt; excluded: boolean }>());
   const alive = useRef(true);
   const scanEpoch = useRef(0);
   const checkingRef = useRef(false);
@@ -128,6 +130,46 @@ function RouteDetail({ accountId, courseId, miles, onSignedOut }: { accountId: s
       if (reason instanceof SignedOutError) onSignedOut(reason); else setError('The change has not been confirmed. Retry the same action, or reload to check its current state.');
     } finally { if (alive.current) setBusy(false); }
   }
+  async function changeAttempt(attempt: RouteAttempt, excluded: boolean, rememberBest = false) {
+    if (busy || checkingRef.current) return;
+    const pending = pendingAttemptWrites.current.get(attempt.id);
+    const reviewed = pending?.excluded === excluded ? pending.attempt : attempt;
+    pendingAttemptWrites.current.set(reviewed.id, { attempt: reviewed, excluded });
+    setBusy(true); setError(null);
+    // The best may be outside the 100-row history page. Retain the exact
+    // reviewed attempt before sending so even an uncertain response can be
+    // reversed without losing its ID or evidence hash when the best changes.
+    if (excluded && rememberBest) setBestExclusions(current => current.some(item => item.attempt.id === reviewed.id)
+      ? current : [...current, { attempt: reviewed, confirmed: false }]);
+    let committed = false;
+    try {
+      const acknowledged = await excludeRouteAttempt(courseId, reviewed, excluded, accountId);
+      if (!alive.current) return;
+      committed = true;
+      pendingAttemptWrites.current.delete(reviewed.id);
+      setBestExclusions(current => excluded
+        ? current.map(item => item.attempt.id === reviewed.id ? { attempt: acknowledged, confirmed: true } : item)
+        : current.filter(item => item.attempt.id !== reviewed.id));
+      setDetail(current => current && applyAttemptCorrection(current, acknowledged));
+      await reload();
+    } catch (reason) {
+      if (!alive.current) return;
+      if (reason instanceof SignedOutError) { onSignedOut(reason); return; }
+      if (committed) { setError('The correction was saved, but the latest records could not be loaded. Reload to see the updated results.'); return; }
+      if (reason instanceof ApiError && reason.status === 409) {
+        pendingAttemptWrites.current.delete(reviewed.id);
+        const currentAttempt = exclusionConflictAttempt(reason, reviewed);
+        if (currentAttempt) {
+          setBestExclusions(current => current.map(item => item.attempt.id === reviewed.id
+            ? { attempt: currentAttempt, confirmed: true } : item));
+          setDetail(current => current && applyAttemptCorrection(current, currentAttempt));
+          setError('This attempt changed before your correction was saved. Review its current state and retry the action.');
+        } else setError('This attempt’s source evidence changed. Reload and review the current attempt before correcting it.');
+        // Refresh the read model, but never automatically resubmit a correction.
+        try { await reload(); } catch (refreshError) { if (alive.current && refreshError instanceof SignedOutError) onSignedOut(refreshError); }
+      } else setError('The correction has not been confirmed. Retry the same action, or use Undo to request that the attempt be included.');
+    } finally { if (alive.current) setBusy(false); }
+  }
   async function check() {
     if (checkingRef.current || busy) return;
     checkingRef.current = true;
@@ -163,11 +205,11 @@ function RouteDetail({ accountId, courseId, miles, onSignedOut }: { accountId: s
     {error && <p className="problem" role="alert">{error}</p>}
     <div className="course-detail-grid">
       <div className="course-canvas"><RouteCourseMap source={course.points} selected={course.points} loop={course.kind === 'loop'} start={course.points[0]!} finish={course.points[course.points.length - 1]!} /><p className="course-map-caption">{course.kind === 'loop' ? 'One full lap from S/F, following the arrow.' : 'From S to F, following the arrow.'}</p></div>
-      <section className="course-best" aria-label="Your best recorded time"><p className="lede">Your best recorded time</p><p className="course-best-time">{best ? routeTime(best.elapsed_ms) : '—'}</p><p>{best ? `Recorded ${best.date}` : 'No matching attempts yet.'}</p><p className="muted">From available imported history. Check activities to find completed attempts, including repeated laps.</p><div className="course-actions"><button className="primary" disabled={disabled} onClick={() => void check()}>{checking ? 'Checking…' : cursor ? 'Check remaining activities' : 'Check activities'}</button>{checking && <button onClick={stop}>Stop checking</button>}</div>{scanMessage && <p role="status">{scanMessage}</p>}{detail.checked_at && <p className="muted">Last checked {new Date(detail.checked_at).toLocaleString()}</p>}</section>
+      <section className="course-best" aria-label="Your best recorded time"><p className="lede">Your best recorded time</p><p className="course-best-time">{best ? routeTime(best.elapsed_ms) : '—'}</p><p>{best ? `Recorded ${best.date}` : 'No matching attempts yet.'}</p><BestAttemptControls best={best} exclusions={bestExclusions} disabled={disabled} onChange={changeAttempt} /><p className="muted">From available imported history. Check activities to find completed attempts, including repeated laps.</p><div className="course-actions"><button className="primary" disabled={disabled} onClick={() => void check()}>{checking ? 'Checking…' : cursor ? 'Check remaining activities' : 'Check activities'}</button>{checking && <button onClick={stop}>Stop checking</button>}</div>{scanMessage && <p role="status">{scanMessage}</p>}{detail.checked_at && <p className="muted">Last checked {new Date(detail.checked_at).toLocaleString()}</p>}</section>
     </div>
     <section className="course-panel" aria-labelledby="route-attempts-title"><h2 id="route-attempts-title">Your attempts</h2>
       {detail.attempts_truncated && <p className="muted">Showing your 100 fastest attempts. Your best recorded time includes all eligible saved attempts.</p>}
-      {attempts.length === 0 ? <p className="muted">Check your activities to find recorded attempts on this segment.</p> : <div className="course-table-scroll"><table className="course-table"><thead><tr><th>Date</th><th>Elapsed time</th><th>Record</th></tr></thead><tbody>{attempts.map(attempt => <tr key={attempt.id}><td>{attempt.date}</td><td><strong>{routeTime(attempt.elapsed_ms)}</strong>{attempt.excluded && <span className="muted"> · Excluded</span>}</td><td><button disabled={disabled} onClick={() => void action(() => excludeRouteAttempt(courseId, attempt, !attempt.excluded, accountId))}>{attempt.excluded ? 'Include attempt' : 'Exclude attempt'}</button></td></tr>)}</tbody></table></div>}
+      {attempts.length === 0 ? <p className="muted">Check your activities to find recorded attempts on this segment.</p> : <div className="course-table-scroll"><table className="course-table"><thead><tr><th>Date</th><th>Elapsed time</th><th>Record</th></tr></thead><tbody>{attempts.map(attempt => <tr key={attempt.id}><td>{attempt.date}</td><td><strong>{routeTime(attempt.elapsed_ms)}</strong>{attempt.excluded && <span className="muted"> · Excluded</span>}</td><td><button disabled={disabled} onClick={() => changeAttempt(attempt, !attempt.excluded)}>{attempt.excluded ? 'Include attempt' : 'Exclude attempt'}</button></td></tr>)}</tbody></table></div>}
     </section>
     <section className="course-panel" aria-labelledby="route-groups-title"><h2 id="route-groups-title">Private group board</h2><p>Share this segment’s selected shape with a group. Each member chooses whether to share their times; their full activity routes stay private.</p>
       {groupOptions.length ? <label className="course-field">Group<select disabled={disabled} value={groupId} onChange={event => setGroupId(event.target.value)}><option value="">Choose a group</option>{groupOptions.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label> : <p className="muted">Join a private group to compare times.</p>}
@@ -184,6 +226,31 @@ function RouteDetail({ accountId, courseId, miles, onSignedOut }: { accountId: s
     <RouteMethodology />
     {course.is_owner && <section className="course-delete">{deleting ? <><p>Delete this segment and remove its group boards?</p><div className="course-actions"><button disabled={disabled} onClick={() => setDeleting(false)}>Keep segment</button><button disabled={disabled} className="ghost danger" onClick={() => void action(async () => { await deleteRouteRecord(courseId, accountId); if (alive.current) window.location.hash = '#routes'; })}>Delete segment</button></div></> : <button className="ghost danger" disabled={disabled} onClick={() => setDeleting(true)}>Delete segment…</button>}</section>}
   </main>;
+}
+
+interface BestTimeExclusion { attempt: RouteAttempt; confirmed: boolean }
+
+/** Apply only the acknowledged same-evidence row while a fresh detail loads. */
+export function applyAttemptCorrection(detail: RouteRecordDetail, attempt: RouteAttempt): RouteRecordDetail {
+  const same = (current: RouteAttempt) => current.id === attempt.id && current.evidence_hash === attempt.evidence_hash;
+  return { ...detail, attempts: detail.attempts.map(current => same(current) ? attempt : current),
+    best: detail.best && same(detail.best) ? (attempt.excluded ? null : attempt) : detail.best };
+}
+
+/** The independent best is not necessarily in the bounded history list. */
+export function BestAttemptControls({ best, exclusions, disabled, onChange }: {
+  best: RouteAttempt | null;
+  exclusions: BestTimeExclusion[];
+  disabled: boolean;
+  onChange: (attempt: RouteAttempt, excluded: boolean, rememberBest?: boolean) => void;
+}) {
+  return <>
+    {best && <div className="course-actions"><button disabled={disabled} onClick={() => onChange(best, true, true)}>Exclude this best time</button></div>}
+    {exclusions.map(item => <div key={item.attempt.id}>
+      <p className="muted">{item.confirmed ? (item.attempt.excluded ? 'Excluded' : 'Currently included:') : 'Exclusion requested for'} {routeTime(item.attempt.elapsed_ms)} recorded {item.attempt.date}.</p>
+      <div className="course-actions"><button disabled={disabled} onClick={() => onChange(item.attempt, false)}>Undo best time exclusion</button></div>
+    </div>)}
+  </>;
 }
 
 export function RouteMethodology() {

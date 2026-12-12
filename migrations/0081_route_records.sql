@@ -49,6 +49,7 @@ CREATE TABLE route_record_attempts (
   end_ms INTEGER NOT NULL,
   elapsed_ms INTEGER NOT NULL CHECK(elapsed_ms > 0),
   excluded INTEGER NOT NULL DEFAULT 0 CHECK(excluded IN (0,1)),
+  exclusion_version INTEGER NOT NULL DEFAULT 0 CHECK(exclusion_version >= 0),
   checked_at INTEGER NOT NULL,
   UNIQUE(course_id,user_id,activity_id,ordinal)
 );

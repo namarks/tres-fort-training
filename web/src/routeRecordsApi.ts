@@ -1,6 +1,6 @@
 import type { EncodedRoute } from '../../src/activityRoute';
 import type { RouteCourseSelection } from '../../src/routeRecords';
-import { request } from './api';
+import { ApiError, request } from './api';
 
 export interface RouteEvidence {
   activity_id: string;
@@ -18,6 +18,7 @@ export interface RouteAttempt {
   end_ms: number;
   elapsed_ms: number;
   excluded: boolean;
+  exclusion_version: number;
   evidence_hash: string;
 }
 export interface SavedRoute {
@@ -86,5 +87,22 @@ export const participateInRoute = (id: string, groupId: string, enabled: boolean
   request('PUT', `${groupPath(id, groupId)}/participation`, { enabled, include_history: includeHistory }, accountId);
 export const fetchRouteLeaderboard = (id: string, groupId: string, accountId: string) =>
   request<RouteLeaderboard>('GET', `${coursePath(id)}/leaderboard?group_id=${encodeURIComponent(groupId)}`, undefined, accountId);
-export const excludeRouteAttempt = (id: string, attempt: RouteAttempt, excluded: boolean, accountId: string) =>
-  request('PUT', `${coursePath(id)}/attempts/${encodeURIComponent(attempt.id)}`, { excluded, expected_evidence_hash: attempt.evidence_hash }, accountId);
+export async function excludeRouteAttempt(id: string, attempt: RouteAttempt, excluded: boolean, accountId: string): Promise<RouteAttempt> {
+  const receipt = await request<{ excluded: boolean; exclusion_version: number }>('PUT', `${coursePath(id)}/attempts/${encodeURIComponent(attempt.id)}`,
+    { excluded, expected_evidence_hash: attempt.evidence_hash, expected_exclusion_version: attempt.exclusion_version }, accountId);
+  // A matching desired-state retry acknowledges the same successor version.
+  // Never turn a malformed or unrelated ACK into permission to undo a new edit.
+  if (!receipt || receipt.excluded !== excluded || !Number.isSafeInteger(receipt.exclusion_version)
+      || receipt.exclusion_version !== attempt.exclusion_version + 1) throw new Error('unreadable_exclusion_receipt');
+  return { ...attempt, excluded, exclusion_version: receipt.exclusion_version };
+}
+
+/** A conflict can refresh only this same reviewed attempt and source evidence. */
+export function exclusionConflictAttempt(reason: unknown, reviewed: RouteAttempt): RouteAttempt | null {
+  if (!(reason instanceof ApiError) || reason.status !== 409) return null;
+  const current = (reason.body as { attempt?: Partial<RouteAttempt> } | null)?.attempt;
+  if (!current || current.id !== reviewed.id || current.evidence_hash !== reviewed.evidence_hash
+      || typeof current.excluded !== 'boolean' || !Number.isSafeInteger(current.exclusion_version)
+      || current.exclusion_version! < reviewed.exclusion_version) return null;
+  return { ...reviewed, excluded: current.excluded, exclusion_version: current.exclusion_version! };
+}
