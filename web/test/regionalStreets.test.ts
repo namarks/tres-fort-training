@@ -59,3 +59,29 @@ it('follows one road across the Multnomah and Clackamas county files', async () 
   const counties = new Set(preview?.streets.filter(s => s.name === 'SE 32nd Ave').map(s => s.county));
   expect(counties).toEqual(new Set(['Multnomah County', 'Clackamas County']));
 });
+
+it('recognizes Leif Erikson Drive where the Census and Metro paths coincide in Forest Park', async () => {
+  vi.stubGlobal('fetch', async (path: string) => new Response(asset(path)));
+  const streets = await loadStreets([section(45.54718, -122.73562, 45.55730, -122.74899)]);
+  const points = streets.find(s => s.name === 'Leif Erikson Drive' && routeLengthMeters(s.points) > 2000)!.points;
+  expect(streets.some(s => s.name === 'NW Leif Erikson Dr')).toBe(true);
+  const course = { kind: 'section' as const, points, distance_m: routeLengthMeters(points) };
+  expect(streetPreview(course, streets)).toMatchObject({
+    trail: true, label: { title: 'Leif Erikson Drive', context: 'Portland' },
+  });
+});
+
+it('drops distant tiny blocks on a 20 km overview and keeps all nine naming samples', async () => {
+  const course = section(37.30, -122, 37.48, -122);
+  const lines = Array.from({ length: 9 }, (_, i) => {
+    const y = 131000 + i * 2000;
+    return [0, 0, y - 20, 200000, y + 20, 200000];
+  });
+  lines.push([0, 0, 131000, 201000, 131040, 201000]);
+  vi.stubGlobal('fetch', async (path: string) => path.includes('06085')
+    ? Response.json({ names: ['Example Rd'], areas: ['Example'], lines })
+    : new Response('', { status: 404 }));
+  const streets = await loadStreets([course]);
+  expect(streets).toHaveLength(9);
+  expect(streetPreview(course, streets)?.label?.title).toBe('Example Rd');
+});

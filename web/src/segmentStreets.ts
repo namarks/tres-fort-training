@@ -1,7 +1,7 @@
 import { pointAlong, type RouteCoordinate, type RouteCourseGeometry } from '../../src/routeRecords';
-import { needsTrailMatch, type RouteSuggestion } from './detectRouteSuggestions';
+import { MAX_SUGGESTIONS, needsTrailMatch, type RouteSuggestion } from './detectRouteSuggestions';
 import { agreedTrail, locality, segmentLabel, type SegmentLabel } from './segmentPlaces';
-import { isTrail, loadStreets, mapBounds, type Street } from './segmentStreetLayers';
+import { isTrail, loadStreets, mapBounds, sampleDistances, type Street } from './segmentStreetLayers';
 export { isTrail, type Street } from './segmentStreetLayers';
 
 export interface SegmentPreview { streets: Street[]; label?: SegmentLabel; trail?: boolean; locality?: string }
@@ -9,13 +9,16 @@ export interface SegmentPreview { streets: Street[]; label?: SegmentLabel; trail
 export async function withStreetPreviews(items: RouteSuggestion[]): Promise<RouteSuggestion[]> {
   try {
     const streets = await loadStreets(items.map(item => item.course));
-    return items.flatMap(item => {
+    const suggestions: RouteSuggestion[] = [];
+    for (const item of items) {
       const preview = streetPreview(item.course, streets);
-      if (needsTrailMatch(item) && !preview?.trail) return [];
-      return preview ? [{ ...item, preview }] : [item];
-    });
+      if (needsTrailMatch(item) && !preview?.trail) continue;
+      suggestions.push(preview ? { ...item, preview } : item);
+      if (suggestions.length === MAX_SUGGESTIONS) break;
+    }
+    return suggestions;
   } catch {
-    return items.filter(item => !needsTrailMatch(item));
+    return items.filter(item => !needsTrailMatch(item)).slice(0, MAX_SUGGESTIONS);
   }
 }
 
@@ -25,10 +28,8 @@ export function streetPreview(course: RouteCourseGeometry, streets: Street[]): S
     !points.every(p => p.lat < south) && !points.every(p => p.lat > north)
     && !points.every(p => p.lon < west) && !points.every(p => p.lon > east));
   if (!nearby.length) return;
-  const samples = Array.from({ length: 9 }, (_, i) => {
-    const at = course.distance_m * (i + 0.5) / 9;
-    return placeAt(pointAlong(course.points, at), pointAlong(course.points, at + 6), nearby);
-  });
+  const samples = sampleDistances(course).map(at =>
+    placeAt(pointAlong(course.points, at), pointAlong(course.points, at + 6), nearby));
   if (samples.filter(p => p.covered).length < 6) return;
   const label = segmentLabel(samples, course.kind === 'loop');
   return { streets: mapContext(nearby), label, trail: !!agreedTrail(samples), locality: locality(samples) };
@@ -56,6 +57,18 @@ function mapContext(streets: Street[]) {
     if (remaining < 2) break;
   }
   return context;
+}
+
+// Metro's “Leif Erikson Drive” and TIGER's “NW Leif Erikson Dr” can
+// describe the same line. Only reconcile a named trail and a single
+// street with an equivalent name, never two distinct parallel streets.
+function samePath(a: Street, b: Street) {
+  if (!a.name || !b.name || isTrail(a) === isTrail(b)) return;
+  const normalize = (name: string) => name.toLowerCase().replace(/\bdrive$/, 'dr')
+    .replace(/\broad$/, 'rd').replace(/\btrail$/, 'trl').replace(/\blane$/, 'ln');
+  const trail = isTrail(a) ? a : b, road = trail === a ? b : a;
+  const name = normalize(road.name), target = normalize(trail.name);
+  if (name === target || name.replace(/^(?:n|s|e|w|ne|nw|se|sw) /, '') === target) return trail;
 }
 
 function placeAt(p: RouteCoordinate, forward: RouteCoordinate, streets: Street[]) {
@@ -86,8 +99,11 @@ function placeAt(p: RouteCoordinate, forward: RouteCoordinate, streets: Street[]
       if (distance < (matches.get(key)?.distance ?? Infinity)) matches.set(key, { street, distance });
     }
   }
-  const [first, second] = [...matches.values()].sort((a, b) => a.distance - b.distance);
-  const best = first && (!second || second.distance - first.distance >= 5) ? first.street : undefined;
+  const [first, second, third] = [...matches.values()].sort((a, b) => a.distance - b.distance);
+  let best = first?.street;
+  if (first && second && second.distance - first.distance < 5) {
+    best = third && third.distance - first.distance < 5 ? undefined : samePath(first.street, second.street);
+  }
   return { covered: !!closest, area: closest?.area, city: closest?.city, county: closest?.county,
     road: best && !isTrail(best) ? best.name : undefined,
     trail: best && isTrail(best) ? best.name : undefined };

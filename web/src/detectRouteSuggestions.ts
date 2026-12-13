@@ -19,6 +19,7 @@ const STEP = 25;
 const MIN_ACTIVITIES = 3;
 const MIN_RIDE_SECTION = 750;
 const MIN_TRAIL_SECTION = 300;
+export const MAX_SUGGESTIONS = 5;
 const RAD = Math.PI / 180;
 const delta = (a: number, b: number) => (b - a + 540) % 360 - 180;
 interface Sample extends RouteCoordinate { meters: number; heading: number }
@@ -202,7 +203,9 @@ function forSport(history: RouteEvidence[], saved: readonly SavedRoute[], includ
   const distinct: typeof found = [];
   for (const result of found.sort((a, b) => b.rank - a.rank)) {
     if (!distinct.some(s => overlaps(s.samples, result.samples))) distinct.push(result);
-    if (distinct.length === 5) break;
+    // Keep short candidates in reserve until the map has ruled out roads.
+    // The comparison budget above already bounds this set.
+    if (distinct.length === MAX_SUGGESTIONS && !needsTrailMatch(result.item)) break;
   }
   return distinct;
 }
@@ -216,6 +219,8 @@ export function detectRouteSuggestions(evidence: readonly RouteEvidence[], saved
     seen.add(e.activity_id);
     return true;
   });
-  return (['run', 'ride'] as const).flatMap(sport => forSport(history.filter(e => e.sport === sport), saved, includeShortRides))
-    .sort((a, b) => b.rank - a.rank).slice(0, 5).map(s => s.item);
+  const ranked = (['run', 'ride'] as const).flatMap(sport => forSport(history.filter(e => e.sport === sport), saved, includeShortRides))
+    .sort((a, b) => b.rank - a.rank).map(s => s.item);
+  const last = ranked[MAX_SUGGESTIONS - 1];
+  return last && !needsTrailMatch(last) ? ranked.slice(0, MAX_SUGGESTIONS) : ranked;
 }

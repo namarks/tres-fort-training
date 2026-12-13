@@ -54,6 +54,14 @@ describe('suggestions from repeated routes', () => {
     vi.stubGlobal('fetch', get);
     try {
       expect((await withStreetPreviews(items))[1]?.preview).toMatchObject({ trail: true, label: { title: 'Creek Trail' } });
+      const roads = Array.from({ length: 5 }, (_, i) =>
+        line(680, 500 * (i + 1)).map(p => ({ ...p, lat: p.lat + 0.18 })));
+      const mixed = [1, 2, 3].map(day => activity(day, [paths[0]!, ...roads], 1000, 'ride'));
+      const candidates = detectRouteSuggestions(mixed, [], { includeShortRides: true });
+      const kept = await withStreetPreviews(candidates);
+      expect(kept).toHaveLength(1);
+      expect(kept[0]!.preview?.label?.title).toBe('Creek Trail');
+      expect(await withStreetPreviews(Array(7).fill(items[1]))).toHaveLength(5);
       get.mockImplementation(async path => path.includes('06085') ? Response.json(layer) : new Response('', { status: 404 }));
       expect(await withStreetPreviews(items)).toEqual([items[0]]);
       get.mockRejectedValue(new Error('offline'));

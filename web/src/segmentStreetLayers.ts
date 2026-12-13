@@ -1,4 +1,4 @@
-import type { RouteCoordinate, RouteCourseGeometry } from '../../src/routeRecords';
+import { pointAlong, type RouteCoordinate, type RouteCourseGeometry } from '../../src/routeRecords';
 import coverage from './streetCoverage.json';
 
 export interface Street {
@@ -17,6 +17,11 @@ export function isTrail(street: Street) {
 type Layer = typeof coverage[number];
 interface Features { names: string[]; areas: string[]; lines: number[][] }
 interface Bounds { west: number; east: number; south: number; north: number }
+interface Frame extends Bounds { samples?: RouteCoordinate[] }
+
+export function sampleDistances(course: RouteCourseGeometry) {
+  return Array.from({ length: 9 }, (_, i) => course.distance_m * (i + 0.5) / 9);
+}
 
 const sf = { file: 'sf-streets-v1.json', lat: 37.7, lon: -122.52, county: null,
   bands: [[37.70, -122.52, -122.35], [37.75, -122.52, -122.35], [37.80, -122.52, -122.35]] };
@@ -50,7 +55,7 @@ async function readLayer(layer: Layer, signal: AbortSignal): Promise<Features> {
   return new Response(stream).json();
 }
 
-function selectStreets(layer: Layer, data: Features, boxes: Bounds[]) {
+function selectStreets(layer: Layer, data: Features, boxes: Frame[]) {
   const source = layer === sf ? 'DataSF' : layer.county ? 'U.S. Census Bureau'
     : layer.file.startsWith('metro-') ? 'Metro' : 'USGS';
   const nearby: Street[] = [];
@@ -63,8 +68,16 @@ function selectStreets(layer: Layer, data: Features, boxes: Bounds[]) {
       x0 = Math.min(x, x0); x1 = Math.max(x, x1);
       y0 = Math.min(y, y0); y1 = Math.max(y, y1);
     }
-    if (!boxes.some(b => layer.lon + x1 / 1e5 >= b.west && layer.lon + x0 / 1e5 <= b.east
-      && layer.lat + y1 / 1e5 >= b.south && layer.lat + y0 / 1e5 <= b.north)) continue;
+    const west = layer.lon + x0 / 1e5, east = layer.lon + x1 / 1e5;
+    const south = layer.lat + y0 / 1e5, north = layer.lat + y1 / 1e5;
+    if (!boxes.some(b => {
+      if (east < b.west || west > b.east || north < b.south || south > b.north) return false;
+      // On a regional overview skip tiny blocks, retaining every line within
+      // the naming radius (~200 m) even when it spans less than a pixel.
+      return !b.samples || east - west >= (b.east - b.west) / 160 || north - south >= (b.north - b.south) / 80
+        || b.samples.some(p => p.lat >= south - 0.002 && p.lat <= north + 0.002
+          && p.lon >= west - 0.003 && p.lon <= east + 0.003);
+    })) continue;
     const name = data.names[line[0]!], area = data.areas[line[1]!];
     if (typeof name !== 'string' || typeof area !== 'string' || line.length < 6 || line.length % 2) continue;
     const points: RouteCoordinate[] = [];
@@ -82,7 +95,11 @@ function selectStreets(layer: Layer, data: Features, boxes: Bounds[]) {
 // Each search lives in its own worker. Share one download across the shortlist
 // and tolerate a missing county or trail inventory independently.
 export async function loadStreets(courses: RouteCourseGeometry[]) {
-  const boxes = courses.map(mapBounds);
+  const boxes = courses.map(course => {
+    const bounds = mapBounds(course);
+    if (bounds.north - bounds.south < 0.15) return bounds;
+    return { ...bounds, samples: sampleDistances(course).map(m => pointAlong(course.points, m)) };
+  });
   const needed = layers.filter(layer => boxes.some(box => overlaps(layer, box)));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
