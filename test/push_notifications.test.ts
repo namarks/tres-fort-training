@@ -66,7 +66,7 @@ function stubFetcher(responses: Array<() => Response>): { calls: Call[]; fetcher
     fetcher: async (url, init) => {
       calls.push({ url, init });
       const make = responses[Math.min(i++, responses.length - 1)];
-      return make();
+      return make!();
     },
   };
 }
