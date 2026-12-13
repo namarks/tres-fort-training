@@ -1,0 +1,49 @@
+import EventKit
+import Foundation
+
+/// Reads the phone's calendar for studio classes (classes-on-the-plan P0).
+/// Reading existing events needs full access on iOS 17; Très Fort only asks
+/// when the member starts the class setup, never on its own.
+protocol ClassCalendarReading: AnyObject {
+    var isAuthorized: Bool { get }
+    /// Whether the member already answered the Calendar prompt with no.
+    var isDenied: Bool { get }
+    func requestAccess() async -> Bool
+    func events(from start: Date, to end: Date) -> [CalendarEventSnapshot]
+}
+
+final class ClassCalendar: ClassCalendarReading {
+    private let store = EKEventStore()
+
+    var isAuthorized: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
+
+    var isDenied: Bool {
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .denied, .restricted, .writeOnly: return true
+        default: return false
+        }
+    }
+
+    func requestAccess() async -> Bool {
+        if isAuthorized { return true }
+        do { return try await store.requestFullAccessToEvents() } catch { return false }
+    }
+
+    func events(from start: Date, to end: Date) -> [CalendarEventSnapshot] {
+        guard isAuthorized else { return [] }
+        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+        return store.events(matching: predicate).compactMap { event -> CalendarEventSnapshot? in
+            guard let calendar = event.calendar, let start = event.startDate, let end = event.endDate else { return nil }
+            let identifier = event.calendarItemExternalIdentifier ?? event.eventIdentifier ?? event.calendarItemIdentifier
+            return CalendarEventSnapshot(
+                identifier: identifier,
+                occurrence: event.occurrenceDate ?? start,
+                start: start, end: end,
+                title: event.title ?? "",
+                location: event.location,
+                calendarID: calendar.calendarIdentifier,
+                calendarTitle: calendar.title,
+                isAllDay: event.isAllDay)
+        }
+    }
+}

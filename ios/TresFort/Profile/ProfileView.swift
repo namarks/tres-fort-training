@@ -33,6 +33,8 @@ struct ProfileView: View {
     @ObservedObject var health: HealthKitSyncModel
     var sync: SyncModel? = nil
     var runs: RunRecorderModel? = nil
+    /// Studio classes from the calendar; nil where they don't ship.
+    var classes: ClassesModel? = nil
     /// Closes the sheet Profile opens in.
     var onDone: (() -> Void)? = nil
 
@@ -82,6 +84,18 @@ struct ProfileView: View {
                         }
                     }
                     .accessibilityIdentifier("profile.fitImport")
+                    if let classes {
+                        NavigationLink {
+                            ClassSetupView(model: classes)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Classes from your calendar")
+                                Text("Yoga, pilates and other classes you book, added to your plan on their own.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("profile.classes")
+                    }
                 }
                 }
                 if auth.isReviewAccount {

@@ -66,9 +66,18 @@ with completed classes.
     (keyed by a digest of the calendar event, so its identifier stays on
     the phone), `PUT /api/classes/:id/attendance`, `DELETE /api/classes/:id`
     (stays removed through later syncs), and `classes_since` on
-    `/api/state`. Left: the iPhone half (Calendar permission, matching,
-    setup sheet, automatic sync, classes on Today, the week and Coming up),
-    then classes in the web plan and the coach brief.
+    `/api/state`. iPhone half built for TestFlight only (App Store builds
+    leave it and the Calendar purpose string out): Profile → "Classes from
+    your calendar" asks for full Calendar access, lists studios and
+    calendars holding class-shaped events (class words such as yoga,
+    pilates, barre, spin) and an "Other class words" switch; the chosen
+    sources stay on the phone per account (`ClassMatching`, pure and unit
+    tested). Matching classes sync on launch, on return to the app and on
+    every calendar change. Today shows a Classes card (today's classes,
+    "Did you go?" Went or Missed once one ends, and the coming week), and
+    a class can be taken off the plan. Left: the booking check, a device
+    test on TestFlight, classes inside Today's day list and the week view,
+    then the web plan and the coach brief.
   - Gated on the owner's go-ahead for the new permission, its purpose text
     and any App Store privacy answer it changes. Design first: mocks of the
     setup and of a class row on Today, from the mock kit
@@ -123,13 +132,13 @@ with completed classes.
 
 ## Next step
 
-**Now (@agent):** P0's iPhone half on the server's `planned_classes`
-(owner approved the mocks in `design/mock-kit/screens/class-*.html` and
-chose to build P0 for TestFlight on 2026-12-13). Still needs P0's booking
-check (one real booking in each app, or the owner's help with one) to tune
-the default matching. Shipping needs migration 0083 and a Worker deploy
-before a TestFlight build that syncs classes, each with the owner's
-go-ahead.
+**Now (@agent):** P0's booking check (one real booking in each app, or
+the owner's help with one) to tune the default matching, then classes in
+Today's day list and the week view. Owner approved the mocks in
+`design/mock-kit/screens/class-*.html` and chose to build P0 for
+TestFlight on 2026-12-13. **Owner:** go-ahead for migration 0083 and a
+Worker deploy, then a TestFlight build, and a device test of the setup
+with a real booking.
 **Owner:** send the outreach notes drafted in the 2026-12-13 thread to
 Mindbody API Support (Consumer API: may Tres Fort store visits and show
 them with other sources, and what does it cost) and to Momence (is there a

@@ -15,6 +15,9 @@ private final class MainTabModels: ObservableObject {
     let stationLink = StationLinkController()
     let agenda: TrainingAgendaPublisher
     let watchWorkout: WatchWorkoutPublisher
+    /// Studio classes from the calendar (classes-on-the-plan P0). Kept out
+    /// of App Store builds until the Calendar permission ships there.
+    let classes: ClassesModel
     let now: () -> Date
     private var syncObservation: AnyCancellable?
 
@@ -74,6 +77,17 @@ private final class MainTabModels: ObservableObject {
         // The set this account's runner is on shows on its Apple Watch,
         // whose taps reach this runner only.
         self.watchWorkout = WatchWorkoutPublisher(sync: sync, auth: auth)
+        self.classes = ClassesModel(
+            accountID: accountID,
+            jwt: { [weak auth] in
+                guard let auth, auth.userID == accountID else { return nil }
+                return auth.featureJWT
+            },
+            onUnauthorized: { [weak auth] refused in
+                guard let auth, auth.userID == accountID, auth.featureJWT == refused else { return }
+                auth.requireReauthentication()
+            },
+            now: now)
         // A linked iPad's controls reach this account's runner only.
         stationLink.onCommand = { [weak sync] command in
             guard let sync else { return .refused(command, StationLinkCommandReceipt.openWorkout) }
@@ -117,6 +131,14 @@ struct MainTabView: View {
     private var sync: SyncModel { models.sync }
     private var groupModel: GroupModel { models.group }
     private var health: HealthKitSyncModel { models.health }
+    /// Nil in App Store builds, where classes from the calendar don't ship yet.
+    private var classesModel: ClassesModel? {
+        #if APP_STORE_BUILD
+        return nil
+        #else
+        return auth.isReviewAccount ? nil : models.classes
+        #endif
+    }
 
     enum Tab { case today, plan, activity, group }
 
@@ -157,7 +179,8 @@ struct MainTabView: View {
                       onOpenActivity: {
                           activityRootRequest += 1
                           selectedTab = .activity
-                      })
+                      },
+                      classes: classesModel)
                 .tint(Theme.accent)
                 .tabItem {
                     Label("Today", systemImage: "figure.strengthtraining.traditional")
@@ -198,7 +221,7 @@ struct MainTabView: View {
         }))
         .sheet(isPresented: $showProfile, onDismiss: { profileSheetUp = false }) {
             ProfileView(groupModel: groupModel, auth: auth, health: health, sync: sync,
-                        runs: models.runs, onDone: { showProfile = false })
+                        runs: models.runs, classes: classesModel, onDone: { showProfile = false })
                 .tint(Theme.accent)
         }
         // The selected tab is brand orange; each tab's content keeps the
@@ -267,6 +290,8 @@ struct MainTabView: View {
             // Reattach a run whose workout survived the app stopping, or
             // finish and upload one that didn't.
             if await models.runs.recover() { showRunRecorder = true }
+            guard auth.featureJWT != nil, auth.userID == initiatingUserID else { return }
+            await classesModel?.sync()
         }
         .onChange(of: scenePhase) { _, new in
             // Group data may have changed while backgrounded. Keep showing the
@@ -291,6 +316,9 @@ struct MainTabView: View {
                     await health.sync()
                     guard auth.featureJWT != nil, auth.userID == initiatingUserID else { return }
                     await models.runs.uploadPending()
+                    guard auth.featureJWT != nil, auth.userID == initiatingUserID else { return }
+                    // Classes booked or moved while the app was away.
+                    await classesModel?.sync()
                 }
             }
         }

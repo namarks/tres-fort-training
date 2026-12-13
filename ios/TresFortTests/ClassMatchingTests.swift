@@ -1,0 +1,110 @@
+import XCTest
+@testable import TresFort
+
+/// Finding studio classes in calendar events (classes-on-the-plan P0).
+/// Fictional studios and classes only.
+final class ClassMatchingTests: XCTestCase {
+    private var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        return c
+    }
+
+    private func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+    }
+
+    private func event(_ title: String, day: Int = 15, hour: Int = 18, minutes: Double = 60,
+                       location: String? = nil, calendarID: String = "cal-home", calendarTitle: String = "Home",
+                       allDay: Bool = false, id: String? = nil) -> CalendarEventSnapshot {
+        let start = at(day, hour)
+        return CalendarEventSnapshot(identifier: id ?? "\(title)-\(day)", occurrence: start, start: start,
+                                     end: start.addingTimeInterval(minutes * 60), title: title, location: location,
+                                     calendarID: calendarID, calendarTitle: calendarTitle, isAllDay: allDay)
+    }
+
+    func testSportComesFromClassWordsAsWholeWords() {
+        XCTAssertEqual(ClassMatching.sport(in: "Vinyasa Flow"), "yoga")
+        XCTAssertEqual(ClassMatching.sport(in: "REFORMER Pilates 50"), "pilates")
+        XCTAssertEqual(ClassMatching.sport(in: "Spin: Rhythm Ride"), "ride")
+        XCTAssertEqual(ClassMatching.sport(in: "Barre"), "barre")
+        XCTAssertNil(ClassMatching.sport(in: "Yinka's birthday"))
+        XCTAssertNil(ClassMatching.sport(in: "Dentist"))
+    }
+
+    func testStudioAndNameComeFromTitleThenLocation() {
+        let titled = event("Vinyasa Flow at Juniper Yoga", location: "123 Main St")
+        XCTAssertEqual(ClassMatching.studio(of: titled), "Juniper Yoga")
+        XCTAssertEqual(ClassMatching.className(of: titled), "Vinyasa Flow")
+        let located = event("Reformer 50", location: "Northline Pilates, 9 Oak Ave\nPortland")
+        XCTAssertEqual(ClassMatching.studio(of: located), "Northline Pilates")
+        XCTAssertEqual(ClassMatching.className(of: located), "Reformer 50")
+        XCTAssertNil(ClassMatching.studio(of: event("Yoga")))
+    }
+
+    func testOnlyChosenSourcesOrClassWordsMatch() {
+        let events = [
+            event("Vinyasa Flow at Juniper Yoga", day: 15),
+            event("Flow 60", day: 16, location: "Juniper Yoga, 123 Main St"),
+            event("Dentist", day: 16, hour: 9),
+            event("Barre", day: 17, hour: 7),
+            event("Yoga retreat", day: 18, allDay: true),
+            event("Pilates marathon", day: 19, minutes: 900),
+        ]
+        XCTAssertEqual(ClassMatching.matches(events, sources: ClassSources(), calendar: calendar), [])
+
+        let studio = ClassMatching.matches(events, sources: ClassSources(enabled: ["studio:juniper yoga"]),
+                                           calendar: calendar)
+        XCTAssertEqual(studio.map(\.title), ["Vinyasa Flow", "Flow 60"])
+        // A studio whose class title names no sport takes the studio's.
+        XCTAssertEqual(studio.map(\.sport), ["yoga", "yoga"])
+        XCTAssertEqual(studio.first?.date, "2026-12-15")
+        XCTAssertEqual(studio.first?.startTime, "18:00")
+        XCTAssertEqual(studio.first?.durationMin, 60)
+
+        let words = ClassMatching.matches(events, sources: ClassSources(classWords: true), calendar: calendar)
+        XCTAssertEqual(words.map(\.title), ["Vinyasa Flow", "Barre"])
+
+        let wholeCalendar = ClassMatching.matches(
+            [event("Rhythm Ride", calendarID: "cal-rally", calendarTitle: "Rally Cycle")],
+            sources: ClassSources(enabled: ["calendar:cal-rally"]), calendar: calendar)
+        XCTAssertEqual(wholeCalendar.map(\.sport), ["ride"])
+    }
+
+    func testSourceKeyIsADigestThatFollowsTheOccurrence() {
+        let original = event("Barre", day: 17, hour: 7, id: "booking-1")
+        var moved = original
+        moved.start = at(17, 9)
+        moved.end = at(17, 10)
+        let key = ClassMatching.sourceKey(original)
+        XCTAssertEqual(key.count, 64)
+        XCTAssertFalse(key.contains("booking-1"))
+        XCTAssertEqual(ClassMatching.sourceKey(moved), key)
+        var nextWeek = original
+        nextWeek.occurrence = at(24, 7)
+        XCTAssertNotEqual(ClassMatching.sourceKey(nextWeek), key)
+        XCTAssertEqual(ClassMatching.matched(moved, calendar: calendar).startTime, "09:00")
+    }
+
+    func testSetupOffersStudiosThatLookLikeClasses() {
+        let events = [
+            event("Vinyasa Flow at Juniper Yoga", day: 15),
+            event("Yin at Juniper Yoga", day: 17),
+            event("Lunch at Café Rosa", day: 16, hour: 12),
+            event("Yoga", day: 18, calendarID: "cal-home", calendarTitle: "Home"),
+        ]
+        let found = ClassMatching.candidates(events)
+        XCTAssertEqual(found.map(\.id), ["studio:juniper yoga", "calendar:cal-home"])
+        XCTAssertEqual(found.first?.count, 2)
+        XCTAssertEqual(found.first?.name, "Juniper Yoga")
+    }
+
+    func testRequestBodyCarriesOnlyTheMatchedClass() {
+        let match = ClassMatching.matched(event("Vinyasa Flow at Juniper Yoga"), calendar: calendar)
+        let body = match.body
+        XCTAssertEqual(Set(body.keys), ["source_key", "date", "start_time", "duration_min", "sport", "title", "studio"])
+        XCTAssertEqual(body["studio"] as? String, "Juniper Yoga")
+        let noStudio = ClassMatching.matched(event("Yoga"), calendar: calendar).body
+        XCTAssertTrue(noStudio["studio"] is NSNull)
+    }
+}

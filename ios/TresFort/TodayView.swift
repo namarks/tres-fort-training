@@ -204,6 +204,9 @@ struct TodayView: View {
     var onPartnerOpenChange: ((Bool) -> Void)? = nil
     /// Shows the Activity tab, from this week's fort.
     var onOpenActivity: (() -> Void)? = nil
+    /// Studio classes from the calendar (classes-on-the-plan P0); nil where
+    /// they don't ship.
+    var classes: ClassesModel? = nil
     @State private var isLocallyMinimized = false
     /// The member chose Finish workout before every exercise was done. Shows
     /// the finish screen without changing the runner's own progress.
@@ -804,6 +807,9 @@ struct TodayView: View {
                         }
                         RecoveryCard(auth: auth)
                     }
+                    if let classes {
+                        TodayClassesSection(model: classes, today: sync.todayString)
+                    }
                     weekSection
                     if let error = sync.loadError {
                         Text(error).font(.footnote).foregroundStyle(Theme.danger)
@@ -836,6 +842,9 @@ struct TodayView: View {
                                 .modifier(TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay))
                         }
                         RecoveryCard(auth: auth)
+                    }
+                    if let classes {
+                        TodayClassesSection(model: classes, today: sync.todayString)
                     }
                     weekSection
                     if let error = sync.loadError {
