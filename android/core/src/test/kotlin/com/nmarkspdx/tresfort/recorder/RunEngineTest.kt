@@ -62,7 +62,7 @@ class RunEngineTest {
         for (t in 4..8) e.position(t*1000L,fix(t*1000L,37.0,0.0))
         assertEquals(RunPhase.AUTO_PAUSED,e.run.phase)
         val held = Json.decodeFromString<Run>(Json.encodeToString(e.run))
-        assertEquals(start + 8000,held.pauseStartedAt)
+        assertEquals(start + 6000,held.pauseStartedAt)
         for (t in 12..14) e.position(t*1000L,fix(t*1000L,37.0+(t-12)*0.000015,1.8))
         assertEquals(RunPhase.RUNNING,e.run.phase)
         e.tick(17000)
@@ -71,10 +71,10 @@ class RunEngineTest {
         resumed.resume(100)
         resumed.finish(6100)
 
-        val expected = listOf(RunPause(start+1000,start+4000),RunPause(start+8000,start+14000),
+        val expected = listOf(RunPause(start+1000,start+4000),RunPause(start+6000,start+14000),
             RunPause(start+17000,start+22000))
         assertEquals(expected,resumed.run.healthPauses())
-        assertEquals(14000L,resumed.run.movingMs)
+        assertEquals(12000L,resumed.run.movingMs)
         assertEquals(resumed.run.movingMs,requireNotNull(resumed.run.stoppedAt) - start - expected.sumOf { it.end-it.start })
     }
 

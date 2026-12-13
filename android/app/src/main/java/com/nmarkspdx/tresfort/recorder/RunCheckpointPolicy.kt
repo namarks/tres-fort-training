@@ -1,8 +1,5 @@
 package com.nmarkspdx.tresfort.recorder
 
-import java.util.Locale
-import kotlin.math.roundToInt
-
 internal const val RUN_CHECKPOINT_INTERVAL_MS = 5_000L
 internal const val RUN_WAKELOCK_TIMEOUT_MS = 10L * 60_000L
 internal const val RUN_WAKELOCK_REFRESH_MS = 5L * 60_000L
@@ -36,9 +33,11 @@ internal fun shouldFlushRunCheckpoint(
 internal fun needsRunWakeLock(phase: RunPhase): Boolean =
     phase == RunPhase.RUNNING || phase == RunPhase.AUTO_PAUSED || phase == RunPhase.RECOVERY
 
-internal fun formatRunPacePerKm(movingMs: Long, meters: Double): String? {
-    if (movingMs <= 0L || meters < 10.0) return null
-    val secPerKm = ((movingMs / 1000.0) / (meters / 1000.0)).roundToInt()
-    if (secPerKm <= 0 || secPerKm > 3600) return null
-    return String.format(Locale.ROOT, "%d:%02d /km", secPerKm / 60, secPerKm % 60)
+internal fun formatRunPacePerKm(movingMs: Long, meters: Double): String? =
+    formatRunPace(movingMs, meters, RunDistanceUnit.KILOMETERS)
+
+internal fun formatRunPace(movingMs: Long, meters: Double, unit: RunDistanceUnit): String? {
+    val avg = RunPace.average(movingMs / 1000.0, meters, unit) ?: return null
+    val formatted = RunFormat.pace(avg)
+    return if (formatted == "–") null else "$formatted /${unit.abbreviation}"
 }

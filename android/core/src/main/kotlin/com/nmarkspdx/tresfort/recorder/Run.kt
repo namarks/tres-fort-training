@@ -79,7 +79,10 @@ data class Run(
     val recovery120: Int? = null, val climb: Double? = null,
     val uploaded: Boolean = false, val healthExported: Boolean = false,
     // Absent in older checkpoints. Null means the earlier boundaries are unknown.
-    val pauses: List<RunPause>? = null, val pauseStartedAt: Long? = null
+    val pauses: List<RunPause>? = null, val pauseStartedAt: Long? = null,
+    // Absent in older checkpoints; default preserves legacy kilometer behavior on upgrade.
+    val unit: RunDistanceUnit = RunDistanceUnit.KILOMETERS,
+    val speakSplits: Boolean = true,
 ) {
     val step get() = steps.getOrNull(laps.size)
     /** Start a pause at the last counted instant. A restarted service may now be minutes later. */
@@ -139,9 +142,26 @@ data class Run(
             lapHrTotal = 0, lapHrCount = 0, lapHrMax = 0)
     }
     companion object {
-        fun start(owner: String, now: Long, steps: List<Step>, auto: Boolean, strap: String?) =
-            Run(owner, UUID.randomUUID().toString(), Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString(),
-                now, steps, auto, strap, pauses = emptyList())
+        fun start(
+            owner: String,
+            now: Long,
+            steps: List<Step>,
+            auto: Boolean,
+            strap: String?,
+            unit: RunDistanceUnit = RunDistanceUnit.KILOMETERS,
+            speakSplits: Boolean = true,
+        ) = Run(
+            owner = owner,
+            id = UUID.randomUUID().toString(),
+            date = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate().toString(),
+            start = now,
+            steps = steps,
+            autoPause = auto,
+            strap = strap,
+            pauses = emptyList(),
+            unit = unit,
+            speakSplits = speakSplits,
+        )
     }
 }
 
@@ -159,16 +179,19 @@ private fun distance(before: Fix, after: Fix): Double {
 
 /** Monotonic time drives the runner. The stable start and event wall timestamps are for TCX only. */
 class RunEngine(initial: Run, private var clock: Long) {
+    private data class PaceSample(val elapsedMs: Long, val meters: Double)
+
     var run = if (initial.phase in setOf(RunPhase.PAUSED, RunPhase.AUTO_PAUSED))
         initial.paused(initial.phase) else initial
         private set
     private val epochOffset = initial.lastEvent - clock
+    private val autoPause = RunAutoPause()
+    private val splitTracker = RunSplitTracker(initial.unit, initial.meters, initial.movingMs / 1000.0)
+    private val paceSamples = mutableListOf<PaceSample>()
     private var lastFix: Fix? = null
     private var lastSampleAt = clock - 1
     private var latestHr: Pair<Long, Int>? = null
     private var pressureBase: Double? = null
-    private var speedSince: Long? = null
-    private var stopSince: Long? = null
     private var pace: Double? = null
     private var targetCandidate: String? = null
     private var targetSince = 0L
@@ -177,6 +200,39 @@ class RunEngine(initial: Run, private var clock: Long) {
     private var lastCountdown = -1
     var announcement: (String) -> Unit = {}
     var beep: () -> Unit = {}
+
+    private fun say(text: String) {
+        if (run.speakSplits) announcement(text)
+    }
+
+    private fun tickBeep() {
+        if (run.speakSplits) beep()
+    }
+
+    /** Feeds a once-a-second linear acceleration RMS sample (in g) to auto-pause. */
+    fun motion(sample: RunMotionSample) {
+        autoPause.addMotion(sample)
+    }
+
+    /** Fresh rolling 30-second pace in seconds per km, or null if paused/stale/too short. */
+    fun currentPaceSecondsPerKm(now: Long): Double? {
+        if (run.phase != RunPhase.RUNNING || paceSamples.isEmpty()) return null
+        val last = paceSamples.last()
+        if (now - last.elapsedMs > RunPace.FRESHNESS_MS || now < last.elapsedMs) return null
+        val windowStart = last.elapsedMs - RunPace.CURRENT_WINDOW_MS
+        val first = paceSamples.firstOrNull { it.elapsedMs >= windowStart } ?: return null
+        val seconds = (last.elapsedMs - first.elapsedMs) / 1000.0
+        val meters = last.meters - first.meters
+        if (seconds < RunPace.MIN_WINDOW_SECONDS || meters < RunPace.MIN_DISTANCE_METERS) return null
+        return seconds / (meters / 1000.0)
+    }
+
+    /** Fresh rolling 30-second pace in seconds per [unit], matching iOS `RunPace.fresh`. */
+    fun currentPaceSecondsPerUnit(now: Long, unit: RunDistanceUnit = run.unit): Double? =
+        currentPaceSecondsPerKm(now)?.times(unit.meters / 1000.0)
+
+    fun averagePaceSecondsPerUnit(unit: RunDistanceUnit = run.unit): Double? =
+        RunPace.average(run.movingMs / 1000.0, run.meters, unit)
 
     fun tick(now: Long) {
         if (now < clock) return
@@ -196,10 +252,12 @@ class RunEngine(initial: Run, private var clock: Long) {
     private fun checkStep() {
         val s = run.step ?: return
         val seconds = (run.movingMs - run.lapStartMs) / 1000.0
-        val remaining = (s.duration?.minus(seconds) ?: s.distance?.let { d -> pace?.let { (d - (run.meters - run.lapStartMeters)) / 1000 * it } })
+        val freshPacePerKm = currentPaceSecondsPerKm(clock)
+        val estimatedPace = freshPacePerKm ?: pace
+        val remaining = (s.duration?.minus(seconds) ?: s.distance?.let { d -> estimatedPace?.let { (d - (run.meters - run.lapStartMeters)) / 1000 * it } })
         if (remaining != null) {
             val n = ceil(remaining).toInt()
-            if (n in 1..3 && n != lastCountdown) { lastCountdown = n; beep() }
+            if (n in 1..3 && n != lastCountdown) { lastCountdown = n; tickBeep() }
         }
         if (s.duration?.let { seconds >= it } == true || s.distance?.let { run.meters - run.lapStartMeters >= it } == true) {
             nextStep("completed")
@@ -207,7 +265,7 @@ class RunEngine(initial: Run, private var clock: Long) {
             val target = s.target ?: return
             val type = target["type"]?.jsonPrimitive?.content
             val bounds = if (type == "pace") "fastest_s_per_km" to "slowest_s_per_km" else "min_bpm" to "max_bpm"
-            val value = if (type == "pace") pace else currentHr(clock)?.toDouble()
+            val value = if (type == "pace") freshPacePerKm else currentHr(clock)?.toDouble()
             val min = target[bounds.first]?.jsonPrimitive?.doubleOrNull
             val max = target[bounds.second]?.jsonPrimitive?.doubleOrNull
             if (min == null || max == null || value == null) { targetCandidate = null; return }
@@ -219,7 +277,7 @@ class RunEngine(initial: Run, private var clock: Long) {
             }
             if (targetCandidate != signal) { targetSince = run.movingMs; targetCandidate = signal }
             if (signal != targetSpoken && run.movingMs - targetSince >= 10000 && run.movingMs - lastCue >= 30000) {
-                targetSpoken = signal; lastCue = run.movingMs; announcement(signal)
+                targetSpoken = signal; lastCue = run.movingMs; say(signal)
             }
         }
     }
@@ -228,23 +286,27 @@ class RunEngine(initial: Run, private var clock: Long) {
         if (run.step == null) return
         run = run.endLap(reason)
         lastCountdown = -1; targetSpoken = "On target."; targetCandidate = null; lastCue = run.movingMs
-        announcement(run.step?.instruction ?: "Plan complete. Keep running or finish.")
+        say(run.step?.instruction ?: "Plan complete. Keep running or finish.")
     }
 
     fun pause(now: Long) {
         tick(now)
         if (run.phase == RunPhase.RUNNING || run.phase == RunPhase.AUTO_PAUSED) {
-            run = run.paused(RunPhase.PAUSED); resetSensors()
+            run = run.paused(RunPhase.PAUSED); resetSensors(clearAutoPausePrevious = true)
         }
     }
     fun resume(now: Long) {
         tick(now)
         if (run.phase == RunPhase.PAUSED || run.phase == RunPhase.AUTO_PAUSED) {
-            run = run.closePause(run.lastEvent).copy(phase = RunPhase.RUNNING, segment = run.segment + 1); resetSensors(); lastSampleAt = max(lastSampleAt, now - 1)
+            run = run.closePause(run.lastEvent).copy(phase = RunPhase.RUNNING, segment = run.segment + 1)
+            resetSensors(clearAutoPausePrevious = true)
+            lastSampleAt = max(lastSampleAt, now - 1)
         }
     }
-    private fun resetSensors() {
-        lastFix = null; pressureBase = null; speedSince = null; stopSince = null; pace = null
+    private fun resetSensors(clearAutoPausePrevious: Boolean = false) {
+        lastFix = null; pressureBase = null; pace = null
+        paceSamples.clear()
+        autoPause.reset(clearPrevious = clearAutoPausePrevious)
     }
     fun currentHr(now: Long): Int? = latestHr?.takeIf { now - it.first in 0..5000 }?.second
     fun heartRate(now: Long, bpm: Int) {
@@ -277,30 +339,36 @@ class RunEngine(initial: Run, private var clock: Long) {
         val meters = previous?.let { distance(it, fix) } ?: 0.0
         val continuous = dt != null && dt > 0 && dt <= 20 && meters <= 15 * dt + 5
         val speed = fix.speed?.takeIf { it.isFinite() && it in 0.0..15.0 } ?: if (continuous) meters / dt!! else null
-        val km = (run.meters / 1000).toInt()
         tick(now)
         if (run.phase == RunPhase.AUTO_PAUSED) {
-            if (speed != null && speed >= 1.4 && continuous) {
-                val since = speedSince ?: fix.elapsedMs.also { speedSince = it }
-                if (fix.elapsedMs - since >= 2000) { resume(now); announcement("Resumed.") }
-            } else speedSince = null
+            if (run.autoPause && autoPause.paused(fix) is RunAutoPause.Change.Resume) {
+                resume(now)
+                say("Resumed.")
+                lastFix = fix
+                paceSamples.add(PaceSample(fix.elapsedMs, run.meters))
+                return point(fix, now)
+            }
             lastFix = fix
-            if (run.phase != RunPhase.RUNNING) return null
-            return point(fix, now)
+            return null
         }
         if (run.phase != RunPhase.RUNNING) return null
-        if (run.autoPause && speed != null && speed < 0.4 && continuous) {
-            val since = stopSince ?: fix.elapsedMs.also { stopSince = it }
-            if (fix.elapsedMs - since >= 3000) {
-                run = run.paused(RunPhase.AUTO_PAUSED); resetSensors(); lastFix = fix; announcement("Paused.")
-                return null
-            }
-        } else stopSince = null
-        if (previous != null && !continuous) run = run.copy(segment = run.segment + 1)
+        if (run.autoPause && autoPause.running(fix) is RunAutoPause.Change.Pause) {
+            run = run.paused(RunPhase.AUTO_PAUSED)
+            resetSensors(clearAutoPausePrevious = false)
+            lastFix = fix
+            say("Paused.")
+            return null
+        }
+        if (previous != null && !continuous) {
+            run = run.copy(segment = run.segment + 1)
+            paceSamples.clear()
+        }
         if (continuous) run = run.copy(meters = run.meters + meters)
+        paceSamples.add(PaceSample(fix.elapsedMs, run.meters))
+        paceSamples.removeAll { fix.elapsedMs - it.elapsedMs > RunPace.CURRENT_WINDOW_MS }
         pace = speed?.takeIf { it >= 0.4 }?.let { val sample = 1000 / it; pace?.let { p -> p * 0.8 + sample * 0.2 } ?: sample }
         lastFix = fix
-        if ((run.meters / 1000).toInt() > km) announcement("${km + 1} kilometers.")
+        splitTracker.update(run.meters, run.movingMs / 1000.0)?.let { say(it.spokenText) }
         checkStep()
         return point(fix, now)
     }
