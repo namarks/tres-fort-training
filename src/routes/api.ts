@@ -9,6 +9,7 @@ import type { HonoEnv } from '../types';
 import { issueAppJwt, requireAppJwt } from '../auth';
 import { ownerDiagnosticsRoutes } from './diagnostics';
 import { routeRecordRoutes } from './routeRecords';
+import { plannedClassRoutes } from './plannedClasses';
 import { PROBLEM_REPORT_LIMITS, parseProblemReport, screenshotType } from '../problemReports';
 import { submitProblemReport } from '../db';
 import { countPushTokens, registerPushToken, sendPushNotification, unregisterPushToken } from '../db';
@@ -303,8 +304,10 @@ apiRoutes.get('/state', async (c) => {
   // `activities_since` is already taken by the intervals.icu external
   // actuals cache, see migration 0015 / getState).
   const logSince = Number(c.req.query('log_since') ?? 0);
+  // Studio classes (migration 0083) have their own cursor too.
+  const classesSince = Number(c.req.query('classes_since') ?? 0);
   const capabilities = readCapabilities(c.req.header('X-TresFort-Capabilities'));
-  const state = await getState(c.env.DB, userId, since, setsSince, eventsSince, activitiesSince, logSince);
+  const state = await getState(c.env.DB, userId, since, setsSince, eventsSince, activitiesSince, logSince, classesSince);
   return measuredJson(c, { ...state, plan: state.plan
     ? planForCapabilities(state.plan, capabilities)
     : state.plan,
@@ -3141,3 +3144,4 @@ apiRoutes.post('/partner/cancel-start', async (c) => {
 
 // Course geometry, private attempts and opt-in group records use the service facade.
 apiRoutes.route('/', routeRecordRoutes);
+apiRoutes.route('/', plannedClassRoutes);

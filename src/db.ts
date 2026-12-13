@@ -27,6 +27,7 @@ import {
 import { createIntervalsActivityWriteService } from './services/intervalsActivityWrite';
 import { createIntervalsRouteService } from './services/intervalsRoute';
 import { createRouteRecordService } from './services/routeRecords';
+import { plannedClassesForState } from './services/plannedClasses';
 import { isPartnerWorkoutInput, isPartnerStartInput, partnerRequestJSON, partnerSlotKeys,
   type PartnerWorkoutInput, type PartnerStartInput, type PartnerSlot } from './partnerTraining';
 import { validWorkoutTags, normalizeWorkoutTags, validArchivedAt } from './workoutMetadata';
@@ -1562,6 +1563,7 @@ export async function deleteUserAccount(
     db.prepare('DELETE FROM athlete_thresholds WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM starter_workout_receipts WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activities WHERE user_id = ?1').bind(userId),
+    db.prepare('DELETE FROM planned_classes WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM external_events WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activity_routes WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activity_heart_rates WHERE user_id = ?1').bind(userId),
@@ -2905,6 +2907,7 @@ export async function exportUserData(
     db.prepare('SELECT * FROM route_record_groups WHERE shared_by=?1 ORDER BY course_id,group_id').bind(userId),
     db.prepare('SELECT * FROM route_record_participation WHERE user_id=?1 ORDER BY course_id,group_id').bind(userId),
     db.prepare('SELECT * FROM route_record_checks WHERE user_id=?1 ORDER BY course_id').bind(userId),
+    db.prepare('SELECT * FROM planned_classes WHERE user_id=?1 ORDER BY date,start_time,id').bind(userId),
   ]);
   const rowsAt = (index: number): Record<string, unknown>[] =>
     projection[index]?.results ?? [];
@@ -2971,6 +2974,8 @@ export async function exportUserData(
       athlete_thresholds: rowsAt(21),
       route_records: { courses: rowsAt(33).map(({ geometry, ...row }) => ({ ...row, points: JSON.parse(geometry as string) })),
         attempts: rowsAt(34), publications: rowsAt(35), participation: rowsAt(36), checks: rowsAt(37) },
+      // Studio classes from the member's calendar or added by hand (migration 0083).
+      planned_classes: rowsAt(38),
       // Recorded runs' GPS routes in src/activityRoute.ts's encoding.
       activity_routes: rowsAt(22).map((row) => ({
         ...row,
@@ -6632,6 +6637,7 @@ export async function getState(
   eventsSince = 0,
   activitiesSince = 0,
   logSince = 0,
+  classesSince = 0,
 ) {
   // Capture the response watermark before any collection read. A write that
   // commits after its collection was read will then have updated_at greater
@@ -6741,6 +6747,10 @@ export async function getState(
             .bind(userId)
             .all<ActivityRow>()
         ).results;
+  // Studio classes from the member's calendar (classes-on-the-plan P0,
+  // migration 0083) ride their own cursor, classes_since, with the same
+  // full-reload and tombstone modes as the activity log.
+  const classes = await plannedClassesForState(db, userId, classesSince);
   return {
     plan: tree,
     plan_version: plan?.version ?? 0,
@@ -6754,6 +6764,7 @@ export async function getState(
     external_events: events.results,
     external_activities: activities.results.map(withActivityAttribution),
     activities: userActivities,
+    classes,
     server_time: serverTime,
   };
 }
@@ -10653,6 +10664,16 @@ export {
 } from './services/memberUsage';
 export type { AppUseClient } from './services/memberUsage';
 export { submitProblemReport } from './services/problemReports';
+export {
+  syncCalendarClasses,
+  listPlannedClasses,
+  setPlannedClassAttendance,
+  removePlannedClass,
+  parseCalendarClassSync,
+  PlannedClassError,
+  PLANNED_CLASS_LIMITS,
+} from './services/plannedClasses';
+export type { PlannedClassRow, CalendarClassSync, CalendarClassInput } from './services/plannedClasses';
 export {
   countPushTokens,
   registerPushToken,
