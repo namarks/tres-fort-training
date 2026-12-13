@@ -43,15 +43,19 @@ class IOSScopeTests(unittest.TestCase):
                 'migrations/0045_example.sql', 'README.md', 'vitest.config.ts',
             ]), 'skip')
 
-    def test_web_site_and_plugin_only_changes_skip_ios(self):
+    def test_web_site_plugin_and_android_only_changes_skip_ios(self):
         # The iOS build copies only ios/; none of these reach it.
         for event in ['pull_request', 'push']:
             self.assertEqual(policy.select_suite(event, [
                 'web/app.js', 'website/index.html', 'plugins/tres-fort/README.md',
+                'android/core/src/main/kotlin/com/nmarkspdx/tresfort/recorder/Run.kt',
                 'GEMINI.md', 'test/web_plan_editing.test.ts',
             ]), 'skip')
             self.assertEqual(policy.select_suite(event, [
                 'web/app.js', 'ios/TresFort/App.swift']), 'smoke')
+            self.assertEqual(policy.select_suite(event, [
+                'android/core/src/main/kotlin/com/nmarkspdx/tresfort/recorder/Run.kt',
+                'ios/TresFortTests/Fixtures/RecorderPlan.json']), 'smoke')
 
     def test_ios_shared_fixtures_and_unknown_paths_run_smoke(self):
         for path in ['ios/TresFort/App.swift',
@@ -134,20 +138,22 @@ class IOSScopeTests(unittest.TestCase):
         for suite in ['StationJourneyTests', 'IpadWorkoutDisplayJourneyTests']:
             self.assertIn('TresFortUITests/' + suite, lists['station'])
 
-    def test_documentation_only_changes_skip_backend_tests(self):
+    def test_documentation_and_android_only_changes_skip_backend_tests(self):
         for event in ['pull_request', 'push']:
             self.assertEqual(policy.select_backend(event, [
                 'docs/plans/web-app/plan.md', 'docs/plans/README.md', 'README.md',
                 'AGENTS.md', '.agents/skills/codex-gate/SKILL.md',
+                'android/app/src/main/java/com/nmarkspdx/tresfort/MainActivity.kt',
+                'android/core/src/main/kotlin/com/nmarkspdx/tresfort/recorder/Run.kt',
             ]), 'skip')
             for path in ['src/db.ts', 'test/api.test.ts', 'migrations/0059_x.sql',
                          'package.json', 'ios/TresFort/App.swift', '.github/workflows/ci.yml',
                          'scripts/ci-ios-scope.py', 'new-tool.conf']:
-                self.assertEqual(policy.select_backend(event, ['docs/note.md', path]), 'run')
+                self.assertEqual(policy.select_backend(event, ['docs/note.md', 'android/README.md', path]), 'run')
         for event in ['schedule', 'workflow_dispatch']:
             self.assertEqual(policy.suite_for_checkout(event, select=policy.select_backend), 'run')
         self.assertEqual(policy.suite_for_checkout('push', '0' * 40, policy.select_backend), 'run')
-        with patch.object(policy.subprocess, 'check_output', return_value=b'docs/a.md\0') as diff:
+        with patch.object(policy.subprocess, 'check_output', return_value=b'android/core/Run.kt\0docs/a.md\0') as diff:
             self.assertEqual(policy.suite_for_checkout(
                 'pull_request', select=policy.select_backend), 'skip')
             diff.assert_called_once()

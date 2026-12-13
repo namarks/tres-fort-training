@@ -33,9 +33,10 @@ def select_suite(event, paths=()):
 
     def unrelated(path):
         return (
-            # The iOS build copies only ios/; the web app, marketing site and
-            # Claude plugin are never compiled or tested by the iOS jobs.
-            path.startswith(('src/', 'migrations/', 'docs/', 'web/', 'website/', 'plugins/'))
+            # The iOS build copies only ios/; the backend, web app, marketing
+            # site, Claude plugin and Android app are never compiled or tested
+            # by the iOS jobs.
+            path.startswith(('src/', 'migrations/', 'docs/', 'web/', 'website/', 'plugins/', 'android/'))
             or (path.startswith('test/') and path.endswith('.test.ts'))
             or path in ('README.md', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'tsconfig.json',
                         'vitest.config.ts', 'wrangler.jsonc')
@@ -47,16 +48,17 @@ def select_suite(event, paths=()):
 
 
 def select_backend(event, paths=()):
-    """Backend tests run unless every changed path is documentation."""
+    """Backend tests run unless every changed path is documentation or Android-only."""
     if event in ('schedule', 'workflow_dispatch'):
         return 'run'
     if event not in ('pull_request', 'push'):
         raise ValueError('Unsupported CI event: ' + event)
-    # The plan graph check still validates docs/plans on every run. Nothing
-    # the backend jobs build or test reads Markdown or docs/.
-    def documentation(path):
-        return path.startswith('docs/') or path.endswith('.md')
-    return 'skip' if paths and all(documentation(path) for path in paths) else 'run'
+    # The plan graph check still validates docs/plans on every run, and the
+    # Android job builds and tests android/. Nothing the backend jobs build or
+    # test reads Markdown, docs/, or android/.
+    def unrelated(path):
+        return path.startswith(('docs/', 'android/')) or path.endswith('.md')
+    return 'skip' if paths and all(unrelated(path) for path in paths) else 'run'
 
 
 def suite_for_checkout(event, before=None, select=select_suite):
