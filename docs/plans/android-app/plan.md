@@ -1,6 +1,6 @@
 # Tres Fort on Android
 
-Slug: android-app · Status: active · Updated: 2026-12-02 · Theme: platform
+Slug: android-app · Status: gated · Updated: 2026-12-12 · Theme: platform
 
 ## Goal
 
@@ -117,6 +117,10 @@ build and test it; no Mac or self-hosted runner is involved.
   - A new CI check, `Android build + tests`, runs on a hosted Linux runner:
     lint, unit tests (including the shared rule fixtures) and a debug
     build. An emulator smoke journey joins the nightly release check.
+    Merged [PR #64](https://github.com/namarks/tres-fort-training/pull/64)
+    (2026-12-12) updated `scripts/ci-ios-scope.py` so `android/`-only PRs skip
+    the iOS smoke and backend Vitest shards while keeping `plan graph` and
+    `Android build + tests`.
 - [ ] **P3 — Lifting on Android**
   - PR #48 wired the lifting runner, persisted UUID outbox, exact-slot
     recovery and rest notifications, verified across process restarts on the
@@ -187,6 +191,14 @@ build and test it; no Mac or self-hosted runner is involved.
     rows via AndroidKeyStore AES-GCM (`SessionStorage`), and rebuilt
     `RunRecorderScreen` with Look C's navy live HUD, 52sp JetBrains Mono clock,
     step cue card, live recovery HR, and splits.
+  - Merged [PR #62](https://github.com/namarks/tres-fort-training/pull/62)
+    (2026-12-12) brought iOS run-recorder parity (PRs #56 and #57):
+    25 Hz `TYPE_LINEAR_ACCELERATION` motion-backed auto-pause (`RunAutoPause`)
+    with quiet-pause holding and bounded 6s cadence fallback, unit-aware spoken
+    splits (`RunSplits`, Miles/Kilometers selector), fresh 30-second rolling
+    current pace in the HUD, and ongoing notification priority (current pace
+    for freestyle, remaining time/distance for planned steps, frozen clock
+    while paused) with permit-guarded Pause/Resume actions.
   - Remaining for P6: real-device GPS, Doze, and Bluetooth heart-rate strap
     verification with the screen locked on a personal Android phone.
   - A foreground location service (Kotlin, independent of the screen)
@@ -225,11 +237,17 @@ build and test it; no Mac or self-hosted runner is involved.
     including local AAB signing and verification, store copy and data flows for
     the Play declarations. The listing and release tracks await owner setup,
     signed-candidate evidence and permission to upload.
-  - The owner sets up a Google Play developer account, personal or
-    organization (see notes).
-  - Internal testing, then a closed test, then production, each upload on
-    the owner's own written go-ahead. Store listing, Data safety answers,
-    the Health Connect permissions declaration, foreground service
+  - Owner decision, 2026-12-12: wait to create `com.nmarkspdx.tresfort` on
+    Google Play under an **Organization** developer account in 2027 (once the
+    company entity and D-U-N-S number are ready) rather than publishing through
+    a personal account first, skipping the 12-tester × 14-day closed-testing
+    gate and avoiding a later app transfer. Google Cloud OAuth clients (web and
+    device-test Android) are already configured, and CI builds an installable
+    device-test APK (`tres-fort-android-device-test`) for any earlier hardware
+    checks.
+  - Internal testing, then production (or a closed test if desired), each
+    upload on the owner's own written go-ahead. Store listing, Data safety
+    answers, the Health Connect permissions declaration, foreground service
     declarations and the privacy page updated for Android.
 
 ## Execution frontier
@@ -258,13 +276,14 @@ need P2's sign-in, sync and local store.
 
 ## Next step
 
-**Now (@owner):** Complete Google Play Console developer account signup, create
-`com.nmarkspdx.tresfort` with Play App Signing, register Play's app-signing
-SHA-1 in Google Cloud and SHA-256 in `ANDROID_CERT_SHA256`, then build and
-upload the first signed `.aab` (`android/release/build-bundle.sh`) to **Internal
-testing** to run the remaining real-phone hardware checks (Health Connect
-permissions/routes, locked-screen rest alerts, outdoor GPS/Doze + BLE strap,
-and Play-signed App Links) before Closed testing and Production.
+**Now (@owner, held for 2027):** Once the 2027 company entity and D-U-N-S
+number are ready, set up the **Organization** Google Play Console account,
+create `com.nmarkspdx.tresfort` with Play App Signing, register Play's
+app-signing SHA-1 in Google Cloud and SHA-256 in `ANDROID_CERT_SHA256`, then
+build and upload the first signed `.aab` (`android/release/build-bundle.sh`) to
+**Internal testing** to run the remaining real-phone hardware checks (Health
+Connect permissions/routes, locked-screen rest alerts, outdoor GPS/Doze + BLE
+strap, and Play-signed App Links) before Production.
 
 ## Notes / open questions
 
