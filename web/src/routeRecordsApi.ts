@@ -67,9 +67,10 @@ export type CreateRouteRecord = RouteCourseSelection & {
 };
 const coursePath = (id: string) => `/api/route-records/${encodeURIComponent(id)}`;
 const groupPath = (id: string, groupId: string) => `${coursePath(id)}/groups/${encodeURIComponent(groupId)}`;
-export const fetchRouteEvidence = (activityId: string, accountId: string) =>
-  request<RouteEvidence>('GET', `/api/activities/${encodeURIComponent(activityId)}/route-record-evidence`, undefined, accountId);
-export const fetchRouteRecords = (accountId: string, cursor?: string) => request<{ courses: SavedRoute[]; next_cursor: string | null }>('GET', `/api/route-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, undefined, accountId);
+export const fetchRouteEvidence = (activityId: string, accountId: string, signal?: AbortSignal) =>
+  request<RouteEvidence>('GET', `/api/activities/${encodeURIComponent(activityId)}/route-record-evidence`, undefined, accountId, signal);
+export const fetchRouteRecords = (accountId: string, cursor?: string, signal?: AbortSignal) =>
+  request<{ courses: SavedRoute[]; next_cursor: string | null }>('GET', `/api/route-records${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, undefined, accountId, signal);
 export const fetchRouteRecord = (id: string, accountId: string) => request<RouteRecordDetail>('GET', coursePath(id), undefined, accountId);
 export async function createRouteRecord(body: CreateRouteRecord, accountId: string): Promise<SavedRoute> {
   const receipt = await request<{ course: SavedRoute }>('POST', '/api/route-records', body, accountId);
