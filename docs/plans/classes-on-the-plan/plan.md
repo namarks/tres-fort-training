@@ -5,81 +5,97 @@ Slug: classes-on-the-plan · Status: active · Updated: 2026-12-13 · Theme: con
 ## Goal
 
 A member who takes yoga, pilates, barre, spin or any other studio class sees
-it on their Tres Fort plan before it happens and as done afterwards,
-whichever studio and booking app they use, without an AI coach. Done means:
+it on their Tres Fort plan before it happens and as done afterwards, without
+keeping anything up to date by hand and without an AI coach. Booking stays
+in the studio's own app; Tres Fort picks up what that app already leaves
+behind. Done means:
 
-- a member can add a class in a few taps (date, start time, length, sport,
-  optional studio name), once or every week, and Today, the week and the
-  calendar show it like any other planned activity;
-- a class is marked done when a workout of that sport is recorded that day
-  (Apple Health, Garmin, `.fit`, WHOOP) or with one tap, and its load comes
-  from that workout or the member's effort rating;
-- on iPhone, and later Android, classes the member's booking app or
-  confirmation email put in the phone's calendar are offered as one-tap
-  suggestions, and a moved or cancelled class follows its calendar event;
-  and
-- where a booking platform agrees in writing to an official connection,
-  completed classes from that platform arrive on their own.
+- after a one-time setup, every class the member books shows on Today, the
+  week and the calendar on its own, because the booking app or its
+  confirmation email puts it in the phone's calendar and Tres Fort reads it
+  from there; a moved class moves and a cancelled one disappears;
+- a class is marked done on its own when a workout of that sport is
+  recorded around its time (Apple Health, Garmin, `.fit`, WHOOP), with that
+  workout's load; a class with no recorded workout asks one tap, "Went" or
+  "Missed";
+- the same works on Android, and where a booking platform agrees in writing
+  to an official connection, its completed classes arrive directly; and
+- a member whose bookings never reach a calendar can still add a class by
+  hand, as the fallback.
 
 The owner asked on 2026-12-13 whether Tres Fort could connect to studio
-booking software such as Mindbody and Momence. Research the same day found
-that neither offers a member login that shows upcoming classes at every
-studio: Mindbody's Consumer API returns only past visits (at most three
-months back, a day after consent) and its API terms forbid keeping its data
-longer than 48 hours or showing it with other companies' data for a
-commercial purpose; Momence's Member API has upcoming bookings but every
-login belongs to one studio. The owner chose "Add a class, then calendar"
-and asked to pursue an official connection in parallel, with completed
-classes as its first step.
+booking software such as Mindbody and Momence, and later that day said it
+isn't realistic for members to keep their plan updated in Tres Fort, so the
+plan leans on automatic routes. Research that day found that neither
+platform offers a member login that shows upcoming classes at every studio:
+Mindbody's Consumer API returns only past visits (at most three months back,
+a day after consent) and its API terms forbid keeping its data longer than
+48 hours or showing it with other companies' data for a commercial purpose;
+Momence's Member API has upcoming bookings but every login belongs to one
+studio. The phone's calendar and the member's watch already sit between
+every booking app and the member, so they are the automatic routes. The
+owner also asked to pursue an official connection in parallel, starting
+with completed classes.
 
 ## Phases
 
-- [ ] **P0 — Add a class**
-  - A class is an activity (a workout with no exercises) on a date with a
-    start time, length, sport (`src/sports.ts`) and optional studio name,
-    kept in Tres Fort. A weekly class uses the weekly schedule and its
-    existing reminder times (`schedule.times`); a one-off class is pinned
-    to its date like a one-time workout. A one-off date has no time of day
-    today, so this needs one small migration.
-  - Today, the week and the calendar show the class with its time and
-    studio. It counts as done when a workout of its sport is recorded that
-    day, whatever the watch called it (the sport-activities P0 rule), or
-    with one tap, which keeps a hand-logged session with time and effort
-    (coordinated with sport-activities P3).
-  - The iPhone, web and Android apps, REST and a coach tool all add, move
-    and remove classes, so the coach and the app stay at parity.
-  - Design first: quick HTML mocks from the mock kit
-    (`docs/DESIGN-SYSTEM.md`) for the owner to pick from, then simulator
-    screenshots of the picked option.
-- [ ] **P1 — Calendar suggestions on iPhone**
-  - Opt-in Calendar access (iOS 17 and later asks for full access to read
-    existing events). The member chooses which calendars to watch, or lets
-    the app spot class words (yoga, pilates, barre, reformer, spin and the
-    sport names). Matching runs on the phone; only a class the member
-    accepts leaves it.
-  - Each suggestion is one tap to add as a P0 class. The app remembers the
-    calendar event, so a moved class moves, a cancelled one is offered for
-    removal, and a declined suggestion stays declined.
-  - Needs the owner's go-ahead for the new permission, its purpose text and
-    any App Store privacy answer it changes.
-  - Before building, check one real Mindbody, Momence and ClassPass booking
-    each: does the class reach the iPhone's calendar by an app setting or an
-    emailed invite?
-- [ ] **P2 — Calendar suggestions on Android**
+- [ ] **P0 — Booked classes from the iPhone calendar, automatically**
+  - First, check one real Mindbody, Momence and ClassPass booking each: does
+    the class reach the iPhone's calendar with no extra step (an app
+    setting, or a confirmation email that Gmail or Apple Mail turns into an
+    event), and what do the events look like (title, location, calendar)?
+    The answer decides the default setup and is recorded here.
+  - One-time setup: the member allows Calendar access (iOS 17 and later
+    asks for full access to read existing events), and the app shows the
+    classes it found in the coming weeks, grouped by studio or calendar.
+    The member confirms which sources are classes (a booking app's
+    calendar, a studio name, class words such as yoga, pilates, barre,
+    reformer or spin). From then on every new matching event is added to
+    the plan automatically, with no tap; the member can turn a source off
+    or remove one class.
+  - Matching runs on the phone; only matched events leave it, as a class
+    (date, start time, length, sport from `src/sports.ts`, studio from the
+    event's title or location) tied to its calendar event, so a moved class
+    moves and a cancelled one is removed on the next read. Classes are
+    one-off entries on their dates and never change the weekly schedule.
+    The class is stored on the server, so the web, Android and coach tools
+    see it; a one-off date has no time of day today, so this needs one
+    small migration.
+  - Gated on the owner's go-ahead for the new permission, its purpose text
+    and any App Store privacy answer it changes. Design first: mocks of the
+    setup and of a class row on Today, from the mock kit
+    (`docs/DESIGN-SYSTEM.md`), for the owner to pick from.
+- [ ] **P1 — Finished classes marked done automatically**
+  - A workout of the class's sport that starts within the class's window
+    (from Apple Health, Garmin, `.fit` or WHOOP) marks the class done and
+    gives it that workout's load; the watch's naming doesn't matter (the
+    sport-activities P0 rule). Yoga and pilates already arrive as those
+    sports today.
+  - A class whose time has passed with no matching workout asks once on
+    Today, "Went" or "Missed"; "Went" keeps a hand-logged session with the
+    class's length and an optional effort rating (coordinated with
+    sport-activities P3). A yoga or pilates workout with no class on the
+    plan still shows as done, as any unplanned activity does.
+- [ ] **P2 — Booked classes from the Android calendar**
   - The same rules through Android's calendar provider, in the Kotlin app.
-- [ ] **P3 — Completed classes from an official connection**
+- [ ] **P3 — Add a class by hand (fallback)**
+  - For bookings that never reach a calendar: a quick "Add a class" (date,
+    time, length, sport, studio, optional weekly repeat using the weekly
+    schedule's reminder times) in the iPhone, web and Android apps, REST
+    and a coach tool, so it works without AI. Shares P0's class record.
+- [ ] **P4 — Completed classes from an official connection**
   - First candidate: Mindbody's Consumer API. A member connects their
     Mindbody account (OAuth, `PG.ConsumerActivity.Api.Read`), and verified
-    visits arrive as completed classes with the studio's name, matched to a
-    planned P0 class or added as a done activity, never as a load (visits
-    carry no length or heart rate).
+    visits confirm classes as attended, with the studio's name, or add them
+    as done activities, never as a load (visits carry no length or heart
+    rate). This covers members who don't wear a watch to class.
   - Gated on Mindbody confirming in writing that Tres Fort may keep visits
     and show them with its other sources, Mindbody's go-live review (up to
     30 days), its consumer pricing, and the owner's go-ahead. Mindbody's
     branding rules apply to any page that shows the data.
   - Like WHOOP and Garmin, the provider's data stays out of group views and
     coach tools unless its terms allow them.
-- [ ] **P4 — Other booking platforms**
+- [ ] **P5 — Other booking platforms**
   - Momence (one studio per login today), ClassPass (partner-only Inventory
     API) or others, each only after the platform offers a member-side,
     multi-studio connection whose terms fit, and the owner chooses it.
@@ -87,25 +103,25 @@ classes as its first step.
 ## Execution frontier
 
 - P0
-- P3
+- P4
 
 ## Dependencies
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
-| P0 | coordinates_with | plan:sport-activities#P3 | Marking a class done by hand keeps the same hand-logged session P3 defines; whichever lands first builds it for both. |
-| P1 | gated_by | external:owner-new-calendar-permission | Reading the phone's calendar is a new permission and may change the App Store privacy answers. |
-| P3 | gated_by | external:mindbody-written-approval | Mindbody's API terms bar caching beyond 48 hours and combining its data with other sources without its agreement. |
+| P0 | gated_by | external:owner-new-calendar-permission | Reading the phone's calendar is a new permission and may change the App Store privacy answers. |
+| P1 | coordinates_with | plan:sport-activities#P3 | "Went" keeps the same hand-logged session P3 defines; whichever lands first builds it for both. |
+| P4 | gated_by | external:mindbody-written-approval | Mindbody's API terms bar caching beyond 48 hours and combining its data with other sources without its agreement. |
 
 ## Next step
 
-**Now (@agent):** P0's mocks: an "Add a class" sheet from Today and the
-week, and a class row before and after it's done, in light and dark, for
-the owner to pick from.
+**Now (@agent):** P0's booking check (needs one real booking in each app,
+or the owner's help with one) and mocks of the calendar setup and a class
+row on Today, in light and dark, for the owner to pick from.
 **Owner:** send the outreach notes drafted in the 2026-12-13 thread to
 Mindbody API Support (Consumer API: may Tres Fort store visits and show
 them with other sources, and what does it cost) and to Momence (is there a
-partner or multi-studio member connection). P3 starts only on a written
+partner or multi-studio member connection). P4 starts only on a written
 yes.
 
 ## Notes / open questions
@@ -113,6 +129,6 @@ yes.
 - Forwarded confirmation emails, read by a Cloudflare email Worker, could
   reach studios whose booking apps don't write to the calendar. Not
   planned: every platform's email differs and it means handling members'
-  email. Revisit only if P1 falls short.
+  email. Revisit only if P0 falls short.
 - Where this sits against the earlier integration order (Strong/Hevy CSV,
   then Polar/COROS) is the owner's call.
