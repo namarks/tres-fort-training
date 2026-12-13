@@ -1,6 +1,6 @@
 # First App Store Submission
 
-Slug: app-store-submission · Status: active · Updated: 2026-11-23 · Theme: release
+Slug: app-store-submission · Status: active · Updated: 2026-12-13 · Theme: release
 
 ## Goal
 
@@ -147,6 +147,14 @@ needs these changes in the App Store build:
 - update the App Store privacy answers for what 1.2 adds (WHOOP, swim
   strokes and Apple Watch's effort score, Garmin if shown)
 - add a recorder screenshot
+- use the listing the owner chose on 2026-12-13 (option A): name
+  "Très Fort: Training Planner", subtitle "Lift, run & ride on one plan"
+  and the new keywords, kept in `ios/fastlane/metadata/en-US/` and checked
+  against Apple's limits by `test/app-store-metadata.test.py`. The promotional
+  text, a description that covers runs, rides and swims, What's New and the
+  screenshot order are drafts awaiting the owner's approval; the listing
+  names no Apple Watch (App Store builds leave it out), WHOOP (10-member cap)
+  or Garmin unless 1.2 shows it
 
 **Also:**
 - **WHOOP and Garmin betas (72, 73):** internal only, never for an App Store

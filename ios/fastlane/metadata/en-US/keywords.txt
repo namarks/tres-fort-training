@@ -1,0 +1,1 @@
+workout,strength,gym,log,tracker,running,cycling,swim,triathlon,hybrid,marathon,5k,interval,coach
