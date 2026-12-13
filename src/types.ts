@@ -34,6 +34,13 @@ export interface Env {
   APPLE_KEY_ID?: string;
   /** PKCS#8 EC private signing key (`wrangler secret put`; never committed). */
   APPLE_PRIVATE_KEY?: string;
+  /**
+   * APNs token-signing key id and PKCS#8 private key (`wrangler secret put`;
+   * never committed). With APPLE_TEAM_ID and APPLE_BUNDLE_ID they let the
+   * Worker send push notifications (src/apns.ts); unset leaves push dormant.
+   */
+  APNS_KEY_ID?: string;
+  APNS_PRIVATE_KEY?: string;
   APP_JWT_SECRET: string;
   /** Base64-encoded 32-byte AES-GCM key; stored only as a Worker secret. */
   CREDENTIAL_ENCRYPTION_KEY?: string;

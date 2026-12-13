@@ -11,6 +11,8 @@ import { ownerDiagnosticsRoutes } from './diagnostics';
 import { routeRecordRoutes } from './routeRecords';
 import { PROBLEM_REPORT_LIMITS, parseProblemReport, screenshotType } from '../problemReports';
 import { submitProblemReport } from '../db';
+import { countPushTokens, registerPushToken, sendPushNotification, unregisterPushToken } from '../db';
+import { apnsConfig, isDeviceToken } from '../apns';
 import { garminStartAvailable } from '../garmin';
 import { planForCapabilities, readCapabilities } from '../exerciseGroupViews';
 import { isEffort, type Sample } from '../trainingLoad';
@@ -2289,6 +2291,52 @@ apiRoutes.patch('/me/health-sharing', async (c) => {
   const b = await c.req.json<{ enabled?: unknown }>();
   if (typeof b.enabled !== 'boolean') return c.json({ error: 'invalid_enabled' }, 400);
   return c.json(await setHealthActivitySharing(c.env.DB, c.get('userId'), b.enabled));
+});
+
+// Push notifications (accountability-buddies P0). The app registers its APNs
+// device token for this account and app session; sign-out removes it.
+apiRoutes.put('/me/push-token', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const b = await c.req.json<{ token?: unknown; environment?: unknown }>().catch(() => null);
+  if (!b || !isDeviceToken(b.token)) return c.json({ error: 'invalid_token' }, 400);
+  if (b.environment !== 'production' && b.environment !== 'sandbox') {
+    return c.json({ error: 'invalid_environment' }, 400);
+  }
+  const result = await registerPushToken(c.env.DB, c.get('userId'), c.get('appSessionId'), b.token, b.environment);
+  if (!result.ok) return c.json({ error: 'session_revoked' }, 401);
+  return c.json(result);
+});
+
+apiRoutes.delete('/me/push-token', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const b = await c.req.json<{ token?: unknown }>().catch(() => null);
+  if (!b || !isDeviceToken(b.token)) return c.json({ error: 'invalid_token' }, 400);
+  return c.json(await unregisterPushToken(c.env.DB, c.get('userId'), b.token));
+});
+
+// GET: whether the server can push and how many of this account's devices
+// it knows. POST: a test notification to the caller's own devices, at most
+// one per ten minutes, sent at any hour because the member asked for it.
+apiRoutes.get('/me/push', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    enabled: apnsConfig(c.env) !== null,
+    devices: await countPushTokens(c.env.DB, c.get('userId')),
+  });
+});
+
+apiRoutes.post('/me/push/test', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const userId = c.get('userId');
+  const bucket = Math.floor(Date.now() / 600_000);
+  const result = await sendPushNotification(c.env.DB, { config: apnsConfig(c.env) }, {
+    recipientId: userId,
+    kind: 'test',
+    dedupeKey: `test:${userId}:${bucket}`,
+    respectQuietHours: false,
+    message: { alert: { title: 'Notifications are on', body: 'Tres Fort can reach this device.' } },
+  });
+  return c.json(result);
 });
 
 // GET /api/me — account/setup snapshot for the iOS Profile tab. Read-only;

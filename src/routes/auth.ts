@@ -603,6 +603,7 @@ export function createAuthRoutes(
   });
 
   routes.post('/logout', requireAppJwt, async (c) => {
+    // Revocation also removes the session's push devices in the same batch.
     await revokeAppSession(c.env.DB, c.get('userId'), c.get('appSessionId'), c.get('appSessionExpiresAt'));
     c.header('Cache-Control', 'no-store');
     return c.json({ ok: true });

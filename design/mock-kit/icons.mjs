@@ -39,6 +39,13 @@ const P = {
   'text.bubble': '<path d="M4 5h16v11H9l-4 3v-3H4z"/><path d="M8 9h8M8 12h5"/>',
   'checkmark.shield': '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   'arrow.up.right.square': '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M10 14l5-5M10.5 9H15v4.5"/>',
+  'bell': '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  'bolt': '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
+  'hand.thumbsup': '<path d="M7 11v9H4v-9zM7 11l4-7.5c1.5 0 2.5 1 2.2 2.6L12.7 9H18a2 2 0 0 1 2 2.3l-1.2 6.5a2.6 2.6 0 0 1-2.6 2.2H7"/>',
+  'message': '<path d="M4 5.5h16v11H10l-4 3.5v-3.5H4z"/>',
+  'person.badge.plus': '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.6 3.2-5.5 6.5-5.5 1.3 0 2.5.3 3.5.9M18.5 13.5v6M15.5 16.5h6"/>',
+  'paperplane': '<path d="M3.5 11.5l17-7.5-6 17-3-7z"/><path d="M11.5 14l9-10"/>',
+  'figure.2': '<circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><path d="M8 8v6M16 8v6M5 11l3-1 3 1M13 11l3-1 3 1M6 21l2-7 2 7M14 21l2-7 2 7"/>',
   'chevron.up.chevron.down': '<path d="M8 9l4-4 4 4M8 15l4 4 4-4"/>',
 };
 export function icon(name, size = 20, weight = 1.9) {
