@@ -272,4 +272,16 @@ describe('sendPushNotification', () => {
     resetApnsProviderTokenForTests();
     expect(await sendPushNotification(env.DB, { config, fetcher: stub.fetcher, now: MIDDAY_PACIFIC }, req)).toEqual({ status: 'sent', devices: 1 });
   });
+
+  it('never resends after a connection error, since the push may have arrived', async () => {
+    await addUser('push-unknown', 'UTC');
+    await addToken('push-unknown', TOKEN_A);
+    const req = { recipientId: 'push-unknown', kind: 'x', dedupeKey: 'unknown', message };
+    const broken = async () => { throw new Error('connection reset'); };
+    expect(await sendPushNotification(env.DB, { config, fetcher: broken, now: MIDDAY_PACIFIC }, req)).toEqual({ status: 'uncertain', devices: 0 });
+    const stub = stubFetcher([ok]);
+    expect(await sendPushNotification(env.DB, { config, fetcher: stub.fetcher, now: MIDDAY_PACIFIC }, req)).toEqual({ status: 'duplicate', devices: 0 });
+    expect(stub.calls).toHaveLength(0);
+    expect(await tokensFor('push-unknown')).toEqual([TOKEN_A]);
+  });
 });

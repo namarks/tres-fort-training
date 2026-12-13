@@ -20,7 +20,7 @@ export const MAX_PUSH_TOKENS_PER_USER = 10;
 /** No push to a member's devices from 9 PM until 7 AM their time. */
 export const QUIET_HOURS = { start: 21, end: 7 } as const;
 
-export type PushSendStatus = 'sent' | 'duplicate' | 'quiet' | 'disabled' | 'no_device' | 'failed';
+export type PushSendStatus = 'sent' | 'duplicate' | 'quiet' | 'disabled' | 'no_device' | 'failed' | 'uncertain';
 
 export interface PushSendRequest {
   recipientId: string;
@@ -163,14 +163,19 @@ export async function sendPushNotification(db: D1Database, deps: PushDeps, req: 
   }
   let delivered = 0;
   let retriable = false;
+  let maybeDelivered = false;
   const dead: string[] = [];
   for (const row of tokens.results) {
     const result = await sendApns(deps.config, row.environment, row.token, req.message, deps.fetcher);
     if (result.ok) delivered += 1;
     else if (result.reason === 'token_invalid') dead.push(row.token);
     else if (result.reason === 'unavailable') retriable = true;
+    else if (result.reason === 'unknown') maybeDelivered = true;
   }
-  const status: PushSendStatus = delivered > 0 ? 'sent' : retriable ? 'failed' : 'no_device';
+  // 'failed' is the only reclaimable status, so a send that may have
+  // reached a device is never marked failed.
+  const status: PushSendStatus =
+    delivered > 0 ? 'sent' : maybeDelivered ? 'uncertain' : retriable ? 'failed' : 'no_device';
   const writes = [
     db
       .prepare('UPDATE notification_log SET status = ?2, devices = ?3, updated_at = ?4 WHERE dedupe_key = ?1')

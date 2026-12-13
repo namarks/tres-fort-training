@@ -38,7 +38,7 @@ export interface ApnsMessage {
 /** What one send did to one device token. */
 export type ApnsResult =
   | { ok: true }
-  | { ok: false; reason: 'token_invalid' | 'rejected' | 'unavailable'; status?: number; apnsReason?: string };
+  | { ok: false; reason: 'token_invalid' | 'rejected' | 'unavailable' | 'unknown'; status?: number; apnsReason?: string };
 
 export type ApnsFetcher = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -124,7 +124,9 @@ export async function sendApns(
       body: apnsPayload(message),
     });
   } catch {
-    return { ok: false, reason: 'unavailable' };
+    // The request may have reached Apple before the connection failed, so
+    // whether it was delivered is unknown; callers must not resend it.
+    return { ok: false, reason: 'unknown' };
   }
   if (response.status === 200) return { ok: true };
   const apnsReason = await response

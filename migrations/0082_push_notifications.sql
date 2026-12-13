@@ -9,7 +9,9 @@
 --
 -- notification_log: one row per notification the Worker decided to send,
 -- keyed by a caller-chosen dedupe key, so a cron retry or a repeated rule
--- never notifies twice. Holds no message text.
+-- never notifies twice. Only 'failed' (APNs answered that it could not take
+-- the request) may be claimed again; 'uncertain' (the connection broke, so
+-- the push may have arrived) may not. Holds no message text.
 CREATE TABLE push_tokens (
   token TEXT PRIMARY KEY CHECK (length(token) BETWEEN 64 AND 200),
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -25,7 +27,7 @@ CREATE TABLE notification_log (
   dedupe_key TEXT PRIMARY KEY,
   recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   kind TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('sending', 'sent', 'no_device', 'failed')),
+  status TEXT NOT NULL CHECK (status IN ('sending', 'sent', 'uncertain', 'no_device', 'failed')),
   devices INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
