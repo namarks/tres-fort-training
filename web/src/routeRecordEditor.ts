@@ -32,16 +32,17 @@ export function loopDirection(points: readonly LatLon[]): 'Clockwise' | 'Counter
   return area < 0 ? 'Clockwise' : 'Counterclockwise';
 }
 
-export function suggestedCourseName(course: RouteCourseGeometry) {
-  if (course.kind === 'loop') return loopDirection(course.points) + ' loop';
+export function courseDirection(course: RouteCourseGeometry) {
+  if (course.kind === 'loop') return loopDirection(course.points);
   const a = course.points[0]!, b = course.points.at(-1)!;
   const angle = Math.atan2(((b.lon - a.lon + 540) % 360 - 180) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat);
   const direction = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'];
-  return direction[(Math.round(angle / (Math.PI / 4)) + 8) % 8] + 'bound stretch';
+  return direction[(Math.round(angle / (Math.PI / 4)) + 8) % 8] + 'bound';
 }
 
-export function routeDistance(meters: number, miles: boolean): string {
-  return `${(meters / (miles ? 1609.344 : 1000)).toFixed(2)} ${miles ? 'mi' : 'km'}`;
+export function routeDistance(meters: number, miles: boolean, from?: number): string {
+  const value = (m: number) => (m / (miles ? 1609.344 : 1000)).toFixed(2);
+  return `${from === undefined ? '' : value(from) + '–'}${value(meters)} ${miles ? 'mi' : 'km'}`;
 }
 export function routeTime(ms: number): string {
   const seconds = Math.round(ms / 1000);
@@ -52,12 +53,12 @@ export function routeTime(ms: number): string {
 }
 
 /** Every path uses the same fit, so the selected stretch and markers stay aligned. */
-export function routeDrawing(points: readonly LatLon[], width = 640, height = 400) {
+export function routeDrawing(points: readonly LatLon[], width = 640, height = 400, padding = 32) {
   const lat = points.reduce((n, p) => n + p.lat, 0) / Math.max(1, points.length);
   const cosine = Math.cos(lat * Math.PI / 180);
   const xs = points.map(p => p.lon * cosine), ys = points.map(p => -p.lat);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const scale = Math.min((width - 64) / (maxX - minX || 1e-6), (height - 64) / (maxY - minY || 1e-6));
+  const scale = Math.min((width - padding * 2) / (maxX - minX || 1e-6), (height - padding * 2) / (maxY - minY || 1e-6));
   const project = (p: LatLon) => ({ x: width / 2 + (p.lon * cosine - (minX + maxX) / 2) * scale, y: height / 2 + (-p.lat - (minY + maxY) / 2) * scale });
   return { project, path: (line: readonly LatLon[]) => line.map((p, i) => { const q = project(p); return `${i ? 'L' : 'M'}${q.x.toFixed(2)},${q.y.toFixed(2)}`; }).join(' ') };
 }

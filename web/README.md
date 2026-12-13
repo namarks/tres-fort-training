@@ -64,7 +64,7 @@ only routed when `DEV_AUTH_SECRET` is set. Rebuild after changing `src/`.
 A run recorded in the iPhone app shows its route under the run in the day
 panel, on Apple Maps (MapKit JS), as in the app. The page asks the gateway for
 the site's MapKit JS token at `/maps/token` (signed-in pages of this site
-only) and loads MapKit JS from Apple only when a day with a route is opened.
+only) and loads MapKit JS from Apple for activity maps and segment review.
 Without a token, or when MapKit can't load or refuses the token, it draws the
 route's shape without a map.
 
@@ -81,6 +81,31 @@ For local development, a token whose websites include `localhost` can go in
 `web/.dev.vars` as `MAPKIT_TOKEN`. The content security policy in
 `public/_headers` allows Apple's map hosts (`*.apple-mapkit.com`),
 WebAssembly and inline styles, which MapKit JS adds to the page.
+
+### Suggested segments
+
+The suggestion cards use a local street layer from San Francisco Public Works,
+[Streets – Active and Retired](https://data.sf.gov/d/3psu-pn9h)
+([Open Data Commons Public Domain Dedication and License](https://opendatacommons.org/licenses/pddl/1-0/)).
+The 2026-12-12 extract includes active public street and park centerlines
+and their neighborhood labels. Coverage is limited to San Francisco and
+omits some paths. Neighborhoods are inferred from nearby streets.
+
+The search worker loads a single static asset from the website when a
+suggestion is in range. Drawing and matching happen in the browser. No route
+points go to a geocoder or tile service for these cards. Outside coverage or
+if the asset is unavailable, the preview uses the route outline and source
+activity. A suggested place name is editable before saving.
+
+To refresh from the repository root, download the public rows to a temporary
+file, run the generator and inspect the resulting change before committing.
+
+```sh
+streets=$(mktemp)
+curl -fsSL --compressed 'https://data.sf.gov/resource/3psu-pn9h.json?$select=streetname_gc,nhood,layer,line&$where=active=true&$order=cnn&$limit=50000' -o "$streets"
+node scripts/build-segment-streets.mjs "$streets"
+rm "$streets"
+```
 
 ## Deploying
 
