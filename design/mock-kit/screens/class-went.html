@@ -1,0 +1,26 @@
+<!-- Classes on the plan P1 proposal (not built): the morning after a class with no recorded workout, Today asks once, Went or Missed. Went keeps the class's length and offers an effort rating; Missed counts it as missed like any planned workout. Studios and classes are fictional. -->
+<style>
+.ask { display: flex; gap: 8px; margin-top: 10px; }
+.ask span { min-height: 36px; padding: 0 16px; border-radius: 18px; display: inline-flex; align-items: center; font-size: 15px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+</style>
+{{status}}
+<div class="nav-inline"><span></span><span class="title">Today</span><span style="justify-self:end" class="glass-btn"><i data-icon="plus" data-size="22" data-weight="2"></i></span></div>
+<div class="scroll" style="padding:8px 16px 0">
+  <div class="sec-head"><span class="sec">Wed, Dec 17</span></div>
+  <div class="day-list" style="margin-top:4px">
+    <div class="r" style="min-height:96px;align-items:flex-start;padding-top:12px;padding-bottom:12px"><span class="g" style="color:var(--cat4);background:color-mix(in srgb,var(--cat4) 12%,transparent)"><i data-icon="figure.yoga" data-size="16" data-weight="2.2"></i></span><div style="min-width:0;flex:1"><div class="t">Vinyasa Flow, last night</div><div class="s">Juniper Yoga · nothing recorded. Did you go?</div><div class="ask"><span>Went</span><span>Missed</span></div></div></div>
+    <div class="r" style="min-height:60px"><span class="g"><i data-icon="moon.zzz" data-size="16" data-weight="2.2"></i></span><div style="min-width:0"><div class="t">Rest day</div><div class="s">Nothing planned today</div></div></div>
+    <div class="r" style="min-height:52px"><span class="g" style="background:none"><i data-icon="plus" data-size="18" data-weight="2.4"></i></span><div class="t" style="color:var(--accent)">Add to today</div></div>
+  </div>
+  <div class="sec-head" style="margin-top:24px"><span class="sec">This week</span><span class="sec-link">2 of 4 done <i data-icon="chevron.right" data-size="11" data-weight="3"></i></span></div>
+  <div class="week-chart" style="margin-top:8px">
+    <div><span class="tw"><i class="trained"></i></span><span class="l">M</span><span class="n">15</span></div>
+    <div><span class="tw"><i class="trained"></i></span><span class="l">T</span><span class="n">16</span></div>
+    <div class="now"><span class="tw"><i class="rest"></i></span><span class="l">W</span><span class="n">17</span></div>
+    <div><span class="tw"><i></i></span><span class="l">T</span><span class="n">18</span></div>
+    <div><span class="tw"><i class="rest"></i></span><span class="l">F</span><span class="n">19</span></div>
+    <div><span class="tw"><i></i></span><span class="l">S</span><span class="n">20</span></div>
+    <div><span class="tw"><i class="rest"></i></span><span class="l">S</span><span class="n">21</span></div>
+  </div>
+</div>
+{{tabbar:today}}

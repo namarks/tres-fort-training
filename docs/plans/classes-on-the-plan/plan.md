@@ -116,8 +116,9 @@ with completed classes.
 ## Next step
 
 **Now (@agent):** P0's booking check (needs one real booking in each app,
-or the owner's help with one) and mocks of the calendar setup and a class
-row on Today, in light and dark, for the owner to pick from.
+or the owner's help with one). Mocks of the calendar setup, a class on
+Today and the morning-after Went or Missed are in
+`design/mock-kit/screens/class-*.html`, waiting on the owner's review.
 **Owner:** send the outreach notes drafted in the 2026-12-13 thread to
 Mindbody API Support (Consumer API: may Tres Fort store visits and show
 them with other sources, and what does it cost) and to Momence (is there a

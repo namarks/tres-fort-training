@@ -64,6 +64,21 @@ and `buddy-c-chat` (C, alerts plus chat).
 node design/mock-kit/render.mjs --screens buddy-setup,buddy-a-lock,buddy-a-card,buddy-b-lock,buddy-b-card,buddy-b-today,buddy-c-chat
 ```
 
+## Classes on the plan
+
+`screens/class-*.html` are proposals for the
+[classes on the plan](../../docs/plans/classes-on-the-plan/plan.md) plan,
+not built, with fictional studios: `class-setup` (the one-time setup after
+allowing Calendar access, classes found grouped by studio),
+`class-today` (a morning class marked done from the watch and an evening
+class from the calendar up next, with booked classes in Coming up) and
+`class-went` (the morning after a class with nothing recorded: Went or
+Missed). `icons.mjs` adds `figure.yoga` and `figure.pilates` for them.
+
+```bash
+node design/mock-kit/render.mjs --screens class-setup,class-today,class-went
+```
+
 ## Apple Watch screens
 
 `node design/mock-kit/watch.mjs` draws the Watch app's screens at 208 x 248

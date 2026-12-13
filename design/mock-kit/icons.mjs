@@ -10,6 +10,8 @@ const P = {
   'figure.run': '<circle cx="14" cy="4.5" r="2"/><path d="M7 21l3-6 3 2 1 5M10 15l1-5 4 2 3-1M11 10l-3 1-2 3"/>',
   'figure.walk': '<circle cx="13" cy="4.5" r="2"/><path d="M9 21l2-6 3 3v3M11 15l1-6 3 3 3 1M12 9l-3 2-1 3"/>',
   'bicycle': '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l3 7M9 6h3"/>',
+  'figure.yoga': '<circle cx="12" cy="4.5" r="2"/><path d="M12 7v7M5 9l7 2 7-2M12 14l-4 7M12 14l3 3-3 1"/>',
+  'figure.pilates': '<circle cx="5" cy="13" r="2"/><path d="M7 14h8l4-6M3 19h18M11 14l1 5"/>',
   'figure.soccer': '<circle cx="12" cy="12" r="8"/><path d="M12 8l3 2-1 4h-4l-1-4z"/>',
   'square.and.pencil': '<path d="M4 20l4-1 11-11-3-3L5 16z"/>',
   'list.bullet.clipboard': '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 11h7M8.5 15h7"/>',
