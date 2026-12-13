@@ -123,6 +123,9 @@ final class SyncModel: ObservableObject {
     /// once the server acknowledged it. The tab shell counts it toward asking
     /// for an App Store rating.
     var onWorkoutFinished: (@MainActor (String) -> Void)?
+    /// Workouts a recorded run fed. The run already counted toward the
+    /// rating prompt when the recorder kept it, so their finish doesn't.
+    private var recordedRunScopes: Set<WorkoutSessionScope> = []
     var isPartnerWorkout: Bool { !partnerContinuingAlone && (partnerReserved || partnerControl != nil || todaySession?.partner_workout_id != nil) }
     @Published var running = false
     @Published var finished = false
@@ -3431,10 +3434,13 @@ final class SyncModel: ObservableObject {
                 }
                 if applied, intent.workoutScope == currentWorkoutScope {
                     stopRunnerAfterTerminalAck()
-                    onWorkoutFinished?(intent.date)
+                    if recordedRunScopes.remove(intent.workoutScope) == nil {
+                        onWorkoutFinished?(intent.date)
+                    }
                 }
             case .discard:
                 summaryRevision &+= 1
+                recordedRunScopes.remove(intent.workoutScope)
                 applyTerminalAcknowledgementLocally(response, action: .discard)
                 applyLocalDiscardMask()
                 guard let persisted = persistTerminalAcknowledgement(
@@ -5780,6 +5786,7 @@ final class SyncModel: ObservableObject {
             persistRunnerCheckpoint()
             return false
         }
+        recordedRunScopes.insert(currentWorkoutScope)
         if running, currentExercise != nil {
             normalizeMountedRunnerAfterLocalCommit(for: todaySession?.date ?? todayString)
         }
