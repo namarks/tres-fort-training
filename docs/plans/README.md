@@ -205,6 +205,12 @@ integration or social breadth.
   a member picks a buddy from their groups who gets a push the morning
   after a missed workout and can answer with one tap (option B, owner
   2026-12-13). P0, server push, is next.
+- [Classes on the plan](classes-on-the-plan/plan.md) — **active**; a
+  member adds a yoga, pilates or other studio class to the plan, it's done
+  when the watch records that sport, the iPhone suggests classes from the
+  phone's calendar, and an official booking-platform connection (Mindbody
+  first) brings completed classes if the platform agrees in writing (owner
+  2026-12-13). P0, Add a class, is next.
 - [Group experience and governance](group-experience-and-governance/plan.md) —
   **planned**; deliver a correct feed, durable invites, lightweight reactions
   and notifications, and essential group controls.
