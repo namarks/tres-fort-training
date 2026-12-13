@@ -129,6 +129,9 @@ struct ProfileView: View {
                     Link("Email support", destination: AppInformation.supportURL)
                 }
                 Section("About Très Fort") {
+                    Link("Rate Très Fort on the App Store", destination: AppInformation.writeReviewURL)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("profile.rateApp")
                     PrivacyPolicyLink()
                 }
             }

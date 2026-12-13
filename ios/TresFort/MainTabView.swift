@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import StoreKit
 
 /// One installed owner per account/feature identity. SwiftUI may recreate a
 /// MainTabView value without installing new state; defer model construction
@@ -18,8 +19,10 @@ private final class MainTabModels: ObservableObject {
     /// Studio classes from the calendar (classes-on-the-plan P0). Kept out
     /// of App Store builds until the Calendar permission ships there.
     let classes: ClassesModel
+    let reviewPrompt: ReviewPromptModel
     let now: () -> Date
     private var syncObservation: AnyCancellable?
+    private var reviewPromptObservation: AnyCancellable?
 
     init(auth: AuthModel, defaults: LocalPersistence, now: @escaping () -> Date,
          weightReader: (any BodyWeightReading)?) {
@@ -88,6 +91,11 @@ private final class MainTabModels: ObservableObject {
                 auth.requireReauthentication()
             },
             now: now)
+        // Finished workouts and runs count toward asking for a rating.
+        let reviewPrompt = ReviewPromptModel(preferences: defaults.preferences)
+        self.reviewPrompt = reviewPrompt
+        sync.onWorkoutFinished = { [weak reviewPrompt] date in reviewPrompt?.noteCompletion(on: date) }
+        runs.onRunFinished = { [weak reviewPrompt] endedAt in reviewPrompt?.noteRunFinished(at: endedAt) }
         // A linked iPad's controls reach this account's runner only.
         stationLink.onCommand = { [weak sync] command in
             guard let sync else { return .refused(command, StationLinkCommandReceipt.openWorkout) }
@@ -99,13 +107,24 @@ private final class MainTabModels: ObservableObject {
         syncObservation = sync.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        reviewPromptObservation = reviewPrompt.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
     }
+}
+
+/// A rating request waits until nothing is in progress: no workout on the
+/// runner, no run recorder or partner session on screen, the app in front.
+private struct ReviewPromptMoment: Equatable {
+    var due: Bool
+    var quiet: Bool
 }
 
 struct MainTabView: View {
     @ObservedObject var auth: AuthModel
     @StateObject private var models: MainTabModels
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
 
     @State private var showHealthSettings = false
     /// Keep presentation and its seed together so the first sheet open
@@ -344,6 +363,20 @@ struct MainTabView: View {
         .fullScreenCover(isPresented: $showRunRecorder) {
             RunRecorderView(model: models.runs) { showRunRecorder = false }
         }
+        // After the member's third finished workout or run, ask for a rating
+        // two seconds into a quiet moment: the workout's summary on Today, or
+        // just after closing the run recorder. Never on a tap or mid-workout.
+        .task(id: reviewPromptMoment) {
+            guard reviewPromptMoment.due, reviewPromptMoment.quiet else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, reviewPromptMoment.due, reviewPromptMoment.quiet else { return }
+            models.reviewPrompt.markAsked()
+            #if !DEBUG
+            // Debug builds always show StoreKit's sheet, which would stand
+            // in front of UI tests; TestFlight and App Store builds ask.
+            requestReview()
+            #endif
+        }
         // The Today widget and workout reminders open Today; navigation only.
         .onReceive(NotificationCenter.default.publisher(for: TrainingAgendaLink.openToday)) { _ in
             resumeWorkout()
@@ -362,6 +395,13 @@ struct MainTabView: View {
         .onChange(of: auth.nextEntryIntent?.id) { _, id in
             if id != nil { showProfile = false }
         }
+    }
+
+    private var reviewPromptMoment: ReviewPromptMoment {
+        ReviewPromptMoment(
+            due: models.reviewPrompt.isDue,
+            quiet: scenePhase == .active && !sync.running && !showRunRecorder
+                && !partnerOpen && models.runs.phase == .idle)
     }
 
     private func resumeWorkout() {
