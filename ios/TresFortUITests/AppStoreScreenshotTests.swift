@@ -58,10 +58,11 @@ final class AppStoreScreenshotTests: XCTestCase {
         add(attachment)
     }
 
-    /// Any element whose label contains `text`: Today and the feed combine a
-    /// row's words into one element.
+    /// Any element whose label contains `text`, in any case: Today and the
+    /// feed combine a row's words into one element, and the group title is
+    /// shown in capitals.
     private func labeled(_ text: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
     }
 
     /// The iPhone's tab bar, or the iPad's tab bar at the top of the screen.
