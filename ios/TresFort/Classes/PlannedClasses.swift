@@ -89,6 +89,11 @@ final class ClassesModel: ObservableObject {
     private var changeObserver: NSObjectProtocol?
     private var syncAgain = false
     private var forceAgain = false
+    /// Went/Missed answers and removals the server confirmed while a sync
+    /// was out: its answer may have been read before them, so they win
+    /// over it until the sync loop ends.
+    private var markedDuringSync: [String: PlannedClass] = [:]
+    private var removedDuringSync: Set<String> = []
 
     static func sourcesKey(userID: String) -> String { "classes.sources.\(userID)" }
     static func deviceKey(userID: String) -> String { "classes.device.\(userID)" }
@@ -188,6 +193,15 @@ final class ClassesModel: ObservableObject {
             await runSync(force: again)
         }
         isSyncing = false
+        markedDuringSync = [:]
+        removedDuringSync = []
+    }
+
+    /// Takes a sync's answer, keeping edits confirmed since it was sent.
+    private func apply(_ fetched: [PlannedClass]) {
+        classes = fetched
+            .filter { !removedDuringSync.contains($0.id) }
+            .map { markedDuringSync[$0.id] ?? $0 }
     }
 
     private func runSync(force: Bool) async {
@@ -196,17 +210,17 @@ final class ClassesModel: ObservableObject {
         do {
             if sources.pendingClear {
                 // No calendar needed: an empty window removes this phone's classes.
-                classes = try await api.syncCalendarClasses(device: device, from: w.from, to: w.to, classes: [],
-                                                            jwt: token)
+                apply(try await api.syncCalendarClasses(device: device, from: w.from, to: w.to, classes: [],
+                                                        jwt: token))
                 var cleared = sources
                 cleared.pendingClear = false
                 persist(cleared)
             } else if calendar.isAuthorized, isSetUp || force {
                 let matched = ClassMatching.matches(calendar.events(from: w.start, to: w.end), sources: sources)
-                classes = try await api.syncCalendarClasses(device: device, from: w.from, to: w.to,
-                                                            classes: matched, jwt: token)
+                apply(try await api.syncCalendarClasses(device: device, from: w.from, to: w.to,
+                                                        classes: matched, jwt: token))
             } else {
-                classes = try await api.plannedClasses(from: w.from, to: w.to, jwt: token)
+                apply(try await api.plannedClasses(from: w.from, to: w.to, jwt: token))
             }
             errorMessage = nil
         } catch APIError.http(401, _) {
@@ -222,6 +236,7 @@ final class ClassesModel: ObservableObject {
         do {
             let updated = try await api.setClassAttendance(id: item.id, attendance: attendance, jwt: token)
             classes = classes.map { $0.id == updated.id ? updated : $0 }
+            if isSyncing { markedDuringSync[updated.id] = updated }
             errorMessage = nil
         } catch APIError.http(401, _) {
             onUnauthorized(token)
@@ -236,9 +251,11 @@ final class ClassesModel: ObservableObject {
         do {
             try await api.removeClass(id: item.id, jwt: token)
             classes.removeAll { $0.id == item.id }
+            if isSyncing { removedDuringSync.insert(item.id) }
             errorMessage = nil
         } catch APIError.http(404, _) {
             classes.removeAll { $0.id == item.id }
+            if isSyncing { removedDuringSync.insert(item.id) }
         } catch APIError.http(401, _) {
             onUnauthorized(token)
         } catch {
