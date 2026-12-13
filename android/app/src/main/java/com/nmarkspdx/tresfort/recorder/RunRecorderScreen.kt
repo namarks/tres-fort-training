@@ -44,13 +44,20 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
 private fun Context.allowed(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-private fun duration(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0L)
-    return if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s % 3600 / 60, s % 60)
-    else "%d:%02d".format(Locale.ROOT, s / 60, s % 60)
-}
+private fun duration(ms: Long): String = RunFormat.durationMs(ms)
 private fun label(run: Run) = Instant.ofEpochMilli(run.start).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
-private fun distanceLabel(meters: Double) = "%.2f km".format(Locale.getDefault(), meters / 1000)
+private fun distanceLabel(meters: Double, unit: RunDistanceUnit = RunDistanceUnit.KILOMETERS) =
+    RunFormat.distanceWithUnit(meters, unit)
+
+private const val RECORDER_PREFS = "tresfort_run_recorder_prefs"
+private const val PREF_UNIT = "unit"
+private const val PREF_AUTO_PAUSE = "auto_pause"
+private const val PREF_SPEAK_SPLITS = "speak_splits"
+
+private fun loadDistanceUnit(context: Context): RunDistanceUnit {
+    val raw = context.getSharedPreferences(RECORDER_PREFS, Context.MODE_PRIVATE).getString(PREF_UNIT, null)
+    return RunDistanceUnit.entries.firstOrNull { it.name == raw } ?: RunDistanceUnit.MILES
+}
 
 @Composable
 fun RunRecorderScreen(
@@ -85,11 +92,15 @@ private fun MemberRecorder(
     val live by RunRecordingService.active.collectAsState()
     val liveState by RunRecordingService.liveRun.collectAsState()
     val hr by RunRecordingService.bpm.collectAsState()
+    val currentPace by RunRecordingService.currentPaceSecPerUnit.collectAsState()
     val serverError by RunRecordingService.errors.collectAsState()
+    val prefs = remember(context) { context.getSharedPreferences(RECORDER_PREFS, Context.MODE_PRIVATE) }
     var runs by remember { mutableStateOf<List<Run>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var auto by rememberSaveable { mutableStateOf(true) }
+    var unit by rememberSaveable { mutableStateOf(loadDistanceUnit(context)) }
+    var auto by rememberSaveable { mutableStateOf(prefs.getBoolean(PREF_AUTO_PAUSE, true)) }
+    var speakSplits by rememberSaveable { mutableStateOf(prefs.getBoolean(PREF_SPEAK_SPLITS, true)) }
     var strap by rememberSaveable { mutableStateOf<String?>(null) }
     var strapName by rememberSaveable { mutableStateOf<String?>(null) }
     var showDevices by remember { mutableStateOf(false) }
@@ -137,7 +148,15 @@ private fun MemberRecorder(
     fun startOrResume(id: String) = perform {
         val row = withContext(Dispatchers.IO) {
             if (id == "new") {
-                val new = Run.start(accountId, System.currentTimeMillis(), parsedSteps.getOrThrow(), auto, strap).paused(RunPhase.PAUSED)
+                val new = Run.start(
+                    owner = accountId,
+                    now = System.currentTimeMillis(),
+                    steps = parsedSteps.getOrThrow(),
+                    auto = auto,
+                    strap = strap,
+                    unit = unit,
+                    speakSplits = speakSplits,
+                ).paused(RunPhase.PAUSED)
                 RunRecordingService.localWrite(permit) { store.create(new) }
                 new
             } else requireNotNull(store.get(accountId, id))
@@ -249,6 +268,57 @@ private fun MemberRecorder(
                         }
                     }
 
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column {
+                            Text("Distance units", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = colors.text)
+                            Text("Used for pace, splits and announcements.", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RunDistanceUnit.entries.forEach { option ->
+                                FilterChip(
+                                    selected = unit == option,
+                                    onClick = {
+                                        unit = option
+                                        prefs.edit().putString(PREF_UNIT, option.name).apply()
+                                    },
+                                    label = { Text(option.title) },
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = colors.surface2)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            val hasPlan = parsedSteps.getOrNull()?.isNotEmpty() == true
+                            Text(
+                                text = if (hasPlan) "Announce each ${unit.spokenName}, step and target"
+                                else "Announce each ${unit.spokenName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.text,
+                            )
+                            Text("Speaks split times and average pace while running.", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                        }
+                        Switch(
+                            checked = speakSplits,
+                            onCheckedChange = { enabled ->
+                                speakSplits = enabled
+                                prefs.edit().putBoolean(PREF_SPEAK_SPLITS, enabled).apply()
+                            },
+                        )
+                    }
+
+                    HorizontalDivider(thickness = 1.dp, color = colors.surface2)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -256,9 +326,15 @@ private fun MemberRecorder(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("Auto-pause at stops", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = colors.text)
-                            Text("Pauses moving time when you stop moving.", style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                            Text("Uses motion and GPS to pause when you stop.", style = MaterialTheme.typography.labelSmall, color = colors.muted)
                         }
-                        Switch(checked = auto, onCheckedChange = { auto = it })
+                        Switch(
+                            checked = auto,
+                            onCheckedChange = { enabled ->
+                                auto = enabled
+                                prefs.edit().putBoolean(PREF_AUTO_PAUSE, enabled).apply()
+                            },
+                        )
                     }
 
                     HorizontalDivider(thickness = 1.dp, color = colors.surface2)
@@ -314,7 +390,13 @@ private fun MemberRecorder(
                 current.phase == RunPhase.RECOVERY -> "RECOVERY HEART RATE"
                 else -> "RECORDING"
             }
-            val paceText = formatRunPacePerKm(current.movingMs, current.meters) ?: "— /km"
+            val activeUnit = current.unit
+            val currentPaceText = if (attached && current.phase == RunPhase.RUNNING) {
+                RunFormat.paceWithUnit(currentPace, activeUnit)
+            } else {
+                "– /${activeUnit.abbreviation}"
+            }
+            val avgPaceText = formatRunPace(current.movingMs, current.meters, activeUnit) ?: "– /${activeUnit.abbreviation}"
 
             HeroContent {
                 val heroColors = TresFortTheme.colors
@@ -348,19 +430,28 @@ private fun MemberRecorder(
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("DISTANCE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = heroColors.fortLabel)
-                                Text(distanceLabel(current.meters), fontFamily = numberFace, fontSize = 20.sp, color = heroColors.text)
+                                Text(distanceLabel(current.meters, activeUnit), fontFamily = numberFace, fontSize = 20.sp, color = heroColors.text)
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("PACE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = heroColors.fortLabel)
+                                Text(currentPaceText, fontFamily = numberFace, fontSize = 20.sp, color = heroColors.fortOrangeText)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("AVG PACE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = heroColors.fortLabel)
-                                Text(paceText, fontFamily = numberFace, fontSize = 20.sp, color = heroColors.text)
+                                Text(avgPaceText, fontFamily = numberFace, fontSize = 18.sp, color = heroColors.text)
                             }
                             if (current.strap != null) {
-                                Column(modifier = Modifier.weight(0.9f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("HR", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = heroColors.fortLabel)
                                     Text(
                                         text = if (attached && hr != null) "$hr bpm" else "—",
                                         fontFamily = numberFace,
-                                        fontSize = 20.sp,
+                                        fontSize = 18.sp,
                                         color = heroColors.fortOrangeText,
                                     )
                                 }
@@ -486,14 +577,14 @@ private fun MemberRecorder(
                                     Column(Modifier.weight(1f)) {
                                         Text(kind.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = colors.text)
                                         val detail = buildList {
-                                            if (distM >= 10.0) add(distanceLabel(distM))
+                                            if (distM >= 10.0) add(distanceLabel(distM, current.unit))
                                             avgHr?.let { add("$it bpm") }
                                         }.joinToString(" · ")
                                         if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.labelSmall, color = colors.muted)
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(duration((movingS * 1000).toLong()), fontFamily = numberFace, fontSize = 14.sp, color = colors.text)
-                                        formatRunPacePerKm((movingS * 1000).toLong(), distM)?.let {
+                                        formatRunPace((movingS * 1000).toLong(), distM, current.unit)?.let {
                                             Text(it, style = MaterialTheme.typography.labelSmall, color = colors.accent)
                                         }
                                     }
@@ -525,8 +616,8 @@ private fun MemberRecorder(
                                     Text(label(run), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.text)
                                     val stats = buildList {
                                         add(duration(run.movingMs))
-                                        add(distanceLabel(run.meters))
-                                        formatRunPacePerKm(run.movingMs, run.meters)?.let(::add)
+                                        add(distanceLabel(run.meters, run.unit))
+                                        formatRunPace(run.movingMs, run.meters, run.unit)?.let(::add)
                                     }.joinToString(" · ")
                                     Text(stats, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = colors.muted)
                                 }
