@@ -50,6 +50,20 @@ iPhone 17 Pro) and `board.png` with them side by side, into `out/` unless
 (`npm i -g playwright && npx playwright install chromium`, or any
 `require('playwright')` that resolves).
 
+## Accountability buddies
+
+`screens/buddy-*.html` are proposals for the
+[accountability buddies plan](../../docs/plans/accountability-buddies/plan.md),
+not built, with fictional members (Alex keeps the plan, Sam is the buddy):
+`buddy-setup` (picking a buddy and what they hear, every option),
+`buddy-a-lock` and `buddy-a-card` (A, alerts only), `buddy-b-lock`,
+`buddy-b-card` and `buddy-b-today` (B, alerts plus one-tap push and reply)
+and `buddy-c-chat` (C, alerts plus chat).
+
+```bash
+node design/mock-kit/render.mjs --screens buddy-setup,buddy-a-lock,buddy-a-card,buddy-b-lock,buddy-b-card,buddy-b-today,buddy-c-chat
+```
+
 ## Apple Watch screens
 
 `node design/mock-kit/watch.mjs` draws the Watch app's screens at 208 x 248

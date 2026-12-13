@@ -155,6 +155,16 @@ actual proposed content for publication rights; using a provider does not by
 itself establish that separate publication approval is required.
 See the private maintainer records.
 
+**Server push** (migration 0082, `src/apns.ts`,
+`src/services/pushNotifications.ts`): the app registers its APNs device
+token per account and app session (`PUT/DELETE /api/me/push-token`; sign-out
+and account deletion remove it). Every send names a dedupe key in
+`notification_log`, so a retry never notifies twice, and waits out the
+recipient's quiet hours (9 PM to 7 AM, `users.timezone`) unless the member
+asked for it. Dormant until `APNS_KEY_ID` and `APNS_PRIVATE_KEY` are set; a
+production notification needs the owner's authorization. See
+`docs/plans/accountability-buddies/plan.md`.
+
 **Two data classes, two consistency strategies** — this split is the core
 design and dictates how you mutate things:
 

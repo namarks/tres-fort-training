@@ -11,6 +11,10 @@ export async function revokeAppSession(db: D1Database, userId: string, sessionId
     db.prepare(`INSERT INTO app_session_revocations(session_id,user_id,expires_at) VALUES (?1,?2,?3)
       ON CONFLICT(session_id) DO UPDATE SET expires_at=MAX(expires_at,excluded.expires_at)`)
       .bind(sessionId, userId, expiresAt),
+    // The session's push devices go in the same batch, and token
+    // registration refuses a revoked session, so no ordering of sign-out
+    // and registration leaves a device on a signed-out account.
+    db.prepare('DELETE FROM push_tokens WHERE user_id=?1 AND app_session_id=?2').bind(userId, sessionId),
   ]);
 }
 
