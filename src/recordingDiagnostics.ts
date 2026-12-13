@@ -39,12 +39,30 @@ export interface EncodedSpeeds {
   motion_mg?: (number | null)[];
 }
 
+/**
+ * The accelerometer's finer readings (run-recorder P4, 2026-12-13), sent by
+ * builds that detect footfalls: `level_mg[i]` is the RMS acceleration
+ * (gravity removed) over the quarter second ending at `start_ms` plus
+ * `i * level_every_ms`, in thousandths of g, or null where none came; each
+ * footfall is a peak in the acceleration's size, at `start_ms` plus the sum
+ * of `step_dt_ms[0..i]`, with its peak in `step_mg[i]`.
+ */
+export interface EncodedMotion {
+  start_ms: number;
+  level_every_ms: number;
+  level_mg: (number | null)[];
+  step_dt_ms: number[];
+  step_mg: number[];
+}
+
 export interface RecordingDiagnostics {
   v: 1;
   /** "Pause when I stop" was on for this run; null when the app didn't say. */
   auto_pause: boolean | null;
   pauses: RecordingPause[];
   speeds: EncodedSpeeds | null;
+  /** Present only on runs that sent the finer motion readings. */
+  motion?: EncodedMotion;
 }
 
 /** One fix decoded for reading. */
@@ -68,8 +86,11 @@ export const RECORDING_DIAGNOSTICS_LIMITS = {
   motionMg: 20_000,
   /** One gap between fixes, and the whole span: a day. */
   spanMs: 24 * 60 * 60 * 1000,
-  /** Room for a day of fixes in the multipart field. */
-  chars: 2 * 1024 * 1024,
+  /** Four hours of quarter-second levels, and as many footfalls. */
+  motionLevels: 57_600,
+  footsteps: 57_600,
+  /** Room for a day of fixes and four hours of finer motion. */
+  chars: 4 * 1024 * 1024,
 } as const;
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -134,6 +155,36 @@ function parseSpeeds(value: unknown): EncodedSpeeds | null | undefined {
   };
 }
 
+function parseMotion(value: unknown): EncodedMotion | undefined {
+  if (!record(value) || !onlyKeys(value, ['start_ms', 'level_every_ms', 'level_mg', 'step_dt_ms', 'step_mg'])) {
+    return undefined;
+  }
+  const { start_ms: start, level_every_ms: every, level_mg: levels, step_dt_ms: dt, step_mg: peaks } = value;
+  const limits = RECORDING_DIAGNOSTICS_LIMITS;
+  if (!isEpochMs(start) || !integerIn(every, 50, 1000)) return undefined;
+  if (!Array.isArray(levels) || levels.length > limits.motionLevels) return undefined;
+  if (!Array.isArray(dt) || !Array.isArray(peaks) || dt.length > limits.footsteps || peaks.length !== dt.length) {
+    return undefined;
+  }
+  if (levels.length === 0 && dt.length === 0) return undefined;
+  for (const level of levels) {
+    if (level !== null && !integerIn(level, 0, limits.motionMg)) return undefined;
+  }
+  let span = 0;
+  for (let i = 0; i < dt.length; i++) {
+    if (!integerIn(dt[i], 0, limits.spanMs) || !integerIn(peaks[i], 0, limits.motionMg)) return undefined;
+    span += dt[i] as number;
+    if (span > limits.spanMs) return undefined;
+  }
+  return {
+    start_ms: start,
+    level_every_ms: every,
+    level_mg: levels as (number | null)[],
+    step_dt_ms: dt as number[],
+    step_mg: peaks as number[],
+  };
+}
+
 /** Diagnostics from the recorder's `diagnostics` field (JSON text) or from
  * storage. Null when they aren't well formed: pauses in order and not
  * overlapping, fixes in time order with their arrays the same length. */
@@ -143,15 +194,19 @@ export function parseRecordingDiagnostics(raw: unknown): RecordingDiagnostics | 
     if (raw.length > RECORDING_DIAGNOSTICS_LIMITS.chars) return null;
     try { value = JSON.parse(raw); } catch { return null; }
   }
-  if (!record(value) || !onlyKeys(value, ['v', 'auto_pause', 'pauses', 'speeds']) || value.v !== 1) return null;
+  if (!record(value) || !onlyKeys(value, ['v', 'auto_pause', 'pauses', 'speeds', 'motion']) || value.v !== 1) {
+    return null;
+  }
   const autoPause = value.auto_pause;
   if (autoPause !== null && autoPause !== undefined && typeof autoPause !== 'boolean') return null;
   const pauses = parsePauses(value.pauses ?? []);
   const speeds = parseSpeeds(value.speeds);
   if (!pauses || speeds === undefined) return null;
+  const motion = value.motion === undefined ? undefined : parseMotion(value.motion);
+  if (value.motion !== undefined && motion === undefined) return null;
   // Nothing to keep.
   if (pauses.length === 0 && speeds === null && (autoPause === null || autoPause === undefined)) return null;
-  return { v: 1, auto_pause: autoPause ?? null, pauses, speeds };
+  return { v: 1, auto_pause: autoPause ?? null, pauses, speeds, ...(motion ? { motion } : {}) };
 }
 
 /** Canonical stored text for well-formed diagnostics. */
@@ -167,7 +222,38 @@ export function serializeRecordingDiagnostics(diagnostics: RecordingDiagnostics)
       accuracy_dm: diagnostics.speeds.accuracy_dm,
       ...(diagnostics.speeds.motion_mg ? { motion_mg: diagnostics.speeds.motion_mg } : {}),
     },
+    ...(diagnostics.motion
+      ? {
+          motion: {
+            start_ms: diagnostics.motion.start_ms,
+            level_every_ms: diagnostics.motion.level_every_ms,
+            level_mg: diagnostics.motion.level_mg,
+            step_dt_ms: diagnostics.motion.step_dt_ms,
+            step_mg: diagnostics.motion.step_mg,
+          },
+        }
+      : {}),
   });
+}
+
+/** The finer motion back for reading: levels and footfalls in g. */
+export function decodeMotion(motion: EncodedMotion): {
+  level_every_ms: number;
+  levels: { t_ms: number; g: number | null }[];
+  footsteps: { t_ms: number; peak_g: number }[];
+} {
+  let t = motion.start_ms;
+  return {
+    level_every_ms: motion.level_every_ms,
+    levels: motion.level_mg.map((mg, i) => ({
+      t_ms: motion.start_ms + i * motion.level_every_ms,
+      g: mg === null ? null : mg / 1000,
+    })),
+    footsteps: motion.step_dt_ms.map((dt, i) => {
+      t += dt;
+      return { t_ms: t, peak_g: motion.step_mg[i]! / 1000 };
+    }),
+  };
 }
 
 /** The fixes back, one object each, in meters and meters a second. */

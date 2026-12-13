@@ -172,6 +172,10 @@ final class RunRecorderModel: ObservableObject {
     private var isOpen = false
     /// Watches GPS speed for auto-pause and resume.
     private var autoPauseDetector = RunAutoPause()
+    /// The accelerometer's quarter-second levels and footfalls, kept with the
+    /// run at each checkpoint and at the end (P4), not published on every
+    /// reading.
+    private var motionTrace: RecordedRun.MotionTrace?
     /// The latest fix auto-pause considered, so a late or repeated fix
     /// can't count twice.
     private var lastSpeedFix: Date?
@@ -369,8 +373,10 @@ final class RunRecorderModel: ObservableObject {
         let time = now()
         if !force, let lastCheckpoint, time.timeIntervalSince(lastCheckpoint) < Self.checkpointInterval { return }
         guard let store = store(creating: true) else { return }
+        var saved = run
+        if let motionTrace { saved.motionTrace = motionTrace }
         do {
-            try store.save(run)
+            try store.save(saved)
             lastCheckpoint = time
         } catch {
             note = "This run couldn’t be saved on the iPhone. Keep the app open until you end it."
@@ -521,6 +527,7 @@ final class RunRecorderModel: ObservableObject {
         let endedAt = now()
         location?.stop()
         run.closePause(at: endedAt)
+        if let motionTrace { run.motionTrace = motionTrace }
         self.run = run
         var savedToHealth = false
         if let engine {
@@ -709,7 +716,10 @@ final class RunRecorderModel: ObservableObject {
         altimeter.start()
         let motion = makeMotion()
         self.motion = motion
+        motionTrace = run?.motionTrace
         motion.onMotion = { [weak self] in self?.autoPauseDetector.add($0) }
+        motion.onQuarterLevel = { [weak self] in self?.quarterLevel($0) }
+        motion.onFootstep = { [weak self] in self?.footstep($0) }
         motion.start()
         RunRecorderControl.handler = { [weak self] id, action in
             await self?.control(recordingID: id, action: action) ?? false
@@ -727,6 +737,8 @@ final class RunRecorderModel: ObservableObject {
         altitudeBase = nil
         motion?.stop()
         motion?.onMotion = nil
+        motion?.onQuarterLevel = nil
+        motion?.onFootstep = nil
         motion = nil
         // A run recovered or finished from the Lock Screen, with the
         // recorder closed, lets the strap go.
@@ -831,6 +843,39 @@ final class RunRecorderModel: ObservableObject {
             }
         }
         addRoute(running)
+    }
+
+    /// A quarter-second motion level: kept for tuning, and while the run is
+    /// moving, a pause as soon as the footfalls stop (P4), without waiting
+    /// for the next GPS fix.
+    private func quarterLevel(_ sample: RunMotionSample) {
+        autoPauseDetector.addQuarterLevel(sample)
+        trace(sample)
+        guard autoPauses, phase == .running, let run, sample.timestamp >= run.startedAt,
+              case .pause(let stopped)? = autoPauseDetector.footstepPause(at: sample.timestamp) else { return }
+        pause(auto: true, at: stopped)
+    }
+
+    private func footstep(_ step: RunFootstep) {
+        autoPauseDetector.add(step)
+        guard let run, step.timestamp >= run.startedAt else { return }
+        var trace = motionTrace ?? .init(start: run.startedAt)
+        let ms = Int((step.timestamp.timeIntervalSince(trace.start) * 1000).rounded())
+        guard trace.stepMs.count < RecordingDiagnostics.maximumFootsteps,
+              ms >= (trace.stepMs.last ?? 0) else { return }
+        trace.stepMs.append(ms)
+        trace.stepMg.append(RecordingDiagnostics.milliG(step.peak))
+        motionTrace = trace
+    }
+
+    private func trace(_ sample: RunMotionSample) {
+        guard let run, sample.timestamp >= run.startedAt else { return }
+        var trace = motionTrace ?? .init(start: run.startedAt)
+        let slot = Int((sample.timestamp.timeIntervalSince(trace.start) / RunFootstepDetector.quarter).rounded())
+        guard slot >= trace.levelMg.count, slot < RecordingDiagnostics.maximumQuarterLevels else { return }
+        trace.levelMg.append(contentsOf: [Int?](repeating: nil, count: slot - trace.levelMg.count))
+        trace.levelMg.append(RecordingDiagnostics.milliG(sample.level))
+        motionTrace = trace
     }
 
     /// Keeps each fix's speed reading, running or paused, for diagnosing a

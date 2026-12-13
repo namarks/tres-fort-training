@@ -24,7 +24,7 @@
 import { decodeRoute, parseStoredRoute } from '../activityRoute';
 import { decodeHeartRate, parseStoredHeartRate } from '../heartRateSeries';
 import { parseRunLaps } from '../runLaps';
-import { decodeSpeeds, parseRecordingDiagnostics } from '../recordingDiagnostics';
+import { decodeMotion, decodeSpeeds, parseRecordingDiagnostics } from '../recordingDiagnostics';
 import { blobBytes, parseStoredContext } from '../problemReports';
 
 /** Sources whose data stays out of every lookup (license terms). */
@@ -216,6 +216,8 @@ function detailOf(row: DetailRow) {
             duration_s: p.end_ms === null ? null : Math.round((p.end_ms - p.start_ms) / 100) / 10,
           })),
           gps_fixes: diagnostics.speeds ? decodeSpeeds(diagnostics.speeds) : [],
+          // Quarter-second motion levels and footfalls, from builds that send them.
+          ...(diagnostics.motion ? { motion: decodeMotion(diagnostics.motion) } : {}),
         }
       : null,
   };

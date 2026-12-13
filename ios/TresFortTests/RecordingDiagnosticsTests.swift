@@ -44,6 +44,50 @@ final class RecordingDiagnosticsTests: XCTestCase {
         XCTAssertEqual(motion[2] as? Int, 18)
     }
 
+    /// The exact JSON test/diagnostics.test.ts parses.
+    func testFinerMotionIsSent() {
+        var run = RecordedRun(startedAt: start, timeZone: TimeZone(identifier: "UTC")!)
+        run.autoPauseOn = true
+        run.motionTrace = .init(start: start, levelMg: [1800, nil, 120], stepMs: [100, 450], stepMg: [2400, 310])
+        XCTAssertEqual(RecordingDiagnostics.uploadJSON(run), """
+            {"auto_pause":true,"motion":{"level_every_ms":250,"level_mg":[1800,null,120],\
+            "start_ms":1793000000000,"step_dt_ms":[100,350],"step_mg":[2400,310]},"pauses":[],"speeds":null,"v":1}
+            """)
+    }
+
+    func testFootstepDetectorFindsEachFootfallAndQuarterLevels() {
+        var detector = RunFootstepDetector()
+        var steps: [Double] = []
+        var levels: [Double] = []
+        // Four seconds at 25 readings a second, a footfall every 0.36 s.
+        for i in 0..<100 {
+            let g = i % 9 == 4 ? 2.5 : 0.3
+            for output in detector.add(g, at: Double(i) / 25) {
+                switch output {
+                case .footstep(let time, let peak):
+                    steps.append(time)
+                    XCTAssertEqual(peak, 2.5)
+                case .quarterLevel(_, let level):
+                    levels.append(level)
+                }
+            }
+        }
+        XCTAssertEqual(steps.count, 11)
+        XCTAssertEqual(steps.first ?? 0, 0.16, accuracy: 1e-9)
+        XCTAssertEqual(levels.count, 14)
+
+        // A standing phone being handled lands no footfall.
+        var standing = RunFootstepDetector()
+        var standingSteps = 0
+        for i in 0..<100 {
+            let g = i.isMultiple(of: 2) ? 0.05 : 0.12
+            for output in standing.add(g, at: Double(i) / 25) {
+                if case .footstep = output { standingSteps += 1 }
+            }
+        }
+        XCTAssertEqual(standingSteps, 0)
+    }
+
     func testARunWithNothingToSendHasNoField() throws {
         let plain = RecordedRun(startedAt: start, timeZone: TimeZone(identifier: "UTC")!)
         XCTAssertNil(RecordingDiagnostics.uploadJSON(plain))

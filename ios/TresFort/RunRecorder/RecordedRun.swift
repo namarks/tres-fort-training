@@ -95,6 +95,23 @@ struct RecordedRun: Codable, Equatable, Identifiable {
     /// "Pause when I stop" was on when the run started. Nil in runs saved
     /// before this.
     var autoPauseOn: Bool? = nil
+    /// The accelerometer's quarter-second levels and footfalls (P4), sent
+    /// with the diagnostics to tune auto-pause. Nil without an
+    /// accelerometer, and in runs saved before this.
+    var motionTrace: MotionTrace? = nil
+
+    /// What the accelerometer read, compactly: a level every quarter second
+    /// from `start` and every footfall.
+    struct MotionTrace: Codable, Equatable {
+        var start: Date
+        /// Thousandths of g, one per quarter second from `start`; nil where no
+        /// level came (the app wasn't running).
+        var levelMg: [Int?] = []
+        /// Each footfall's milliseconds from `start`, in order, and its peak
+        /// in thousandths of g.
+        var stepMs: [Int] = []
+        var stepMg: [Int] = []
+    }
 
     /// The server compares UUIDs case-insensitively; send one stable spelling.
     var uploadID: String { id.uuidString.lowercased() }
