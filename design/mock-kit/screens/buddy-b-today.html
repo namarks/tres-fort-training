@@ -1,0 +1,33 @@
+<!-- Option B, proposal: the member's Today. The buddy's push sits above the day with two fixed replies, and a line under the list says who hears if the workout isn't done. Names are fictional. -->
+<style>
+.push { background: var(--surface); border-radius: 16px; padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; }
+body.light .push { box-shadow: 0 1px 3px rgb(15 29 47 / .06), 0 4px 16px rgb(15 29 47 / .04); }
+.push .avatar { justify-self: auto; flex: none; }
+.replies { display: flex; gap: 8px; margin-top: 10px; }
+.replies span { min-height: 36px; padding: 0 14px; border-radius: 18px; display: inline-flex; align-items: center; font-size: 15px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+</style>
+{{status}}
+<div class="nav-inline"><span></span><span class="title">Today</span><span style="justify-self:end" class="glass-btn"><i data-icon="plus" data-size="22" data-weight="2"></i></span></div>
+<div class="scroll" style="padding:8px 16px 0">
+  <div class="push">
+    <span class="avatar">SR</span>
+    <div style="flex:1;min-width:0"><div class="row"><span style="font-size:15px;font-weight:600">Sam</span><span class="spacer"></span><span class="footnote muted">8:02 AM</span></div>
+      <div style="font-size:17px;margin-top:2px">Go do it today</div>
+      <div class="replies"><span>On it</span><span>Not today</span></div></div>
+  </div>
+  <div class="sec-head" style="margin-top:20px"><span class="sec">Fri, Dec 12</span></div>
+  <div class="day-list" style="margin-top:4px"><div class="hero" style="border-radius:0;border:0;padding:14px 14px 14px"><div style="display:flex;align-items:center"><div class="sec" style="color:var(--muted);flex:1">Up next · 6:00 PM</div><span style="color:var(--muted)"><i data-icon="ellipsis" data-size="18" data-weight="2.4"></i></span></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-top:8px"><span class="g" style="background:color-mix(in srgb, #fff 14%, transparent);color:#fff"><i data-icon="dumbbell" data-size="16" data-weight="2.2"></i></span><div style="min-width:0;flex:1"><div style="font-size:19px;font-weight:700;color:var(--text)">Kettlebell A</div><div style="font-size:15px;font-weight:600;color:var(--text);margin-top:2px">6 exercises · about 40 min</div></div><span style="background:var(--signal-fill,var(--signal));color:var(--on-signal);padding:8px 16px;border-radius:10px;font-weight:600;font-size:15px">Start</span></div></div><div class="r" style="min-height:52px"><span class="g" style="background:none"><i data-icon="plus" data-size="18" data-weight="2.4"></i></span><div class="t" style="color:var(--accent)">Add to today</div></div></div>
+  <div class="row footnote muted" style="gap:8px;margin:10px 6px 0"><i data-icon="bell" data-size="15"></i><span>Sam hears tomorrow morning if this isn't done.</span></div>
+  <div class="sec-head" style="margin-top:24px"><span class="sec">This week</span><span class="sec-link">2 of 4 done <i data-icon="chevron.right" data-size="11" data-weight="3"></i></span></div>
+  <div class="week-chart" style="margin-top:8px">
+    <div><span class="tw"><i class="trained"></i></span><span class="l">M</span><span class="n">8</span></div>
+    <div><span class="tw"><i class="trained"></i></span><span class="l">T</span><span class="n">9</span></div>
+    <div><span class="tw"><i class="rest"></i></span><span class="l">W</span><span class="n">10</span></div>
+    <div><span class="tw"><i></i></span><span class="l">T</span><span class="n">11</span></div>
+    <div class="now"><span class="tw"><i></i></span><span class="l">F</span><span class="n">12</span></div>
+    <div><span class="tw"><i class="rest"></i></span><span class="l">S</span><span class="n">13</span></div>
+    <div><span class="tw"><i></i></span><span class="l">S</span><span class="n">14</span></div>
+  </div>
+</div>
+{{tabbar:today}}
