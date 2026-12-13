@@ -11,7 +11,6 @@ export interface PlannedClassRow {
   user_id: string;
   source: 'calendar' | 'manual';
   source_key: string | null;
-  origin: string | null;
   date: string;
   start_time: string;
   duration_min: number;
@@ -142,12 +141,14 @@ function audit(db: D1Database, userId: string, actor: AppClient, tool: string, a
 /**
  * Reconciles one calendar window from one install in a single batch: every
  * listed class is added or brought up to date (a dismissed one stays
- * removed), and a new or changed one becomes that install's; and every calendar class in the window that
- * this install sent last and its list no longer has is removed, unless the
- * member already marked it went or missed. Another phone's classes stay. A class that keeps
- * its date and time keeps its attendance. Rows that didn't change keep
- * their updated_at, so a repeated sync sends nothing new to other devices.
- * The sync itself is automatic, so it writes no audit row.
+ * removed) and counted as listed by this install; this install stops
+ * listing the window's calendar classes its list no longer has; and a class
+ * no install lists any more is removed, unless the member already marked it
+ * went or missed. So another phone's classes stay, even one both phones
+ * chose. A class that keeps its date and time keeps its attendance. Rows
+ * that didn't change keep their updated_at, so a repeated sync sends
+ * nothing new to other devices. The sync itself is automatic, so it writes
+ * no audit row.
  */
 export async function syncCalendarClasses(
   db: D1Database,
@@ -156,11 +157,13 @@ export async function syncCalendarClasses(
 ): Promise<PlannedClassRow[]> {
   const at = Date.now();
   const payload = JSON.stringify(input.classes.map((c) => ({ ...c, id: crypto.randomUUID() })));
+  const unlisted = `user_id=?1 AND source='calendar' AND date BETWEEN ?2 AND ?3
+        AND source_key NOT IN (SELECT json_extract(value,'$.source_key') FROM json_each(?4))`;
   await db.batch([
     db.prepare(`INSERT INTO planned_classes
-        (id,user_id,source,source_key,origin,date,start_time,duration_min,sport,title,studio,
+        (id,user_id,source,source_key,date,start_time,duration_min,sport,title,studio,
          attendance,dismissed,created_at,updated_at,deleted_at)
-      SELECT json_extract(j.value,'$.id'),?1,'calendar',json_extract(j.value,'$.source_key'),?4,
+      SELECT json_extract(j.value,'$.id'),?1,'calendar',json_extract(j.value,'$.source_key'),
         json_extract(j.value,'$.date'),json_extract(j.value,'$.start_time'),
         json_extract(j.value,'$.duration_min'),json_extract(j.value,'$.sport'),
         json_extract(j.value,'$.title'),json_extract(j.value,'$.studio'),
@@ -169,7 +172,6 @@ export async function syncCalendarClasses(
       ON CONFLICT(user_id,source_key) DO UPDATE SET
         attendance = CASE WHEN planned_classes.date=excluded.date AND planned_classes.start_time=excluded.start_time
           THEN planned_classes.attendance ELSE NULL END,
-        origin=excluded.origin,
         date=excluded.date, start_time=excluded.start_time, duration_min=excluded.duration_min,
         sport=excluded.sport, title=excluded.title, studio=excluded.studio,
         deleted_at = CASE WHEN planned_classes.dismissed=1 THEN planned_classes.deleted_at ELSE NULL END,
@@ -178,12 +180,19 @@ export async function syncCalendarClasses(
         OR planned_classes.duration_min IS NOT excluded.duration_min OR planned_classes.sport IS NOT excluded.sport
         OR planned_classes.title IS NOT excluded.title OR planned_classes.studio IS NOT excluded.studio
         OR (planned_classes.deleted_at IS NOT NULL AND planned_classes.dismissed=0)`)
-      .bind(userId, payload, at, input.device),
-    db.prepare(`UPDATE planned_classes SET deleted_at=?4, updated_at=MAX(updated_at+1, ?4)
-      WHERE user_id=?1 AND source='calendar' AND origin=?6 AND deleted_at IS NULL AND attendance IS NULL
-        AND date BETWEEN ?2 AND ?3
-        AND source_key NOT IN (SELECT json_extract(value,'$.source_key') FROM json_each(?5))`)
-      .bind(userId, input.from, input.to, at, payload, input.device),
+      .bind(userId, payload, at),
+    db.prepare(`INSERT OR IGNORE INTO planned_class_producers (class_id, origin)
+      SELECT p.id, ?3 FROM planned_classes p
+      JOIN json_each(?2) j ON p.source_key = json_extract(j.value,'$.source_key')
+      WHERE p.user_id=?1`)
+      .bind(userId, payload, input.device),
+    db.prepare(`DELETE FROM planned_class_producers WHERE origin=?5
+      AND class_id IN (SELECT id FROM planned_classes WHERE ${unlisted})`)
+      .bind(userId, input.from, input.to, payload, input.device),
+    db.prepare(`UPDATE planned_classes SET deleted_at=?5, updated_at=MAX(updated_at+1, ?5)
+      WHERE ${unlisted} AND deleted_at IS NULL AND attendance IS NULL
+        AND NOT EXISTS (SELECT 1 FROM planned_class_producers k WHERE k.class_id = planned_classes.id)`)
+      .bind(userId, input.from, input.to, payload, at),
   ]);
   return listPlannedClasses(db, userId, input.from, input.to);
 }

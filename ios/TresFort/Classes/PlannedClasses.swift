@@ -217,8 +217,14 @@ final class ClassesModel: ObservableObject {
                 persist(cleared)
             } else if calendar.isAuthorized, isSetUp || force {
                 let matched = ClassMatching.matches(calendar.events(from: w.start, to: w.end), sources: sources)
-                apply(try await api.syncCalendarClasses(device: device, from: w.from, to: w.to,
-                                                        classes: matched, jwt: token))
+                // A busy calendar goes in several back-to-back windows,
+                // each within the server's limit.
+                var fetched: [PlannedClass] = []
+                for part in ClassMatching.requests(matched, from: w.from, to: w.to) {
+                    fetched += try await api.syncCalendarClasses(device: device, from: part.from, to: part.to,
+                                                                 classes: part.classes, jwt: token)
+                }
+                apply(fetched)
             } else {
                 apply(try await api.plannedClasses(from: w.from, to: w.to, jwt: token))
             }

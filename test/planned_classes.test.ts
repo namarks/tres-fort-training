@@ -132,6 +132,20 @@ describe('calendar class sync', () => {
       .toEqual(keys([shared, phoneOnly]));
   });
 
+  it('keeps a class both installs chose until neither lists it', async () => {
+    const m = await makeUser();
+    const shared = await yoga('both', '2026-12-15');
+    await synced(m.jwt, '2026-12-14', '2026-12-31', [shared]);
+    await synced(m.jwt, '2026-12-14', '2026-12-31', [shared], IPAD);
+    const keys = (rows: any[]) => rows.map((c) => c.source_key);
+    // The phone turns its source off; the iPad still lists the class.
+    expect(keys(await synced(m.jwt, '2026-12-14', '2026-12-31', []))).toEqual([shared.source_key]);
+    // Then the iPad drops it too.
+    expect(await synced(m.jwt, '2026-12-14', '2026-12-31', [], IPAD)).toEqual([]);
+    // And a phone that lists it again brings it back.
+    expect(keys(await synced(m.jwt, '2026-12-14', '2026-12-31', [shared]))).toEqual([shared.source_key]);
+  });
+
   it('keeps a class the member removed removed through later syncs', async () => {
     const m = await makeUser();
     const c = await yoga('dismiss', '2026-12-20');
@@ -199,8 +213,8 @@ describe('calendar class sync', () => {
     await env.DB.prepare('INSERT INTO account_deletion_receipts (user_id,idempotency_key_sha256,owner_tombstoned,deleted_at) VALUES (?1,?2,0,?3)')
       .bind(m.id, 'x'.repeat(64), Date.now()).run();
     await expect(env.DB.prepare(`INSERT INTO planned_classes
-        (id,user_id,source,source_key,origin,date,start_time,duration_min,sport,title,created_at,updated_at)
-        VALUES (?1,?2,'calendar',?3,?4,'2026-12-16','18:00',60,'yoga','Late',1,1)`)
-      .bind(crypto.randomUUID(), m.id, await key('late'), PHONE).run()).rejects.toThrow('deleted_user');
+        (id,user_id,source,source_key,date,start_time,duration_min,sport,title,created_at,updated_at)
+        VALUES (?1,?2,'calendar',?3,'2026-12-16','18:00',60,'yoga','Late',1,1)`)
+      .bind(crypto.randomUUID(), m.id, await key('late')).run()).rejects.toThrow('deleted_user');
   });
 });

@@ -165,6 +165,27 @@ final class ClassMatchingTests: XCTestCase {
         XCTAssertEqual(item.end(calendar: buddhist), at(15, 8))
     }
 
+    func testABusyWindowSplitsIntoBackToBackRequestsWithinTheLimit() {
+        func item(_ date: String, _ n: Int) -> MatchedClass {
+            MatchedClass(sourceKey: "\(date)-\(n)", date: date, startTime: "07:00", durationMin: 60,
+                         sport: "yoga", title: "Flow", studio: nil)
+        }
+        let classes = (0..<3).map { item("2026-12-15", $0) } + (0..<3).map { item("2026-12-31", $0) }
+            + (0..<2).map { item("2027-01-02", $0) }
+        let parts = ClassMatching.requests(classes, from: "2026-12-13", to: "2027-01-10", limit: 4)
+        XCTAssertEqual(parts.map { $0.from }, ["2026-12-13", "2026-12-31", "2027-01-02"])
+        XCTAssertEqual(parts.map { $0.to }, ["2026-12-30", "2027-01-01", "2027-01-10"])
+        XCTAssertEqual(parts.map { $0.classes.count }, [3, 3, 2])
+        // Every class is sent once, and the windows cover every day.
+        XCTAssertEqual(parts.flatMap { $0.classes }.count, classes.count)
+
+        let quiet = ClassMatching.requests([], from: "2026-12-13", to: "2027-01-10")
+        XCTAssertEqual(quiet.count, 1)
+        XCTAssertEqual(quiet.first?.from, "2026-12-13")
+        XCTAssertEqual(quiet.first?.to, "2027-01-10")
+        XCTAssertEqual(ClassMatching.civilDay("2027-03-01", adding: -1), "2027-02-28")
+    }
+
     func testRequestBodyCarriesOnlyTheMatchedClass() {
         let match = ClassMatching.matched(event("Vinyasa Flow at Juniper Yoga"), calendar: calendar)
         let body = match.body

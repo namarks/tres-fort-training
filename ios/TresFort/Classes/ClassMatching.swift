@@ -192,6 +192,43 @@ enum ClassMatching {
             studio: studio)
     }
 
+    /// Most classes one sync request may carry (the server's limit).
+    static let classesPerRequest = 300
+
+    /// Splits a window's classes into back-to-back windows of whole days
+    /// that each fit one request, together covering from...to, so a busy
+    /// calendar still reconciles every day without leaving any class out.
+    static func requests(_ classes: [MatchedClass], from: String, to: String,
+                         limit: Int = ClassMatching.classesPerRequest) -> [(from: String, to: String, classes: [MatchedClass])] {
+        let byDate = Dictionary(grouping: classes, by: \.date)
+        var parts: [(from: String, to: String, classes: [MatchedClass])] = []
+        var start = from
+        var current: [MatchedClass] = []
+        for date in byDate.keys.sorted() {
+            let day = byDate[date] ?? []
+            if !current.isEmpty, current.count + day.count > limit, let before = civilDay(date, adding: -1) {
+                parts.append((from: start, to: before, classes: current))
+                start = date
+                current = []
+            }
+            current += day
+        }
+        parts.append((from: start, to: to, classes: current))
+        return parts
+    }
+
+    /// A civil YYYY-MM-DD date moved by whole days, with no time zone.
+    static func civilDay(_ date: String, adding days: Int) -> String? {
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        guard let day = utc.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+              let moved = utc.date(byAdding: .day, value: days, to: day) else { return nil }
+        let c = utc.dateComponents([.year, .month, .day], from: moved)
+        return String(format: "%04ld-%02ld-%02ld", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
+    }
+
     /// A digest of the event (and, for a repeating one, the occurrence): the
     /// server keys a class on it, and the event's own identifier never
     /// leaves the phone.

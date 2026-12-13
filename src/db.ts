@@ -1563,6 +1563,7 @@ export async function deleteUserAccount(
     db.prepare('DELETE FROM athlete_thresholds WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM starter_workout_receipts WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activities WHERE user_id = ?1').bind(userId),
+    db.prepare('DELETE FROM planned_class_producers WHERE class_id IN (SELECT id FROM planned_classes WHERE user_id = ?1)').bind(userId),
     db.prepare('DELETE FROM planned_classes WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM external_events WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activity_routes WHERE user_id = ?1').bind(userId),
