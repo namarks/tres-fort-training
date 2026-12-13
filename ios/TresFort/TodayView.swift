@@ -768,6 +768,11 @@ struct TodayView: View {
                 Button("Set up my coach") { auth.requestEntry(.coach) }
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("today.setUpCoach")
+                // A member who only books classes still sees them here.
+                if let classes {
+                    TodayClassesSection(model: classes, today: sync.todayString)
+                        .padding(.top, 10)
+                }
             }
             .padding(24)
         } else if let other = otherDate {

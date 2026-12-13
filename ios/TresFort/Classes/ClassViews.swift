@@ -161,6 +161,13 @@ struct ClassSetupView: View {
                 Text("Book in your studio’s app as usual. When the class lands in your iPhone’s calendar, Très Fort adds it to your plan, moves it when it moves and removes it when it’s cancelled.")
                     .font(.subheadline).foregroundStyle(Theme.text)
             }
+            if !authorized && (model.isSetUp || model.sources.pendingClear) {
+                // Turning classes off needs no Calendar access: it clears
+                // this phone's classes on the server.
+                Section {
+                    stopButton
+                }
+            }
             if !authorized {
                 Section {
                     if denied {
@@ -237,16 +244,7 @@ struct ClassSetupView: View {
                         Text(error).font(.footnote).foregroundStyle(Theme.danger)
                     }
                     if model.isSetUp {
-                        Button("Stop adding classes", role: .destructive) {
-                            chosen = ClassSources()
-                            Task {
-                                saving = true
-                                await model.save(chosen)
-                                saving = false
-                                saved = model.errorMessage == nil
-                            }
-                        }
-                        .disabled(saving)
+                        stopButton
                     }
                 }
             }
@@ -259,6 +257,20 @@ struct ClassSetupView: View {
             chosen = model.sources
             reload()
         }
+    }
+
+    private var stopButton: some View {
+        Button("Stop adding classes", role: .destructive) {
+            chosen = ClassSources()
+            Task {
+                saving = true
+                await model.save(chosen)
+                saving = false
+                saved = model.errorMessage == nil
+            }
+        }
+        .disabled(saving || (!model.isSetUp && !model.sources.pendingClear))
+        .accessibilityIdentifier("classes.stop")
     }
 
     private func reload() {
