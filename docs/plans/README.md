@@ -201,10 +201,10 @@ integration or social breadth.
   **paused** after P0 and P1 repository delivery: source identity/date integrity
   and immediate connect/reconnect activity sync with recovery actions. P2
   corrections/deletions is the next candidate; rollout remains deferred.
-- [Accountability buddies](accountability-buddies/plan.md) — **planned**;
+- [Accountability buddies](accountability-buddies/plan.md) — **active**;
   a member picks a buddy from their groups who gets a push the morning
-  after a missed workout and can answer with one tap. Proposal and mocks
-  only; the owner picks an option before P0 (server push).
+  after a missed workout and can answer with one tap (option B, owner
+  2026-12-13). P0, server push, is next.
 - [Group experience and governance](group-experience-and-governance/plan.md) —
   **planned**; deliver a correct feed, durable invites, lightweight reactions
   and notifications, and essential group controls.

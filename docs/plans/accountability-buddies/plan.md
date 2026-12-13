@@ -1,6 +1,6 @@
 # Accountability Buddies
 
-Slug: accountability-buddies · Status: planned · Updated: 2026-12-13 · Theme: connected-training
+Slug: accountability-buddies · Status: active · Updated: 2026-12-13 · Theme: connected-training
 
 ## Goal
 
@@ -77,6 +77,10 @@ a named person who is told when you slip.
   - Messages are append-only rows keyed by a client UUID (`buddy_nudges`),
     safe to retry like set logs.
 
+## Execution frontier
+
+- P0
+
 ## Dependencies
 
 | Local phase | Relationship | Target | Reason |
@@ -85,17 +89,18 @@ a named person who is told when you slip.
 
 ## Next step
 
-**Now (@owner):** Pick an option from the
-[mocks](../../../design/mock-kit/README.md#accountability-buddies): A, alerts
-only (P0 to P2); B, alerts plus one-tap push and reply (P0 to P3,
-recommended); or C, alerts plus an in-app chat (needs a separate plan for
-moderation and reporting). P0 also needs an APNs key from the Apple
-Developer account and the Push Notifications capability on the app id.
+**Now (@agent):** Build P0, the push token registration, APNs sender and
+notification log, with the sender stubbed in tests. The owner chose option B
+on 2026-12-13 (alerts plus one-tap push and reply, P0 to P3) from the
+[mocks](../../../design/mock-kit/README.md#accountability-buddies).
+Before any production notification, the owner creates an APNs key in the
+Apple Developer account and adds the Push Notifications capability to the
+app id.
 
 ## Notes / open questions
 
-- Proposal state: the mocks are in `design/mock-kit/screens/buddy-*.html`
-  with fictional members. Nothing is built.
+- The mocks are in `design/mock-kit/screens/buddy-*.html` with fictional
+  members. Options A and C were not chosen; A's phases are P0 to P2 here.
 - Option C (free-text chat) is out of scope here. In-app messaging between
   members is user-generated content and needs report and block flows,
   unread state and a push per message; the
