@@ -27,10 +27,15 @@ struct PlannedClass: Codable, Identifiable, Equatable {
 
     var glyph: String { Sports.sport(id: sport)?.glyph ?? "figure.mixed.cardio" }
 
-    /// When the class ends, on this device's clock.
+    /// When the class ends, on this device's clock: the local start time on
+    /// its date, plus its length (so a daylight-saving change that day
+    /// doesn't move it).
     func end(calendar: Calendar = .current) -> Date? {
-        guard let day = CalendarProjection.date(from: date), let minutes else { return nil }
-        return calendar.date(byAdding: .minute, value: minutes + duration_min, to: calendar.startOfDay(for: day))
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let minutes else { return nil }
+        let start = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2],
+                                                       hour: minutes / 60, minute: minutes % 60))
+        return start.map { $0.addingTimeInterval(TimeInterval(duration_min * 60)) }
     }
 }
 

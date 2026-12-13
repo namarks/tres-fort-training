@@ -98,6 +98,15 @@ final class ClassMatchingTests: XCTestCase {
         XCTAssertNotEqual(ClassMatching.sourceKey(other), ClassMatching.sourceKey(booking))
     }
 
+    func testAClassEndsByItsLengthOnADaylightSavingDay() throws {
+        let json = #"{"id":"c1","source":"calendar","date":"2026-03-08","start_time":"18:00","duration_min":60,"sport":"yoga","title":"Vinyasa Flow","studio":null,"attendance":null,"deleted_at":null}"#
+        let item = try JSONDecoder().decode(PlannedClass.self, from: Data(json.utf8))
+        let end = try XCTUnwrap(item.end(calendar: calendar))
+        let parts = calendar.dateComponents([.hour, .minute], from: end)
+        XCTAssertEqual(parts.hour, 19)
+        XCTAssertEqual(parts.minute, 0)
+    }
+
     func testSavedSourcesWithoutNewerFieldsStillDecode() throws {
         let old = Data(#"{"enabled":["studio:juniper yoga"],"classWords":true}"#.utf8)
         let sources = try JSONDecoder().decode(ClassSources.self, from: old)
