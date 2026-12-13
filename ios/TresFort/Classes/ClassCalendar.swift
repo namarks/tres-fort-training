@@ -34,6 +34,9 @@ final class ClassCalendar: ClassCalendarReading {
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
         return store.events(matching: predicate).compactMap { event -> CalendarEventSnapshot? in
             guard let calendar = event.calendar, let start = event.startDate, let end = event.endDate else { return nil }
+            // A cancelled booking some calendars keep is no class: leaving
+            // it out lets the next sync take it off the plan.
+            guard event.status != .canceled else { return nil }
             let identifier = event.calendarItemExternalIdentifier ?? event.eventIdentifier ?? event.calendarItemIdentifier
             return CalendarEventSnapshot(
                 identifier: identifier,
