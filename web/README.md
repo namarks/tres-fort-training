@@ -84,21 +84,46 @@ WebAssembly and inline styles, which MapKit JS adds to the page.
 
 ### Suggested segments
 
-The suggestion cards use a local street layer from San Francisco Public Works,
-[Streets – Active and Retired](https://data.sf.gov/d/3psu-pn9h)
-([Open Data Commons Public Domain Dedication and License](https://opendatacommons.org/licenses/pddl/1-0/)).
-The 2026-12-12 extract includes active public street and park centerlines
-and their neighborhood labels. Coverage is limited to San Francisco and
-omits some paths. Neighborhoods are inferred from nearby streets.
+After an explicit search, the browser worker loads fixed public files from
+the website for the regions near the suggestions. The website can infer the
+requested counties. URLs contain no activity or coordinate parameters and
+requests omit cookies. No route points go to a geocoder or tile service for
+these cards. Street and trail names require aligned nearby paths at six or
+more of nine samples. Ambiguous matches fall back to local context or the
+source activity and distance. Map failures leave ordinary suggestions
+reviewable as outlines. Draft names remain editable.
 
-The search worker loads a single static asset from the website when a
-suggestion is in range. Drawing and matching happen in the browser. No route
-points go to a geocoder or tile service for these cards. Outside coverage or
-if the asset is unavailable, the preview uses the route outline and source
-activity. A suggested place name is editable before saving.
+The 2026-12-12 snapshot covers all nine Bay Area counties, plus Clackamas,
+Multnomah and Washington in Oregon. San Francisco retains active street and
+park centerlines and neighborhood labels from [DataSF](https://data.sf.gov/d/3psu-pn9h).
+The other counties use [2025 TIGER/Line](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.2025.html)
+roads split at city and census-designated place boundaries.
 
-To refresh from the repository root, download the public rows to a temporary
-file, run the generator and inspect the resulting change before committing.
+Dashed paths use [USGS](https://www.usgs.gov/national-digital-trails/data)
+land trails marked for bicycles in the Bay Area and
+[Metro](https://www.arcgis.com/home/item.html?id=ebf84e990309466fa2b3d7262dda07cc)
+open or fee-access trails tagged for mountain biking in the Portland area.
+These inventories have gaps and cannot confirm current access or surface.
+Keep the Metro credit link and [attribution](public/map-credits.html) with
+the assets. Mountain biking uses existing timed ride evidence. A repeated
+ride section from 300 m up to the normal 750 m minimum can fill a spare
+card only if it matches a named trail. The three-activity minimum, direction
+checks, saved segment suppression and timing rules still apply.
+
+To refresh the regional layers from the repository root, use an empty
+temporary folder. The script downloads only public data. Omit `--download`
+to rebuild from the same files. Inspect coverage changes and source terms,
+update the snapshot date and run the web tests before committing.
+
+```sh
+(
+  inputs=$(mktemp -d) || exit 1
+  trap 'rm -r "$inputs"' EXIT
+  uv run scripts/build-regional-streets.py "$inputs" --download
+)
+```
+
+Refresh the San Francisco neighborhood layer independently.
 
 ```sh
 streets=$(mktemp)

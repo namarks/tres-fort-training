@@ -63,4 +63,46 @@ describe('local suggestion maps', () => {
     expect(html).toContain('M32.00,110.00 L328.00,110.00');
     expect(html).not.toMatch(/DataSF|Off map|Single point/);
   });
+
+  it('draws continuous dashed trails under the course, credits visible sources and links Metro terms', () => {
+    const html = preview([
+      { ...road('River St', point(0, -0.002), point(0.01, -0.002)), source: 'U.S. Census Bureau' },
+      { ...road('Creek Trail', point(0, 0.002), point(0.005, 0.002), point(0.01, 0.002)), source: 'Metro' },
+      { ...road('Creek Trail', point(0.01, 0.002), point(0.02, 0.002)), source: 'Metro' },
+      { ...road('Far Trail', point(0, 1), point(1, 1)), source: 'USGS' },
+      road('Far Road', point(0, -1), point(1, -1)),
+    ]);
+    expect(html).toContain('Street and trail map of Park run');
+    expect(html).toContain('Streets · U.S. Census Bureau');
+    expect(html).toContain('Trails · <a href="/map-credits.html" target="_blank" rel="noopener noreferrer"');
+    expect(html).toMatch(/aria-label="Metro trail data credits .*">Metro<\/a>/);
+    expect(html.match(/>Metro<\/a>/g)).toHaveLength(1);
+    expect(html).not.toMatch(/USGS|DataSF|Far Trail|Far Road/);
+    expect(html).toContain('M32.0,50.8L180.0,50.8L328.0,50.8');
+    expect(html).toMatch(/class="suggestion-trail"[^>]*stroke-dasharray="5 5".*course-selection.*↑.*>S<.*>F</);
+    expect(html.match(/>Creek Trail<\/text>/g)).toHaveLength(1);
+    expect(html).toContain('>River St</text>');
+  });
+
+  it('keeps trail-only previews distinct and offsets labels from the course', () => {
+    const html = preview([{ ...road('Bay Trail', ...section.points), source: 'USGS' }]);
+    expect(html).toContain('Trail map of Park run');
+    expect(html).toContain('Trails · USGS');
+    expect(html).toContain('class="suggestion-trail-name" transform="translate(106,94) rotate(0)"');
+    expect(html).not.toMatch(/Streets|DataSF|Census|Metro|href=|Route outline/);
+    const long = preview([{ ...road('Scenic Creek Trail', ...section.points), source: 'Metro' }]);
+    expect(long).toContain('translate(180,78) rotate(0)');
+    expect(long).toContain('>Scenic Creek Trail</text>');
+  });
+
+  it('prioritizes the trail label when a parallel street name would collide', () => {
+    const html = preview([
+      road('Lake St', point(0.004, 0.002), point(0.006, 0.002)),
+      { ...road('Rim Trail', point(0.004, 0.002), point(0.006, 0.002)), source: 'USGS' },
+    ]);
+    expect(html).toContain('>Rim Trail</text>');
+    expect(html).not.toContain('>Lake St</text>');
+    expect(html).toContain('Streets · DataSF');
+    expect(html).toContain('Trails · USGS');
+  });
 });

@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { RouteCourseGeometry } from '../../src/routeRecords';
 import { courseArrow, CourseShape } from './RouteCourseMap';
 import { routeDrawing } from './routeRecordEditor';
-import type { Street } from './segmentStreets';
+import { isTrail, type Street } from './segmentStreets';
 
 interface Point { x: number; y: number }
 interface Size { width: number; height: number }
 interface Span extends Point { dx: number; dy: number; length: number }
-interface Label extends Point { name: string; angle: number }
+interface Label extends Point { name: string; angle: number; trail: boolean }
 interface Box extends Point { halfWidth: number; halfHeight: number }
 
 /** Clip before ranking streets. Both ends of a long block can be off screen. */
@@ -33,25 +33,35 @@ function visibleSpan(a: Point, b: Point, { width, height }: Size): Span | null {
 function streetLayer(streets: Street[], size: Size, project: ReturnType<typeof routeDrawing>['project'],
   course: Point[], arrow: Point) {
   const { width, height } = size;
-  const paths: string[] = [];
-  const roads = new Map<string, { name: string; length: number; spans: Span[] }>();
-  for (const { name, points } of streets) {
+  const paths: string[] = [], trails: string[] = [];
+  const streetSources = new Set<string>(), trailSources = new Set<string>();
+  const roads = new Map<string, { name: string; length: number; spans: Span[]; trail: boolean }>();
+  for (const street of streets) {
+    const { name, points, source = 'DataSF' } = street;
+    const trail = isTrail(street);
+    const path = trail ? trails : paths;
+    let pen = '';
     for (let i = 1; i < points.length; i++) {
       const span = visibleSpan(project(points[i - 1]!), project(points[i]!), size);
       if (!span) continue;
+      (trail ? trailSources : streetSources).add(source);
       const { x, y, dx, dy } = span;
-      paths.push(`M${x.toFixed(1)},${y.toFixed(1)}L${(x + dx).toFixed(1)},${(y + dy).toFixed(1)}`);
-      const road = roads.get(name) ?? { name, length: 0, spans: [] };
+      // Continue the dash pattern across short, curved trail segments.
+      const start = `${x.toFixed(1)},${y.toFixed(1)}`;
+      if (start !== pen) path.push(`M${start}`);
+      pen = `${(x + dx).toFixed(1)},${(y + dy).toFixed(1)}`;
+      path.push(`L${pen}`);
+      if (!name) continue;
+      const road = roads.get(name) ?? { name, length: 0, spans: [], trail };
       road.length += span.length;
       road.spans.push(span);
       roads.set(name, road);
     }
   }
 
-  // Reserve the gates, arrow, attribution and the route itself, including
+  // Reserve the gates, arrow and the route itself, including
   // straight sections with few recorded points.
   const taken: Box[] = [course[0]!, course.at(-1)!, arrow].map(p => ({ ...p, halfWidth: 20, halfHeight: 20 }));
-  taken.push({ x: width - 52, y: height - 12, halfWidth: 52, halfHeight: 12 });
   const route: Point[] = [];
   for (let i = 1; i < course.length; i++) {
     const a = course[i - 1]!, b = course[i]!;
@@ -61,36 +71,44 @@ function streetLayer(streets: Street[], size: Size, project: ReturnType<typeof r
     });
   }
   const labels: Label[] = [];
-  // Label each street once. Prefer long visible streets over short side roads,
-  // keeping names upright even when the source line was recorded in reverse.
-  roadsByLength: for (const road of [...roads.values()].sort((a, b) => b.length - a.length)) {
+  // Give named trails room before filling in the surrounding street grid.
+  // Both share the same collision checks and only one label per name.
+  byPriority: for (const road of [...roads.values()].sort((a, b) => Number(b.trail) - Number(a.trail) || b.length - a.length)) {
     if (labels.length >= Math.ceil(width / 55)) break;
-    const { name } = road;
+    const { name, trail } = road;
     const half = name.length * 3.3 + 4;
-    if (!name || road.length < half * 1.5) continue;
+    if (road.length < half * 1.5) continue;
     for (const span of road.spans.sort((a, b) => b.length - a.length)) {
       const { dx, dy, length } = span;
       const cos = dx / length, sin = dy / length;
       const halfWidth = half * Math.abs(cos) + 9 * Math.abs(sin);
       const halfHeight = half * Math.abs(sin) + 9 * Math.abs(cos);
       const angle = dx === 0 ? -90 : Math.atan(dy / dx) * 180 / Math.PI;
+      // Place names beside a coincident route. A long trail name may need
+      // more room to clear the direction arrow and both gates.
+      const candidates: Point[] = [], alternatives: Point[] = [];
       for (const fraction of length > 80 ? [0.5, 0.25, 0.75] : [0.5]) {
-        const cx = span.x + fraction * dx, cy = span.y + fraction * dy;
-        // Where the route follows the street, try its name alongside the
-        // line. In the label's own axes, reject any route crossing the text.
-        const offset = route.some(p => (p.x - cx) ** 2 + (p.y - cy) ** 2 < 25) ? 16 : 0;
-        const x = cx + offset * sin, y = cy - offset * cos;
+        const x = span.x + fraction * dx, y = span.y + fraction * dy;
+        const onCourse = route.some(p => (p.x - x) ** 2 + (p.y - y) ** 2 < 25);
+        const beside = (offset: number) => ({ x: x + offset * sin, y: y - offset * cos });
+        candidates.push(onCourse ? beside(16) : { x, y });
+        if (trail && onCourse) alternatives.push(beside(-16), beside(32), beside(-32));
+      }
+      for (const { x, y } of candidates.concat(alternatives)) {
         if (x < halfWidth + 4 || x > width - halfWidth - 4 || y < halfHeight + 4 || y > height - halfHeight - 4) continue;
         if (taken.some(b => Math.abs(b.x - x) < b.halfWidth + halfWidth && Math.abs(b.y - y) < b.halfHeight + halfHeight)) continue;
         if (route.some(p => Math.abs((p.x - x) * cos + (p.y - y) * sin) < half + 5
           && Math.abs((p.y - y) * cos - (p.x - x) * sin) < 14)) continue;
         taken.push({ x, y, halfWidth: halfWidth + 12, halfHeight: halfHeight + 10 });
-        labels.push({ x, y, angle, name });
-        continue roadsByLength;
+        labels.push({ x, y, angle, name, trail });
+        continue byPriority;
       }
     }
   }
-  return { path: paths.join(''), labels };
+  return {
+    path: paths.join(''), trailPath: trails.join(''), labels,
+    streetSources: [...streetSources].sort(), trailSources: [...trailSources].sort(),
+  };
 }
 
 /** The viewport, road labels and course are all drawn locally in CSS pixels. */
@@ -110,7 +128,7 @@ export function SuggestionMap({ course, label, streets }: { course: RouteCourseG
 
   const { points } = course;
   const start = points[0]!, finish = points.at(-1)!;
-  const { drawing, arrow, path, labels, stroke } = useMemo(() => {
+  const { drawing, arrow, path, trailPath, labels, stroke, streetSources, trailSources } = useMemo(() => {
     const arrow = courseArrow(points);
     const frame = (padding: number) => {
       const drawing = routeDrawing(points, size.width, size.height, padding);
@@ -128,18 +146,30 @@ export function SuggestionMap({ course, label, streets }: { course: RouteCourseG
     }
     return fit;
   }, [points, start, streets, size]);
-  const description = path ? [`Street map of ${label}`, ...labels.map(l => l.name)].join(', ') : `Route outline of ${label}`;
-  return <div className="suggestion-map" ref={host}>
-    <svg viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={description}>
-      {path && <g fill="none" strokeLinecap="round">
-        <path className="suggestion-street-edge" d={path} strokeWidth={stroke + 1.5} />
-        <path className="suggestion-street" d={path} strokeWidth={stroke} />
-      </g>}
-      {labels.map(({ name, x, y, angle }) => <text key={name} className="suggestion-street-name"
-        transform={`translate(${x},${y}) rotate(${angle})`} textAnchor="middle" dominantBaseline="central">{name}</text>)}
-      <CourseShape drawing={drawing} selected={points} start={start} finish={finish}
-        loop={course.kind === 'loop'} arrow={arrow} />
-    </svg>
-    <span className="suggestion-map-caption">{path ? 'Streets · DataSF' : 'Route outline'}</span>
+  const kind = path && trailPath ? 'Street and trail map' : trailPath ? 'Trail map' : path ? 'Street map' : 'Route outline';
+  const description = [`${kind} of ${label}`, ...labels.map(l => l.name)].join(', ');
+  return <div className="suggestion-map">
+    <div className="suggestion-map-viewport" ref={host}>
+      <svg viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={description}>
+        {path && <g fill="none" strokeLinecap="round">
+          <path className="suggestion-street-edge" d={path} strokeWidth={stroke + 1.5} />
+          <path className="suggestion-street" d={path} strokeWidth={stroke} />
+        </g>}
+        {trailPath && <path className="suggestion-trail" d={trailPath} fill="none" strokeDasharray="5 5" strokeLinecap="round" />}
+        {labels.map(({ name, x, y, angle, trail }) => <text key={name} className={trail ? 'suggestion-trail-name' : 'suggestion-street-name'}
+          transform={`translate(${x},${y}) rotate(${angle})`} textAnchor="middle" dominantBaseline="central">{name}</text>)}
+        <CourseShape drawing={drawing} selected={points} start={start} finish={finish}
+          loop={course.kind === 'loop'} arrow={arrow} />
+      </svg>
+    </div>
+    <div className="suggestion-map-caption">
+      {path && <span>Streets · {streetSources.join(', ')}</span>}
+      {trailPath && <span>Trails · {trailSources.map((source, index) => <Fragment key={source}>
+        {index > 0 && ', '}
+        {source === 'Metro' ? <a href="/map-credits.html" target="_blank" rel="noopener noreferrer"
+          aria-label="Metro trail data credits (opens in a new tab)">Metro</a> : source}
+      </Fragment>)}</span>}
+      {!path && !trailPath && 'Route outline'}
+    </div>
   </div>;
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 /** Synthetic three-lap recording, through the same TCX import as the recorder.
  * Distances and clocks stay physical: 180 samples/circuit on a 150 m circle. */
@@ -47,18 +48,20 @@ async function seed(apiCall) {
 // to each synthetic recording for the dense shortlist layout.
 async function multipleSuggestions(page, origin, width) {
   const pattern = '**/api/activities/*/route-record-evidence';
+  const balboa = [37776990, -122469361, 37776546, -122479106];
+  // Fictional east/west efforts along four public DataSF street lines.
+  let sections = [
+    [37773257, -122469092, 37774031, -122460553],
+    balboa,
+    [37784573, -122469908, 37785539, -122460308],
+    [37782702, -122469770, 37782122, -122482735],
+  ];
   await page.route(pattern, async request => {
     const response = await request.fetch();
     const json = await response.json();
     const track = json.route;
     let lat = track.dlat.reduce((a, b) => a + b), lon = track.dlon.reduce((a, b) => a + b);
-    // Fictional east/west efforts along four public DataSF street lines.
-    for (const [y0, x0, y1, x1] of [
-      [37773257, -122469092, 37774031, -122460553],
-      [37776990, -122469361, 37776546, -122479106],
-      [37784573, -122469908, 37785539, -122460308],
-      [37782702, -122469770, 37782122, -122482735],
-    ]) {
+    for (const [y0, x0, y1, x1] of sections) {
       track.breaks.push(track.dt.length);
       for (let i = 0; i <= 180; i++) {
         const y = Math.round(y0 + (y1 - y0) * i / 180), x = Math.round(x0 + (x1 - x0) * i / 180);
@@ -96,11 +99,130 @@ async function multipleSuggestions(page, origin, width) {
     await page.getByRole('button', { name: 'Choose finish' }).click();
     await page.getByRole('button', { name: 'Review segment' }).click();
     assert.equal(await name.inputValue(), '', 'A changed stretch must not inherit a stale street name.');
+
+    // Repeat the search across regions. The street fixtures use public TIGER
+    // lines in Portland and across the Oakland/Berkeley city boundary.
+    await page.getByRole('link', { name: '← Routes' }).click();
+    sections = [
+      balboa,
+      [45512078, -122643536, 45512064, -122631659], // SE Hawthorne Blvd
+      [37848110, -122260883, 37857141, -122259612], // Telegraph Ave
+      [47612000, -122340000, 47612000, -122330000], // Seattle, outside coverage
+    ];
+    await page.getByRole('button', { name: 'Find again' }).click();
+    const uncovered = cards.filter({ has: page.getByText('Route outline', { exact: true }) });
+    await uncovered.waitFor();
+    assert.equal(await cards.count(), 5);
+    assert.equal(await cards.locator('.suggestion-street').count(), 4);
+    await screenshot(page, width, 'regional-suggestions');
+    for (const [street, context, direction] of [
+      ['SE Hawthorne Blvd', 'Portland', 'Eastbound'],
+      ['Telegraph Ave', 'Oakland to Berkeley', 'Northbound'],
+    ]) {
+      const card = cards.filter({ has: page.getByRole('heading', { name: street, exact: true }) });
+      const text = await card.innerText();
+      assert(text.includes(`${context} · ${direction}`), text);
+      assert.match(await card.locator('.suggestion-map-caption').innerText(), /Census/i);
+      assert(await card.locator('.suggestion-street-name').count() > 0, `Missing street labels for ${street}`);
+      await card.getByRole('button', { name: 'Review segment' }).click();
+      assert.equal(await name.inputValue(), `${street} · ${direction}`);
+      assert(await name.isEditable());
+      await page.getByRole('link', { name: '← Routes' }).click();
+    }
+    assert.match(await uncovered.getByRole('heading').innerText(), /run · Part 5 · \d/);
+    await uncovered.getByRole('button', { name: 'Review segment' }).click();
+    assert.equal(await name.inputValue(), '', 'A route outside the map must not be given a guessed name.');
   } finally { await page.unroute(pattern); }
+}
+
+// These fictional rides sample public map lines, without contacting a provider.
+// Convert packed 1e-5 degree positions to microdegree GPS deltas at about 5 m/s.
+async function trailPoints(layer, originLat, name) {
+  const bytes = await readFile(new URL(`../web/public/assets/${layer}-trails-v1.json.gz`, import.meta.url));
+  const { names, lines } = JSON.parse(gunzipSync(bytes));
+  const line = lines.filter(row => names[row[0]] === name).sort((a, b) => b.length - a.length)[0];
+  assert(line, `Missing trail fixture: ${name}`);
+  const points = [];
+  for (let i = 2; i < line.length; i += 2) {
+    const y = originLat * 1e6 + line[i] * 10, x = -124e6 + line[i + 1] * 10;
+    if (!points.length) { points.push([y, x]); continue; }
+    const [prevY, prevX] = points.at(-1);
+    const meters = 0.111195 * Math.hypot(y - prevY, (x - prevX) * Math.cos(y * Math.PI / 180e6));
+    const steps = Math.max(1, Math.round(meters / 5));
+    for (let j = 1; j <= steps; j++) {
+      points.push([prevY + Math.round((y - prevY) * j / steps), prevX + Math.round((x - prevX) * j / steps)]);
+    }
+  }
+  return points;
+}
+
+function trailRecording(points, start_ms, offset) {
+  return {
+    v: 1, start_ms, breaks: [], dt: points.map((_, i) => i ? 1000 : 0), alt: points.map(() => null),
+    dlat: points.map(([y], i) => i ? y - points[i - 1][0] : y + offset * 10),
+    dlon: points.map(([, x], i) => i ? x - points[i - 1][1] : x),
+  };
+}
+
+// Only swap the synthetic activity list and its private GPS evidence. The search
+// worker, street and trail assets, suggestions and editor are the website's own.
+async function trailSuggestions(page, origin, width, accountId) {
+  const examples = [
+    ['metro', 44, 'Quid Pro Flow Trail', 'Northwestbound'],
+    ['usgs', 36, 'Marincello Trail', 'Eastbound'],
+  ];
+  const activities = [], evidence = new Map();
+  for (const [layer, originLat, name] of examples) {
+    const points = await trailPoints(layer, originLat, name);
+    for (const offset of [-1, 0, 1]) {
+      const id = crypto.randomUUID(), start = Date.UTC(2026, 11, 10 - activities.length, 15);
+      activities.push({ id, user_id: accountId, name: 'Mountain bike ride', source: 'intervals',
+        kind: 'ride', date: new Date(start).toISOString().slice(0, 10), canonical: 1, deleted_at: null, duplicate_of: null });
+      evidence.set(id, { activity_id: id, sport: 'ride', source: 'intervals', timing: 'recorded',
+        evidence_hash: `synthetic-${id}`, route: trailRecording(points, start, offset) });
+    }
+  }
+  const state = '**/api/state', pattern = '**/api/activities/*/route-record-evidence';
+  await page.route(state, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), external_activities: activities } });
+  });
+  await page.route(pattern, async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    if (!evidence.has(id)) return route.continue();
+    await route.fulfill({ json: evidence.get(id) });
+  });
+  try {
+    await page.goto(`${origin}/?route-records=trails#routes`);
+    await page.getByRole('button', { name: 'Find segments' }).click();
+    await page.getByText('Checked 6 activities · 6 timed routes.').waitFor();
+    const cards = page.locator('.suggestion-list > li');
+    const credits = cards.getByRole('link', { name: /Metro trail data credits/ });
+    assert.equal(await credits.getAttribute('href'), '/map-credits.html');
+    await screenshot(page, width, 'trail-suggestions');
+    const [tab] = await Promise.all([page.waitForEvent('popup'), credits.click()]);
+    try { await tab.getByRole('heading', { name: 'Map credits', exact: true }).waitFor(); }
+    finally { await tab.close(); }
+    for (const [layer, , title, direction] of examples) {
+      const card = cards.filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+      assert.match(await card.innerText(), /Trail section · 3 rides/);
+      assert.equal(await card.locator('.suggestion-trail').getAttribute('stroke-dasharray'), '5 5');
+      assert((await card.locator('.suggestion-map-caption').innerText()).toLowerCase().includes(layer));
+      await card.getByRole('button', { name: 'Review segment' }).click();
+      const name = page.getByLabel('Segment name', { exact: true });
+      assert.equal(await name.inputValue(), `${title} · ${direction}`);
+      assert(await name.isEditable());
+      await page.getByRole('link', { name: '← Routes' }).click();
+    }
+  } finally {
+    await page.unroute(pattern);
+    await page.unroute(state);
+  }
 }
 
 export async function routeRecordsJourney({ page, origin, apiCall, width, switchAccount, otherCourses }) {
   const fixture = await seed(apiCall);
+  await trailSuggestions(page, origin, width, fixture.me.id);
   await multipleSuggestions(page, origin, width);
   await page.goto(`${origin}/#routes`);
   await page.getByRole('heading', { name: 'Routes', exact: true }).waitFor();

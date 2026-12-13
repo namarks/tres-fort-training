@@ -60,25 +60,35 @@ chooses whether to contribute records and whether to include earlier attempts.
   The owner merged [PR #61](https://github.com/namarks/tres-fort-training/pull/61)
   at `55b04075c79910fb1d6828de5928d67ef267c117`. The authorized website
   release shipped on 2026-12-12.
-- [ ] **P6 — Street previews and place names**
+- [x] **P6 — Street previews and place names**
   Show nearby streets, start and finish, and direction in Suggested segments.
   Use a local San Francisco street layer for editable street or neighborhood
   names. Keep an activity and distance reference when coverage is missing or
   ambiguous. Verify desktop and phone layouts, source revalidation and name
-  edits. The owner merges after review and checks. Website release requires
-  separate authorization.
+  edits. The owner merged [PR #63](https://github.com/namarks/tres-fort-training/pull/63)
+  at `0062f4284956340cd88110718cf8e7f407721d8d`. The authorized website
+  deployment was verified on 2026-12-12.
+- [ ] **P7 — Regional streets and bike trails**
+  Show streets and editable names across the nine Bay Area counties and
+  greater Portland, Oregon. Include bike trails with distinct lines and
+  match repeated mountain bike rides using the existing timing rules.
+  Test regional boundaries, nearby parallel paths, short named trails and
+  incomplete coverage. Keep all map matching in the browser. The website
+  may receive requests for fixed county files. No GPS goes to map providers
+  for these suggestions.
 
 ## Dependencies
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
 | P3 | gated_by | external:route-records-live-group | Live sharing and contribution need consenting members. |
-| P6 | gated_by | external:route-suggestions-integration | Review and checks must pass before owner merge and separate release authorization. |
+| P7 | gated_by | external:route-suggestions-integration | Review and checks must pass before owner merge and separate release authorization. |
 
 ## Next step
 
-**Now (@agent):** Verify P6 review and checks on the street preview PR and
-leave the merge to the owner. P3 live group acceptance remains independent.
+**Now (@agent):** Verify P7 review and checks on the regional maps PR and
+leave the merge to the owner. The website needs a separate release approval.
+P3 live group acceptance remains independent.
 
 ## Notes / open questions
 

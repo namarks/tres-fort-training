@@ -17,6 +17,9 @@ export interface RouteSuggestion {
 
 const STEP = 25;
 const MIN_ACTIVITIES = 3;
+const MIN_RIDE_SECTION = 750;
+const MIN_TRAIL_SECTION = 300;
+export const MAX_SUGGESTIONS = 5;
 const RAD = Math.PI / 180;
 const delta = (a: number, b: number) => (b - a + 540) % 360 - 180;
 interface Sample extends RouteCoordinate { meters: number; heading: number }
@@ -86,7 +89,7 @@ function popularity(tracks: Track[]) {
   };
 }
 
-function proposals(tracks: Track[]) {
+function proposals(tracks: Track[], includeShortRides: boolean) {
   const support = popularity(tracks);
   const out: Proposal[] = [];
   for (const { source, samples, index, length } of tracks) {
@@ -95,12 +98,12 @@ function proposals(tracks: Track[]) {
     if (length >= 150 && distanceMeters(samples[0]!, samples.at(-1)!) < 40 && counts[0]! >= MIN_ACTIVITIES) {
       out.push({ source, selection: { kind: 'loop', track_index: index, start_m: 0 }, support: counts[0]!, length, samples });
     }
-    const min = source.sport === 'run' ? 300 : 750;
+    const min = source.sport === 'run' ? 300 : MIN_RIDE_SECTION;
     // Trim the edges of common corridors (different approaches/exits). Try
     // shorter windows too, in case a longer one crosses a gap or a turnback.
-    const add = (start: number, end: number) => {
+    const add = (start: number, end: number, minimum = min) => {
       const size = (end - start) * STEP;
-      if (size < min) return;
+      if (size < minimum) return;
       const first = samples[start]!, last = samples[end]!;
       if (!first || !last || last.meters - first.meters !== size) return;
       let votes = Infinity;
@@ -116,8 +119,11 @@ function proposals(tracks: Track[]) {
       while (end + 1 < counts.length && counts[end + 1]! >= MIN_ACTIVITIES
         && samples[end + 1]!.meters - samples[end]!.meters === STEP) end++;
       const span = (end - begin) * STEP;
-      const trim = Math.min(3, Math.floor((span - min) / 2 / STEP));
-      if (span >= min) add(begin + trim, end - trim);
+      // Short shared stretches can be entire mountain bike trails. Keep
+      // ordinary ride windows intact and require map confirmation below.
+      const minimum = includeShortRides && span < min ? MIN_TRAIL_SECTION : min;
+      const trim = Math.min(3, Math.floor((span - minimum) / 2 / STEP));
+      if (span >= minimum) add(begin + trim, end - trim, minimum);
       for (const size of (source.sport === 'run' ? [400, 800, 1600, 3000] : [1000, 2000, 5000, 10000])) {
         for (let from = begin + 1; from + size / STEP < end; from += size / STEP / 2) add(from, from + size / STEP);
       }
@@ -147,13 +153,24 @@ function overlaps(a: Sample[], b: Sample[]) {
 
 const score = (count: number, length: number, loop: boolean) => count * (loop ? 1.5 : 1) * Math.min(2, (length / 400) ** 0.25);
 
-function forSport(history: RouteEvidence[], saved: readonly SavedRoute[]) {
+export function needsTrailMatch({ sport, selection }: Pick<RouteSuggestion, 'sport' | 'selection'>) {
+  return sport === 'ride' && selection.kind === 'section' && selection.end_m! - selection.start_m < MIN_RIDE_SECTION;
+}
+
+function forSport(history: RouteEvidence[], saved: readonly SavedRoute[], includeShortRides: boolean) {
   if (history.length < MIN_ACTIVITIES) return [];
   const sport = history[0]!.sport;
   const tracks = history.flatMap(source => decodeRoute(source.route).map((track, index) =>
     ({ source, index, ...sample(track) })));
   const existing = saved.filter(s => s.sport === sport).map(s => sample(s.points).samples);
-  const ranked = proposals(tracks).map(p => ({ ...p, priority: score(p.support, p.length, p.selection.kind === 'loop') }))
+  // Use spare validation budget and spare cards only. Even a frequently
+  // repeated short road must not displace an eligible longer suggestion.
+  const priorityFor = (selection: RouteCourseSelection, count: number, length: number) => {
+    const rank = score(count, length, selection.kind === 'loop');
+    // Map the secondary tier into (0, 1), preserving its internal order.
+    return needsTrailMatch({ sport, selection }) ? rank / (1 + rank) : rank;
+  };
+  const ranked = proposals(tracks, includeShortRides).map(p => ({ ...p, priority: priorityFor(p.selection, p.support, p.length) }))
     .sort((a, b) => b.priority - a.priority);
   const found: { item: RouteSuggestion; samples: Sample[]; rank: number }[] = [];
   let builds = 0, comparisons = 0;
@@ -181,17 +198,20 @@ function forSport(history: RouteEvidence[], saved: readonly SavedRoute[]) {
     if (count < MIN_ACTIVITIES) continue;
     const item = { activity_id: source.activity_id, evidence_hash: source.evidence_hash, sport, selection, course,
       activity_count: count, best_ms: best };
-    found.push({ item, samples, rank: score(count, course.distance_m, course.kind === 'loop') });
+    found.push({ item, samples, rank: priorityFor(selection, count, course.distance_m) });
   }
   const distinct: typeof found = [];
   for (const result of found.sort((a, b) => b.rank - a.rank)) {
     if (!distinct.some(s => overlaps(s.samples, result.samples))) distinct.push(result);
-    if (distinct.length === 5) break;
+    // Keep short candidates in reserve until the map has ruled out roads.
+    // The comparison budget above already bounds this set.
+    if (distinct.length === MAX_SUGGESTIONS && !needsTrailMatch(result.item)) break;
   }
   return distinct;
 }
 
-export function detectRouteSuggestions(evidence: readonly RouteEvidence[], saved: readonly SavedRoute[] = []): RouteSuggestion[] {
+export function detectRouteSuggestions(evidence: readonly RouteEvidence[], saved: readonly SavedRoute[] = [],
+  { includeShortRides = false } = {}): RouteSuggestion[] {
   const seen = new Set<string>();
   const history = evidence.filter(e => {
     if (seen.has(e.activity_id) || e.timing !== 'recorded' || !asEncodedRoute(e.route)
@@ -199,6 +219,8 @@ export function detectRouteSuggestions(evidence: readonly RouteEvidence[], saved
     seen.add(e.activity_id);
     return true;
   });
-  return (['run', 'ride'] as const).flatMap(sport => forSport(history.filter(e => e.sport === sport), saved))
-    .sort((a, b) => b.rank - a.rank).slice(0, 5).map(s => s.item);
+  const ranked = (['run', 'ride'] as const).flatMap(sport => forSport(history.filter(e => e.sport === sport), saved, includeShortRides))
+    .sort((a, b) => b.rank - a.rank).map(s => s.item);
+  const last = ranked[MAX_SUGGESTIONS - 1];
+  return last && !needsTrailMatch(last) ? ranked.slice(0, MAX_SUGGESTIONS) : ranked;
 }
