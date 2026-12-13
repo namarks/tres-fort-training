@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { encodeRoute } from '../../src/activityRoute';
 import { buildRouteCourse, matchRouteCourse, type RouteCoordinate } from '../../src/routeRecords';
 import { detectRouteSuggestions } from '../src/detectRouteSuggestions';
+import { withStreetPreviews } from '../src/segmentStreets';
 import type { RouteEvidence, SavedRoute } from '../src/routeRecordsApi';
 
 // Local metres around a fictional course, sampled roughly every five metres.
@@ -39,6 +40,27 @@ function checkPreview(result: ReturnType<typeof detectRouteSuggestions>[number],
 }
 
 describe('suggestions from repeated routes', () => {
+  it('fills spare places with short named bike trails only after a confident local match', async () => {
+    // A fictional track in a band covered by both street and trail layers.
+    const paths = [line(550), line(1200, 500)].map(points => points.map(p => ({ ...p, lat: p.lat + 0.18 })));
+    const rides = [1, 2, 3].map(day => activity(day, paths, 1000, 'ride'));
+    const items = detectRouteSuggestions(rides, [], { includeShortRides: true });
+    expect(items.map(item => item.selection.track_index)).toEqual([1, 0]);
+    expect(items[1]!.course.distance_m).toBeGreaterThanOrEqual(300);
+    expect(items[1]!.course.distance_m).toBeLessThan(750);
+    checkPreview(items[1]!, rides);
+    const layer = { names: ['Creek Trail'], areas: ['Santa Clara County'], lines: [[0, 0, 118000, 200000, 118000, 200620]] };
+    const get = vi.fn(async (path: string) => path.includes('usgs') ? Response.json(layer) : new Response('', { status: 404 }));
+    vi.stubGlobal('fetch', get);
+    try {
+      expect((await withStreetPreviews(items))[1]?.preview).toMatchObject({ trail: true, label: { title: 'Creek Trail' } });
+      get.mockImplementation(async path => path.includes('06085') ? Response.json(layer) : new Response('', { status: 404 }));
+      expect(await withStreetPreviews(items)).toEqual([items[0]]);
+      get.mockRejectedValue(new Error('offline'));
+      expect(await withStreetPreviews(items)).toEqual([items[0]]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('finds a shared interior stretch on a later track despite different approaches and exits', () => {
     const runs = [-1, 0, 1].map((side, i) => {
       const track = Array.from({ length: 321 }, (_, j) => {

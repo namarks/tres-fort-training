@@ -40,14 +40,27 @@ describe('finding a name on the local street map', () => {
     expect(streetPreview(course, [road('Far', 37.774)])).toBeUndefined();
   });
 
-  it('loads one fixed first-party layer with no location, cookie, or activity parameters', async () => {
-    const get = vi.fn(async () => Response.json({
+  it('bounds large map drawings after considering every street for the title', () => {
+    const streets = [...Array(12500).fill(road('Farther Rd', 37.773)), road('Lake Dr', 37.77)];
+    const preview = streetPreview(course, streets)!;
+    expect(preview.label?.title).toBe('Lake Dr');
+    expect(preview.streets.reduce((n, s) => n + s.points.length, 0)).toBeLessThanOrEqual(24000);
+  });
+
+  it('loads each fixed first-party layer once with no cookie, coordinate or activity parameters', async () => {
+    const get = vi.fn(async (url: string) => url !== '/assets/sf-streets-v1.json'
+      ? new Response('', { status: 404 }) : Response.json({
       names: ['Lake Dr'], areas: ['Park'], lines: [[0, 0, 7000, 5600, 7000, 6400]],
     }));
     vi.stubGlobal('fetch', get);
     const results = await withStreetPreviews([item, item]);
-    expect(get).toHaveBeenCalledTimes(1);
-    expect(get).toHaveBeenCalledWith('/assets/sf-streets-v1.json', { signal: expect.any(AbortSignal), credentials: 'omit' });
+    const paths = get.mock.calls.map(([path]) => path);
+    expect(paths).toContain('/assets/sf-streets-v1.json');
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const path of paths) {
+      expect(path).toMatch(/^\/assets\/(?:sf-streets-v1\.json|(?:tiger-2025-06\d{3}|usgs-trails-v1)\.json\.gz)$/);
+      expect(get).toHaveBeenCalledWith(path, { signal: expect.any(AbortSignal), credentials: 'omit' });
+    }
     expect(results.map(r => r.preview?.label?.title)).toEqual(['Lake Dr', 'Lake Dr']);
     expect(results[0]?.course).toBe(item.course);
   });
@@ -56,9 +69,20 @@ describe('finding a name on the local street map', () => {
     const get = vi.fn().mockResolvedValueOnce(new Response('', { status: 404 }))
       .mockResolvedValueOnce(Response.json({})).mockRejectedValueOnce(new Error('offline'));
     vi.stubGlobal('fetch', get);
-    const other = { ...item, course: { ...course, points: line(38) } };
+    const other = { ...item, course: { ...course, points: line(47) } };
     expect(await withStreetPreviews([other])).toEqual([other]);
     expect(get).not.toHaveBeenCalled();
     for (let i = 0; i < 3; i++) expect(await withStreetPreviews([item])).toEqual([item]);
+  });
+
+  it('does not transfer a parallel street name to an unnamed trail or guess between two paths', () => {
+    const trail: Street = { ...road('Canyon Trail', 37.77), source: 'USGS' };
+    expect(streetPreview(course, [trail, road('Lake Dr', 37.7701)])).toMatchObject({
+      label: { title: 'Canyon Trail', context: 'Park' }, trail: true,
+    });
+    expect(streetPreview(course, [trail, road('Lake Dr', 37.77003)])).toMatchObject({
+      label: { title: 'Park' }, trail: false,
+    });
+    expect(streetPreview(course, [{ ...trail, name: '' }, road('Lake Dr', 37.7701)])?.label?.title).toBe('Park');
   });
 });

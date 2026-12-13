@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Map credits · Très Fort</title>
+    <link rel="icon" href="/assets/app-icon.png">
+    <style>
+      /* Standalone page. Match the web app's type and color tokens. */
+      @font-face { font-family: Bebas; src: url('/assets/BebasNeue-Regular.ttf') format('truetype'); font-display: swap; }
+      :root {
+        --bg: rgb(242 246 251);
+        --text: rgb(15 29 47);
+        --accent: rgb(35 67 108);
+        --line: rgb(207 215 225);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: rgb(13 24 38);
+          --text: rgb(242 245 249);
+          --accent: rgb(151 186 231);
+          --line: rgb(44 63 87);
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 1rem/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      }
+      main { max-width: 66ch; margin: auto; padding: 1.25rem clamp(1rem, 5vw, 3rem) 3rem; overflow-wrap: anywhere; }
+      h1, h2 { font: 400 2.5rem/1.1 Bebas, 'Arial Narrow', sans-serif; letter-spacing: 0.02em; margin: 1rem 0 0.5rem; }
+      h2 { font-size: 1.75rem; margin-top: 0; }
+      section { border-top: 1px solid var(--line); padding-top: 1.25rem; margin-top: 1.25rem; }
+      p { margin: 0.5rem 0; }
+      a { color: var(--accent); text-underline-offset: 0.2em; }
+      a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+      main > a { display: inline-flex; align-items: center; min-height: 44px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a href="/#routes">← Très Fort Routes</a>
+      <h1>Map credits</h1>
+      <p>Suggested segments use a December 2026 snapshot of streets and trails in the San Francisco Bay Area and Portland, Oregon.</p>
+      <p><strong>Check current trail access before riding.</strong> Maps can miss paths or show outdated names and permissions. Check the land manager’s rules, closures, fees and posted signs.</p>
+      <section>
+        <h2>Portland area trails</h2>
+        <p>Très Fort adapted <a href="https://www.arcgis.com/home/item.html?id=ebf84e990309466fa2b3d7262dda07cc">Metro’s trail data</a> for Clackamas, Multnomah and Washington counties. The selected trails were listed as open to mountain bikes, sometimes for a fee.</p>
+        <p>Regional Land Information System data are a product of Metro and made publicly available according to the license agreement found in <a href="https://rlisdiscovery.oregonmetro.gov/pages/open-database-license">https://rlisdiscovery.oregonmetro.gov/pages/open-database-license</a>.</p>
+      </section>
+      <section>
+        <h2>Bay Area trails</h2>
+        <p>Très Fort adapted <a href="https://www.usgs.gov/national-digital-trails/data">U.S. Geological Survey National Digital Trails</a> data for the nine Bay Area counties. These records indicate bicycle use. They include paved paths as well as unpaved trails.</p>
+      </section>
+      <section>
+        <h2>Streets and place names</h2>
+        <p>San Francisco street and neighborhood labels come from San Francisco Public Works’ <a href="https://data.sf.gov/d/3psu-pn9h">Streets – Active and Retired</a> dataset on DataSF.</p>
+        <p>The <a href="https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.2025.html">U.S. Census Bureau’s 2025 TIGER/Line files</a> supply roads outside San Francisco and place and county boundaries across both regions.</p>
+      </section>
+    </main>
+  </body>
+</html>

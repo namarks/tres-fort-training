@@ -1,84 +1,94 @@
 import { pointAlong, type RouteCoordinate, type RouteCourseGeometry } from '../../src/routeRecords';
-import type { RouteSuggestion } from './detectRouteSuggestions';
-import { segmentLabel, type SegmentLabel, type SegmentPlace } from './segmentPlaces';
+import { needsTrailMatch, type RouteSuggestion } from './detectRouteSuggestions';
+import { agreedTrail, locality, segmentLabel, type SegmentLabel } from './segmentPlaces';
+import { isTrail, loadStreets, mapBounds, type Street } from './segmentStreetLayers';
+export { isTrail, type Street } from './segmentStreetLayers';
 
-export interface Street { name: string; area: string; points: RouteCoordinate[] }
-export interface SegmentPreview { streets: Street[]; label?: SegmentLabel }
+export interface SegmentPreview { streets: Street[]; label?: SegmentLabel; trail?: boolean; locality?: string }
 
-interface StreetLayer { names: string[]; areas: string[]; lines: number[][] }
-
-function inRegion({ lat, lon }: RouteCoordinate) {
-  return lat >= 37.7 && lat <= 37.84 && lon >= -122.52 && lon <= -122.35;
-}
-
-// The same public asset for every member. Coordinates never enter the URL.
-// Fetch and project on the existing short-lived worker, only after a search.
 export async function withStreetPreviews(items: RouteSuggestion[]): Promise<RouteSuggestion[]> {
-  if (!items.some(item => item.course.points.every(inRegion))) return items;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch('/assets/sf-streets-v1.json', { signal: controller.signal, credentials: 'omit' });
-    if (!response.ok) return items;
-    const layer: StreetLayer = await response.json();
-    const streets = layer.lines.map(([name, area, ...xy]) => {
-      const points: RouteCoordinate[] = [];
-      for (let i = 0; i + 1 < xy.length; i += 2) {
-        points.push({ lat: 37.7 + xy[i]! / 1e5, lon: -122.52 + xy[i + 1]! / 1e5 });
-      }
-      return { name: layer.names[name!]!, area: layer.areas[area!]!, points };
+    const streets = await loadStreets(items.map(item => item.course));
+    return items.flatMap(item => {
+      const preview = streetPreview(item.course, streets);
+      if (needsTrailMatch(item) && !preview?.trail) return [];
+      return preview ? [{ ...item, preview }] : [item];
     });
-    return items.map(item => ({ ...item, preview: streetPreview(item.course, streets) }));
   } catch {
-    // An unavailable map must never prevent review of a timed segment.
-    return items;
-  } finally { clearTimeout(timer); }
+    return items.filter(item => !needsTrailMatch(item));
+  }
 }
 
 export function streetPreview(course: RouteCourseGeometry, streets: Street[]): SegmentPreview | undefined {
-  if (!course.points.every(inRegion)) return;
-  const xs = course.points.map(p => p.lon), ys = course.points.map(p => p.lat);
-  const west = Math.min(...xs), east = Math.max(...xs), south = Math.min(...ys), north = Math.max(...ys);
-  // A lone card can be 724 × 240, with up to 52 px of padding and
-  // longitude scaled by cos(latitude). Allow the full width on vertical
-  // courses, including the wider frame used when labels don't initially fit.
-  const xMargin = Math.max(0.006, (north - south) * 3.5, (east - west) * 0.5);
-  const yMargin = Math.max(0.006, (north - south) * 0.5, east - west);
+  const { west, south, north, east } = mapBounds(course);
   const nearby = streets.filter(({ points }) =>
-    !points.every(p => p.lat < south - yMargin) && !points.every(p => p.lat > north + yMargin)
-    && !points.every(p => p.lon < west - xMargin) && !points.every(p => p.lon > east + xMargin));
-  // Check the path at evenly spaced distances. A road crossing, a parallel
-  // street and another road around a corner should not win a name by chance.
+    !points.every(p => p.lat < south) && !points.every(p => p.lat > north)
+    && !points.every(p => p.lon < west) && !points.every(p => p.lon > east));
+  if (!nearby.length) return;
   const samples = Array.from({ length: 9 }, (_, i) => {
     const at = course.distance_m * (i + 0.5) / 9;
     return placeAt(pointAlong(course.points, at), pointAlong(course.points, at + 6), nearby);
   });
-  if (samples.filter(p => p.area).length < 6) return;
-  return { streets: nearby, label: segmentLabel(samples, course.kind === 'loop') };
+  if (samples.filter(p => p.covered).length < 6) return;
+  const label = segmentLabel(samples, course.kind === 'loop');
+  return { streets: mapContext(nearby), label, trail: !!agreedTrail(samples), locality: locality(samples) };
 }
 
-function placeAt(p: RouteCoordinate, forward: RouteCoordinate, streets: Street[]): SegmentPlace {
+// A long ride can span several counties. Match against the complete data
+// above, but keep the thumbnail's SVG and the worker message bounded.
+function mapContext(streets: Street[]) {
+  const maxPoints = 24_000;
+  if (streets.reduce((n, s) => n + s.points.length, 0) <= maxPoints) return streets;
+  const ranked = streets.map(street => {
+    let extent = 0;
+    const start = street.points[0]!;
+    for (const p of street.points) {
+      extent = Math.max(extent, Math.abs(p.lat - start.lat), Math.abs(p.lon - start.lon));
+    }
+    return { street, extent };
+  }).sort((a, b) => b.extent - a.extent);
+  let remaining = maxPoints;
+  const context: Street[] = [];
+  for (const { street } of ranked) {
+    if (street.points.length > remaining) continue;
+    remaining -= street.points.length;
+    context.push(street);
+    if (remaining < 2) break;
+  }
+  return context;
+}
+
+function placeAt(p: RouteCoordinate, forward: RouteCoordinate, streets: Street[]) {
   const xScale = 111195 * Math.cos(p.lat * Math.PI / 180);
   const dx = (forward.lon - p.lon) * xScale, dy = (forward.lat - p.lat) * 111195;
   const magnitude = Math.hypot(dx, dy);
-  let nearest = 200, area: string | undefined;
-  const roads = new Map<string, number>();
-  for (const { points, name, area: neighborhood } of streets) {
+  let nearest = 200, closest: Street | undefined;
+  const matches = new Map<string, { street: Street; distance: number }>();
+  for (const street of streets) {
+    const { points, name } = street;
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1]!, b = points[i]!;
+      if (Math.min(a.lat, b.lat) > p.lat + 0.002 || Math.max(a.lat, b.lat) < p.lat - 0.002
+        || Math.min(a.lon, b.lon) > p.lon + 0.003 || Math.max(a.lon, b.lon) < p.lon - 0.003) continue;
       const x = (a.lon - p.lon) * xScale, y = (a.lat - p.lat) * 111195;
       const u = (b.lon - a.lon) * xScale, v = (b.lat - a.lat) * 111195;
       const squared = u * u + v * v;
       if (!squared) continue;
       const t = Math.min(1, Math.max(0, -(x * u + y * v) / squared));
       const distance = Math.hypot(x + u * t, y + v * t);
-      if (distance < nearest) { nearest = distance; area = neighborhood; }
-      if (!name || distance > 22 || magnitude < 1) continue;
+      if (distance < nearest) { nearest = distance; closest = street; }
+      if (distance > 22 || magnitude < 1) continue;
       const aligned = Math.abs(dx * u + dy * v) >= 0.9 * magnitude * Math.sqrt(squared);
-      if (aligned && distance < (roads.get(name) ?? Infinity)) roads.set(name, distance);
+      if (!aligned) continue;
+      // Keep even unnamed alternatives. A nearby parallel street must not
+      // lend its name to a trail (or vice versa) when GPS cannot tell.
+      const key = (isTrail(street) ? 'trail:' : 'road:') + name.toLowerCase();
+      if (distance < (matches.get(key)?.distance ?? Infinity)) matches.set(key, { street, distance });
     }
   }
-  const [first, second] = [...roads].sort((a, b) => a[1] - b[1]);
-  const road = first && (!second || second[1] - first[1] >= 5) ? first[0] : undefined;
-  return { road, area, city: area ? 'San Francisco' : undefined };
+  const [first, second] = [...matches.values()].sort((a, b) => a.distance - b.distance);
+  const best = first && (!second || second.distance - first.distance >= 5) ? first.street : undefined;
+  return { covered: !!closest, area: closest?.area, city: closest?.city, county: closest?.county,
+    road: best && !isTrail(best) ? best.name : undefined,
+    trail: best && isTrail(best) ? best.name : undefined };
 }

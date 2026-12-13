@@ -69,6 +69,36 @@ and license text accompany their copies:
 | Web app | [OFL-BebasNeue.txt](web/public/assets/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](web/public/assets/OFL-JetBrainsMono.txt) |
 | Website | [OFL-BebasNeue.txt](website/public/assets/OFL-BebasNeue.txt) | [OFL-JetBrainsMono.txt](website/public/assets/OFL-JetBrainsMono.txt) |
 
+## Suggested segment maps — December 2026 snapshot
+
+The street and trail files under `web/public/assets/` are derivatives for
+display and place matching. Très Fort selected features, clipped regional
+lines to boundaries and compressed the geometry. Coverage and trail access
+can change. Consult the land manager for current rules and closures.
+Preserve the [map credits and Metro attribution](web/public/map-credits.html)
+with the data.
+
+- **San Francisco Public Works** supplies San Francisco street lines and
+  neighborhood names through DataSF’s
+  [Streets – Active and Retired](https://data.sf.gov/d/3psu-pn9h) under the
+  [Open Data Commons Public Domain Dedication and License](https://opendatacommons.org/licenses/pddl/1-0/).
+- **U.S. Census Bureau** supplies [2025 TIGER/Line](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.2025.html)
+  roads, places and county boundaries. The [Census Bureau’s terms](https://catalog.data.gov/dataset/series-information-for-all-roads-county-based-tiger-line-shapefiles-current)
+  permit reuse of these public-domain files with source acknowledgment.
+  TIGER/Line is a registered trademark of the U.S. Census Bureau.
+- **U.S. Geological Survey** supplies [public-domain National Digital Trails](https://www.usgs.gov/national-digital-trails/how-access-or-view-usgs-trails-dataset-0).
+  The nine-county Bay Area trail layer selects
+  [land trails](https://carto.nationalmap.gov/arcgis/rest/services/transportation/MapServer/37)
+  with `trailtype=Terra Trail` and `bicycle=Y` or `Yes`.
+- **Metro Data Resource Center** supplies the
+  [Regional Land Information System (RLIS) trails](https://www.arcgis.com/home/item.html?id=ebf84e990309466fa2b3d7262dda07cc)
+  for Clackamas, Multnomah and Washington counties in Oregon. The derivative
+  uses `MTNBIKE=Yes` and `STATUS=Open` or `Open_Fee`. Metro retains its rights
+  in the data and offers them directly under the
+  [RLIS Open Database End User License Agreement](https://rlisdiscovery.oregonmetro.gov/pages/open-database-license).
+  Preserve Metro’s attribution and license link when redistributing the data.
+  The project license adds no restrictions to Metro’s data.
+
 ## Package dependencies and provider names
 
 The Android build includes the upstream Gradle 8.13 wrapper. Its scripts and
