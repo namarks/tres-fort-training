@@ -635,7 +635,8 @@ private struct UIFixtureServer {
             sets = AppStoreScreenshotData.sets
             if isStoreListing {
                 plan?["meta"] = AppStoreListingFixtureData.meta
-                plan?["days"] = (plan?["days"] as? [[String: Any]] ?? []) + AppStoreListingFixtureData.workouts
+                let days = plan?["days"] as? [[String: Any]] ?? []
+                plan?["days"] = days + AppStoreListingFixtureData.workouts
                 importedActivities = AppStoreListingFixtureData.externalActivities
                 joined = true
             }
