@@ -100,6 +100,9 @@ struct ProfileView: View {
                 if let userID = auth.userID {
                     WorkoutReminderSettingsSection(userID: userID)
                 }
+                if testMemberBuild, !auth.isReviewAccount {
+                    PushTestSection(auth: auth)
+                }
                 Section("Help") {
                     if let sync {
                         NavigationLink {

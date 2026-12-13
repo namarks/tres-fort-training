@@ -9,6 +9,11 @@ struct RootView: View {
     var now: () -> Date = Date.init
     var weightReader: (any BodyWeightReading)? = nil
 
+    private var pushSession: String {
+        [model.phase == .signedIn ? "in" : "out", model.featureJWT ?? "", model.userID ?? ""]
+            .joined(separator: "|")
+    }
+
     var body: some View {
         Group {
             switch model.phase {
@@ -92,7 +97,16 @@ struct RootView: View {
             // Complete file protection intentionally denies background reads
             // while locked. Retry on return so a normal unlock does not leave
             // the app paused; disk/corruption failures still show the banner.
-            if phase == .active { defaults.retry(userID: model.userID) }
+            if phase == .active {
+                defaults.retry(userID: model.userID)
+                Task { await PushRegistration.shared.refresh() }
+            }
+        }
+        // Server push: the Worker keeps this iPhone's token for the signed-in
+        // app session (docs/plans/accountability-buddies P0).
+        .onChange(of: pushSession, initial: true) { _, _ in
+            PushRegistration.shared.setSession(
+                jwt: model.phase == .signedIn ? model.featureJWT : nil, userID: model.userID)
         }
         .task(id: "\(model.featureSessionEpoch)-\(defaults.recoveryGeneration)-\(model.phase == .signedIn)-\(model.onboardingResolutionRevision)") {
             guard model.phase == .signedIn else { return }
@@ -112,6 +126,7 @@ struct RootView: View {
             // so clear the pair at the same always-mounted launch boundary.
             RestCue.cancelNotification()
             await RestLiveActivity.endStaleActivities()
+            await PushRegistration.shared.refresh()
         }
         // External entry: group/coach Universal Links and the navigation-only
         // iPad setup shortcut route here

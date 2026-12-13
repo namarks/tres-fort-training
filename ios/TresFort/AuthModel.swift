@@ -678,6 +678,13 @@ final class AuthModel: ObservableObject {
         return subject
     }
 
+    /// The app session a bearer belongs to; it survives renewal. Legacy
+    /// bearers carry none.
+    static func sessionID(of token: String) -> String? {
+        guard let sid = claims(of: token)?["sid"] as? String, !sid.isEmpty else { return nil }
+        return sid
+    }
+
     static func expirationDate(of token: String) -> Date? {
         guard let exp = claims(of: token)?["exp"] as? NSNumber else { return nil }
         return Date(timeIntervalSince1970: exp.doubleValue)
