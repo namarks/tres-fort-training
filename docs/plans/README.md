@@ -217,7 +217,8 @@ integration or social breadth.
   P4's quicker auto-pause and P9's 3-2-1 beeps and short step cues merged on
   2026-11-18 and need the next TestFlight build and one interval run with
   stops and music. P4's auto-pause pauses sooner right after running
-  (2026-12-10 feedback). App Store 1.2 waits for this.
+  (2026-12-10 feedback) and now about a second after the footfalls stop
+  (2026-12-13). App Store 1.2 waits for this.
 - [Run detail charts](run-detail-charts/plan.md) — **gated**; pace, heart
   rate and elevation charts for a run in the app and on the web, the map
   following the chart, and a ride's power, cadence, best efforts and time in

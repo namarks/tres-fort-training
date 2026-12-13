@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { issueAppJwt } from '../src/auth';
 import { runWorkoutWriteBatch } from '../src/workout-write-fence';
 import {
+  decodeMotion,
   decodeSpeeds,
   parseRecordingDiagnostics,
   serializeRecordingDiagnostics,
@@ -78,6 +79,43 @@ describe('diagnostics format', () => {
     expect(decodeSpeeds(withMotion.speeds!).map((fix) => fix.motion_g)).toEqual([0.412, null, 0.018]);
     // Runs from before motion levels decode as they did.
     expect(decodeSpeeds(DIAGNOSTICS.speeds!).some((fix) => 'motion_g' in fix)).toBe(false);
+  });
+
+  it('keeps the quarter-second motion levels and footfalls when the app sends them', () => {
+    const motion = { start_ms: START_MS, level_every_ms: 250, level_mg: [1800, null, 120], step_dt_ms: [100, 350], step_mg: [2400, 310] };
+    const withMotion: RecordingDiagnostics = { ...DIAGNOSTICS, motion };
+    const parsed = parseRecordingDiagnostics(JSON.stringify(withMotion));
+    expect(parsed).toEqual(withMotion);
+    expect(parseRecordingDiagnostics(serializeRecordingDiagnostics(parsed!))).toEqual(withMotion);
+    expect(decodeMotion(motion)).toEqual({
+      level_every_ms: 250,
+      levels: [
+        { t_ms: START_MS, g: 1.8 },
+        { t_ms: START_MS + 250, g: null },
+        { t_ms: START_MS + 500, g: 0.12 },
+      ],
+      footsteps: [
+        { t_ms: START_MS + 100, peak_g: 2.4 },
+        { t_ms: START_MS + 450, peak_g: 0.31 },
+      ],
+    });
+    // Runs without it keep the shape they had.
+    expect('motion' in parseRecordingDiagnostics(JSON.stringify(DIAGNOSTICS))!).toBe(false);
+    const bad: unknown[] = [
+      { ...motion, extra: 1 },
+      { ...motion, start_ms: 5 },
+      { ...motion, level_every_ms: 10 },
+      { ...motion, level_mg: [1800, -1] },
+      { ...motion, level_mg: [20_001] },
+      { ...motion, step_mg: [2400] },
+      { ...motion, step_dt_ms: [100, -1] },
+      { ...motion, step_mg: [2400, 'x'] },
+      { ...motion, level_mg: [], step_dt_ms: [], step_mg: [] },
+      'x',
+    ];
+    for (const value of bad) {
+      expect(parseRecordingDiagnostics({ ...DIAGNOSTICS, motion: value }), JSON.stringify(value)).toBeNull();
+    }
   });
 
   it('refuses diagnostics that are not well formed', () => {
@@ -361,6 +399,18 @@ describe('the app and the server agree', () => {
         { start_ms: 1793000120000, end_ms: null, automatic: true },
       ],
       speeds: { start_ms: 1793000000000, dt_ms: [0, 1000, 1000], speed_cms: [346, null, 10], accuracy_dm: [50, 48, 120] },
+    });
+  });
+
+  it("parses the app's finer motion readings (RecordingDiagnosticsTests.testFinerMotionIsSent)", () => {
+    const fromApp = '{"auto_pause":true,"motion":{"level_every_ms":250,"level_mg":[1800,null,120],'
+      + '"start_ms":1793000000000,"step_dt_ms":[100,350],"step_mg":[2400,310]},"pauses":[],"speeds":null,"v":1}';
+    expect(parseRecordingDiagnostics(fromApp)).toEqual({
+      v: 1,
+      auto_pause: true,
+      pauses: [],
+      speeds: null,
+      motion: { start_ms: 1793000000000, level_every_ms: 250, level_mg: [1800, null, 120], step_dt_ms: [100, 350], step_mg: [2400, 310] },
     });
   });
 });

@@ -1,6 +1,6 @@
 # Run recorder on iPhone
 
-Slug: run-recorder · Status: active · Updated: 2026-12-11 · Theme: connected-training
+Slug: run-recorder · Status: active · Updated: 2026-12-13 · Theme: connected-training
 
 ## Goal
 
@@ -239,6 +239,26 @@ coach sees it in the same place as Garmin runs.
     8 41 a mile." in place of "Split 8 32. Average pace 8 41", which left
     the owner unsure which number was which. iOS only, no server change.
     Next: the owner's next run with stops on a build that carries it.
+  - Auto-pause on footfalls, after the owner looked at plots of the
+    2026-12-01, 12-05 and 12-10 runs' signals on 2026-12-13 and found the
+    phone's motion the truest of them: he asked for it finer than one
+    level a second, and picked footstep detection. The 25 Hz motion now
+    also yields each footfall (a peak of 0.15 g or more, at least 0.2 s
+    after the last) and a level every quarter second. Pause about 1.2 s
+    after the last footfall of 0.3 g or more, once two quarter-second
+    levels read at or under 0.2 g, within 8 seconds of a running level
+    (0.8 g or more), unless the fixes of the last two seconds moved
+    1.4 m/s or more. It is checked as each quarter level arrives, not at
+    the next GPS fix, and is timed at that quarter level. While footfalls
+    come in, a resume takes a footfall in the last second. The earlier
+    rules stay as they were for builds or phones without footfalls. These
+    thresholds are first guesses: the diagnostics now carry the quarter
+    levels and every footfall (`motion`: `level_mg`, `step_dt_ms`,
+    `step_mg`) so the next runs can tune them. The Worker must be deployed
+    before a TestFlight build that sends `motion`, since an older Worker
+    drops diagnostics it can't read (the run itself is kept).
+    Next: deploy the API, then the owner's next run with stops on a build
+    that carries it, and tune from its footfalls.
 
 - [ ] **P5 — Keep recorded runs in Tres Fort**
   - The owner decided on 2026-11-02 that the recorder saves runs straight to
@@ -623,6 +643,9 @@ display, then on an authorized device build check pace and units,
 pause/resume, and a planned run's segment countdown with the phone locked.
 Auto-pause now pauses sooner right after running (P4, 2026-12-10): the
 diagnostics showed every reported stop paused, three to eight seconds late.
+P4 now pauses on footfalls stopping (2026-12-13), with finer motion in the
+diagnostics: the API deploy must come before the TestFlight build that
+sends it.
 
 **Existing device checks (@owner):** On the next TestFlight build (after 83, on the owner's
 go-ahead), run intervals with real stops and music playing. That one run

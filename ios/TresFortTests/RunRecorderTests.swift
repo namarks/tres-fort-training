@@ -77,6 +77,8 @@ private final class FakeAltimeter: RunAltimeter {
 @MainActor
 private final class FakeMotion: RunMotionSource {
     var onMotion: ((RunMotionSample) -> Void)?
+    var onQuarterLevel: ((RunMotionSample) -> Void)?
+    var onFootstep: ((RunFootstep) -> Void)?
     private(set) var calls: [String] = []
 
     func start() { calls.append("start") }
@@ -1181,6 +1183,106 @@ final class RunRecorderTests: XCTestCase {
         location.onLocations?([at(24, 15, speed: 0.4), at(26.6, 16, speed: 2.6)])
         XCTAssertEqual(model.phase, .running, "Steps and one fix over an easy walk resume, as before")
         XCTAssertEqual(model.run?.pauses.count, 1, "One pause for the one stop, no toggling")
+    }
+
+    /// Quarter-second levels from `from` to `to` seconds after `start`.
+    private func quarters(_ level: Double, from: Double, to: Double, after start: Date) {
+        var second = from
+        while second <= to + 1e-9 {
+            motion.onQuarterLevel?(RunMotionSample(timestamp: start.addingTimeInterval(second), level: level))
+            second += 0.25
+        }
+    }
+
+    /// A footfall every `gap` seconds from `from` to `to` after `start`.
+    private func footfalls(every gap: Double, from: Double, to: Double, peak: Double, after start: Date) {
+        var second = from
+        while second <= to + 1e-9 {
+            motion.onFootstep?(RunFootstep(timestamp: start.addingTimeInterval(second), peak: peak))
+            second += gap
+        }
+    }
+
+    /// The owner's choice on 2026-12-13: pause as soon as the footfalls stop,
+    /// checked as the motion comes in, not two quiet seconds and a GPS fix
+    /// later. The speed reading still lags at running pace.
+    func testThePauseComesAsSoonAsTheFootfallsStop() async throws {
+        let model = makeModel()
+        await model.start()
+        let started = clock
+        clock = started.addingTimeInterval(60)
+        func at(_ meters: Double, _ second: TimeInterval, speed: CLLocationSpeed) -> CLLocation {
+            fix(meters: meters, seconds: second - 60, speed: speed)
+        }
+        footfalls(every: 0.36, from: 1, to: 6, peak: 2.5, after: started)
+        shake(1.8, at: 1...6, after: started)
+        shake(0.1, at: 7...7, after: started)
+        let running: [CLLocation] = (1...5).map { second in
+            at(Double(second) * 3.3, TimeInterval(second), speed: 3.3)
+        }
+        location.onLocations?(running + [at(18, 6, speed: 2.6), at(18.8, 7, speed: 2.5)])
+        XCTAssertEqual(model.phase, .running, "GPS alone still reads running pace")
+
+        quarters(1.8, from: 1, to: 6, after: started)
+        quarters(0.1, from: 6.25, to: 6.75, after: started)
+        XCTAssertEqual(model.phase, .running, "The last footfall, at 5.68 s, was under 1.2 s ago")
+        quarters(0.1, from: 7, to: 7, after: started)
+        XCTAssertEqual(model.phase, .paused, "1.3 s after the last footfall, without waiting for a fix")
+        XCTAssertTrue(model.isAutoPaused)
+        XCTAssertEqual(model.run?.pauses.last?.start, started.addingTimeInterval(7))
+
+        // The reading lags on and the once-a-second levels read as steps,
+        // but no footfall: no resume.
+        quarters(0.1, from: 7.25, to: 10, after: started)
+        shake(0.3, at: 8...10, after: started)
+        location.onLocations?([at(19.3, 9, speed: 2.4), at(19.5, 10, speed: 2.3)])
+        XCTAssertEqual(model.phase, .paused, "Setting off takes a step")
+
+        footfalls(every: 0.36, from: 10.3, to: 11, peak: 2, after: started)
+        quarters(1.5, from: 10.25, to: 11, after: started)
+        shake(1.5, at: 11...11, after: started)
+        location.onLocations?([at(22, 11, speed: 2.6)])
+        XCTAssertEqual(model.phase, .running)
+        XCTAssertEqual(model.run?.pauses.count, 1)
+    }
+
+    /// Walking a recovery lands a step about every half second, with a
+    /// smaller jolt than running: never a stop.
+    func testWalkingFootfallsAfterRunningDontPause() async throws {
+        let model = makeModel()
+        await model.start()
+        let started = clock
+        clock = started.addingTimeInterval(60)
+        footfalls(every: 0.36, from: 1, to: 4, peak: 2.5, after: started)
+        footfalls(every: 0.55, from: 4.4, to: 12, peak: 0.45, after: started)
+        shake(1.8, at: 1...4, after: started)
+        shake(0.25, at: 5...12, after: started)
+        let fixes: [CLLocation] = (1...12).map { second in
+            fix(meters: Double(second) * 1.1, seconds: TimeInterval(second) - 60, speed: 0.6)
+        }
+        location.onLocations?(fixes)
+        quarters(1.8, from: 1, to: 4, after: started)
+        quarters(0.12, from: 4.25, to: 12, after: started)
+        XCTAssertEqual(model.phase, .running)
+    }
+
+    /// The footfalls and quarter-second levels go with the run, for tuning.
+    func testTheFinerMotionIsKeptWithTheRun() async throws {
+        let model = makeModel()
+        await model.start()
+        let started = clock
+        quarters(0.5, from: 0.25, to: 0.5, after: started)
+        quarters(1.25, from: 1, to: 1, after: started)
+        footfalls(every: 0.4, from: 0.3, to: 0.7, peak: 1.234, after: started)
+        engine.onMetrics?(.init(distanceMeters: 500, movingSeconds: 110, heartRate: nil))
+        engine.finalMetrics = .init(distanceMeters: 500, movingSeconds: 120, heartRate: nil)
+        clock = started.addingTimeInterval(120)
+        await model.end()
+        let trace = try XCTUnwrap(api.uploaded.first?.motionTrace)
+        XCTAssertEqual(trace.start, started)
+        XCTAssertEqual(trace.levelMg, [nil, 500, 500, nil, 1250])
+        XCTAssertEqual(trace.stepMs, [300, 700])
+        XCTAssertEqual(trace.stepMg, [1234, 1234])
     }
 
     /// Walking after running reads 0.18 g and up, so it stays steps, not a

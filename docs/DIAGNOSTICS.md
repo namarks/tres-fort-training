@@ -45,7 +45,7 @@ always covers the owner's local today.
 | `/` | this list |
 | `/recordings?days=1..90` (14) | runs recorded in the app, newest first, with route, lap, heart-rate, pause and GPS-fix counts and `state` |
 | `/activities?days=1..90` (14) | every other source's activities (not Garmin or WHOOP), with `state`, plus activities logged by hand |
-| `/activities/:id` | one activity in full (all columns, provider `raw` parsed), the copies dedup linked to it either way, and for each recorded or Apple Health run among them: route segments (a pause starts a new one), laps, heart rate on moving time, and the recorder's pauses (`tapped` or automatic, with durations), "Pause when I stop" and every GPS fix's speed and accuracy, and its motion level (`motion_g`) from builds that send one |
+| `/activities/:id` | one activity in full (all columns, provider `raw` parsed), the copies dedup linked to it either way, and for each recorded or Apple Health run among them: route segments (a pause starts a new one), laps, heart rate on moving time, and the recorder's pauses (`tapped` or automatic, with durations), "Pause when I stop" and every GPS fix's speed and accuracy, and its motion level (`motion_g`) from builds that send one; from builds that send it, `motion`: a level every quarter second (`levels`, epoch `t_ms`) and every footfall with its peak (`footsteps`) |
 | `/sessions?days=1..90` (14) | workout sessions by date and slot, each with every set, soft-deleted sets included (`deleted: true`) |
 | `/audit?days=1..30` (7) | audit records newest first: plan changes, coach writes and other recorded actions |
 | `/sync` | intervals.icu connection and sync timestamps and attempts, and per-source counts for the last 30 days |

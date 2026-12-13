@@ -44,6 +44,20 @@ import Foundation
 /// run one to four seconds sooner (seven where he shuffled before
 /// stopping), and pauses nothing else.
 ///
+/// Quicker still, from the footfalls (2026-12-13, the owner's choice after
+/// the plots of his stops): the accelerometer reads 25 times a second, and
+/// every running or walking step jolts the phone. With the run moving,
+/// within eight seconds of a running level, no footfall of 0.3 g or more
+/// for 1.2 seconds (more than two steps' time at a walk), and the last two
+/// quarter-second levels at or under 0.2 g, pause the run at once, checked
+/// four times a second rather than at the next GPS fix, unless the fixes of
+/// the last two seconds still cover ground. That is about a second and a
+/// half after the last step. The peak lines are first guesses from the
+/// once-a-second levels; the run's diagnostics now keep every footfall
+/// and quarter-second level to tune them. While the footfalls come in, a
+/// resume needs one in the last second, so a lagging speed reading can't
+/// resume a run that pauses this soon.
+///
 /// A resume needs every fix over an easy walk for two seconds, by its speed
 /// reading or else by how far it moved from the fix before, or a single
 /// such fix while the phone shows steps. A phone that stays quiet (levels
@@ -90,6 +104,19 @@ struct RunAutoPause {
     /// a walk at most about 0.5 g), and counts for `runningWindow` seconds.
     static let runningLevel = 0.8
     static let runningWindow: TimeInterval = 8
+    /// A footfall at or over this counts as a step. Running peaks well over
+    /// 1 g; a walk with the phone in hand (0.18 to 0.3 g a second) peaks
+    /// higher than its level. Set low, so a weak step holds a pause off
+    /// rather than a walk pausing.
+    static let footstepPeak = 0.3
+    /// No step for this long: neither running nor walking (a slow walk
+    /// lands about two steps a second).
+    static let footstepGap: TimeInterval = 1.2
+    /// The last quarter-second levels at or under this, as well.
+    static let quarterQuietLevel = 0.2
+    static let quarterQuietCount = 2
+    /// Without a quarter-second level this recent, the footfall rules are off.
+    static let footstepFreshness: TimeInterval = 0.75
 
     enum Change: Equatable {
         /// Pause from this time: the fix that showed the stop. Not dated back
@@ -109,11 +136,79 @@ struct RunAutoPause {
     private var previous: CLLocation?
     /// The motion source's levels from the last few seconds.
     private var motionSamples: [RunMotionSample] = []
+    /// The quarter-second levels and footfalls of the last few seconds.
+    private var quarterLevels: [RunMotionSample] = []
+    private var footsteps: [RunFootstep] = []
 
     /// Starts over, after any pause or resume. Motion readings are kept.
     mutating func reset() {
         recent = []
         fastSince = nil
+    }
+
+    /// A quarter-second level from the motion source.
+    mutating func addQuarterLevel(_ sample: RunMotionSample) {
+        guard sample.level.isFinite, sample.level >= 0 else { return }
+        quarterLevels.append(sample)
+        quarterLevels.sort { $0.timestamp < $1.timestamp }
+        let latest = quarterLevels.last!.timestamp
+        quarterLevels.removeAll { latest.timeIntervalSince($0.timestamp) > 10 }
+    }
+
+    /// A footfall from the motion source.
+    mutating func add(_ footstep: RunFootstep) {
+        guard footstep.peak.isFinite, footstep.peak >= Self.footstepPeak else { return }
+        footsteps.append(footstep)
+        footsteps.sort { $0.timestamp < $1.timestamp }
+        let latest = footsteps.last!.timestamp
+        footsteps.removeAll { latest.timeIntervalSince($0.timestamp) > 30 }
+    }
+
+    /// Whether quarter-second levels reach `time`, so the footfalls can be
+    /// trusted: an absent step is only news while the readings come in.
+    private func hasFootfallReadings(at time: Date) -> Bool {
+        quarterLevels.contains {
+            let age = time.timeIntervalSince($0.timestamp)
+            return age >= -0.5 && age <= Self.footstepFreshness
+        }
+    }
+
+    /// A step in the `window` seconds before `time`.
+    private func stepped(within window: TimeInterval, of time: Date) -> Bool {
+        footsteps.contains {
+            let age = time.timeIntervalSince($0.timestamp)
+            return age >= -0.5 && age < window
+        }
+    }
+
+    /// Whether the footfalls show the runner has stopped at `time`: running
+    /// moments ago, no step since, and the phone quiet.
+    func footstepsStopped(at time: Date) -> Bool {
+        guard hasFootfallReadings(at: time), !stepped(within: Self.footstepGap, of: time) else { return false }
+        let latest = quarterLevels.filter { $0.timestamp <= time.addingTimeInterval(0.5) }.suffix(Self.quarterQuietCount)
+        guard latest.count == Self.quarterQuietCount,
+              latest.allSatisfy({ $0.level <= Self.quarterQuietLevel }) else { return false }
+        return motionSamples.contains {
+            let age = time.timeIntervalSince($0.timestamp)
+            return age <= Self.runningWindow && age >= -0.5 && $0.level >= Self.runningLevel
+        }
+    }
+
+    /// Checked as the motion comes in, four times a second, while the run
+    /// is moving: a pause from the footfalls, unless the fixes of the last
+    /// few seconds still cover ground.
+    func footstepPause(at time: Date) -> Change? {
+        guard footstepsStopped(at: time) else { return nil }
+        // The fixes of about the last two seconds (a fix lands about once a
+        // second, so allow half a second either side of that).
+        let fixes = recent.filter {
+            let age = time.timeIntervalSince($0.timestamp)
+            return age >= 0 && age <= Self.stillWindow + 0.5
+        }
+        guard fixes.count >= Self.stillMinimumFixes, let first = fixes.first, let last = fixes.last,
+              last.timestamp.timeIntervalSince(first.timestamp) >= Self.stillMinimumSpan,
+              Self.speed(of: fixes, until: last.timestamp) < Self.resumeSpeed else { return nil }
+        return .pause(at: time)
     }
 
     /// A level from the motion source.
@@ -178,6 +273,7 @@ struct RunAutoPause {
         let time = location.timestamp
         recent.append(location)
         recent.removeAll { time.timeIntervalSince($0.timestamp) > Self.pauseWindow }
+        if let change = footstepPause(at: time) { return change }
         let lastSeconds = recent.filter { time.timeIntervalSince($0.timestamp) <= Self.stillWindow }
         // Just stopped running: the speed reading lags by seconds, so only
         // the positions can veto.
@@ -233,6 +329,11 @@ struct RunAutoPause {
             }
         }
         previous = location
+        // With footfalls coming in, setting off takes a step.
+        if hasFootfallReadings(at: time), !stepped(within: 1, of: time) {
+            fastSince = nil
+            return nil
+        }
         // A quiet phone hasn't set off, whatever the speed reading, which
         // can still read running pace seconds after the stop. Standing
         // levels of 0.15 to 0.17 g would otherwise read as steps.
