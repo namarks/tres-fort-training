@@ -28,6 +28,13 @@ interface Props {
   onPosition?: (meters: number) => number | undefined;
 }
 
+export function courseArrow(selected: LatLon[]) {
+  const length = routeLengthMeters(selected);
+  const at = pointAlong(selected, length * 0.55), next = pointAlong(selected, Math.min(length, length * 0.55 + 5));
+  const angle = Math.atan2((next.lon - at.lon) * Math.cos(at.lat * Math.PI / 180), next.lat - at.lat) * 180 / Math.PI;
+  return { at, angle };
+}
+
 /** Imperative MapKit adapter. Kept separate so event contracts can be checked
  * without substituting a pretend basemap in the product. */
 export function drawCourseEditor(kit: MapKitApi, parent: HTMLElement, source: LatLon[], loop: boolean, latest: () => Props) {
@@ -85,12 +92,7 @@ export function RouteCourseMap(props: Props) {
   const drawn = useRef<ReturnType<typeof drawCourseEditor> | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [ready, setReady] = useState(0);
-  const arrow = useMemo(() => {
-    const length = routeLengthMeters(selected);
-    const at = pointAlong(selected, length * 0.55), next = pointAlong(selected, Math.min(length, length * 0.55 + 5));
-    const angle = Math.atan2((next.lon - at.lon) * Math.cos(at.lat * Math.PI / 180), next.lat - at.lat) * 180 / Math.PI;
-    return { at, angle };
-  }, [selected]);
+  const arrow = useMemo(() => courseArrow(selected), [selected]);
 
   useEffect(() => {
     if (unavailable || !host.current) return;
@@ -124,15 +126,23 @@ export function RouteCourseMap(props: Props) {
 
   if (!unavailable) return <div ref={host} className="course-map" role="group" aria-label="Route on Apple Maps" />;
   const drawing = routeDrawing(source);
-  const first = drawing.project(start), last = drawing.project(finish), direction = drawing.project(arrow.at);
   return <div className="course-map-fallback">
     <p role="status">{props.onPosition ? 'Map unavailable. The recorded route shape is shown below; use the position controls to choose your line.' : 'Map unavailable. The recorded segment shape is shown below without a basemap.'}</p>
     <svg viewBox="0 0 640 400" role="img" aria-label="Recorded route shape, without a basemap">
       <path d={drawing.path(source)} className="course-source" />
-      <path d={drawing.path(selected)} className="course-selection" />
-      <g transform={`translate(${direction.x}, ${direction.y}) rotate(${arrow.angle})`}><text className="course-svg-arrow" textAnchor="middle" dominantBaseline="central">↑</text></g>
-      <g transform={`translate(${first.x},${first.y})`}><circle className="course-svg-marker" r="18" /><text textAnchor="middle" dominantBaseline="central">{loop ? 'S/F' : 'S'}</text></g>
-      {!loop && <g transform={`translate(${last.x},${last.y})`}><circle className="course-svg-marker finish" r="18" /><text textAnchor="middle" dominantBaseline="central">F</text></g>}
+      <CourseShape drawing={drawing} selected={selected} start={start} finish={finish} loop={loop} arrow={arrow} />
     </svg>
   </div>;
+}
+
+export function CourseShape({ drawing, selected, start, finish, loop, arrow }: Pick<Props, 'selected' | 'start' | 'finish' | 'loop'> & {
+  drawing: ReturnType<typeof routeDrawing>; arrow: ReturnType<typeof courseArrow>;
+}) {
+  const first = drawing.project(start), last = drawing.project(finish), direction = drawing.project(arrow.at);
+  return <g className="course-map-fallback">
+    <path d={drawing.path(selected)} className="course-selection" />
+    <g transform={`translate(${direction.x}, ${direction.y}) rotate(${arrow.angle})`}><text className="course-svg-arrow" textAnchor="middle" dominantBaseline="central">↑</text></g>
+    <g transform={`translate(${first.x},${first.y})`}><circle className="course-svg-marker" r="18" /><text textAnchor="middle" dominantBaseline="central">{loop ? 'S/F' : 'S'}</text></g>
+    {!loop && <g transform={`translate(${last.x},${last.y})`}><circle className="course-svg-marker finish" r="18" /><text textAnchor="middle" dominantBaseline="central">F</text></g>}
+  </g>;
 }

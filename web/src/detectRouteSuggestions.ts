@@ -1,8 +1,8 @@
 import { asEncodedRoute, decodeRoute, MAX_ROUTE_POINTS } from '../../src/activityRoute';
 import { buildRouteCourse, distanceMeters, matchRouteCourse, type RouteCoordinate, type RouteCourseGeometry,
   type RouteCourseSelection } from '../../src/routeRecords';
-import { suggestedCourseName } from './routeRecordEditor';
 import type { RouteEvidence, SavedRoute } from './routeRecordsApi';
+import type { SegmentPreview } from './segmentStreets';
 
 export interface RouteSuggestion {
   activity_id: string;
@@ -12,7 +12,7 @@ export interface RouteSuggestion {
   course: RouteCourseGeometry;
   activity_count: number;
   best_ms: number;
-  name: string;
+  preview?: SegmentPreview;
 }
 
 const STEP = 25;
@@ -180,7 +180,7 @@ function forSport(history: RouteEvidence[], saved: readonly SavedRoute[]) {
     }
     if (count < MIN_ACTIVITIES) continue;
     const item = { activity_id: source.activity_id, evidence_hash: source.evidence_hash, sport, selection, course,
-      activity_count: count, best_ms: best, name: suggestedCourseName(course) };
+      activity_count: count, best_ms: best };
     found.push({ item, samples, rank: score(count, course.distance_m, course.kind === 'loop') });
   }
   const distinct: typeof found = [];

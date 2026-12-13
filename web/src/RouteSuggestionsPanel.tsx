@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { pointAlong, type RouteCourseGeometry } from '../../src/routeRecords';
 import { SignedOutError, type StateActivity } from './api';
-import { routeDistance, routeDrawing, routeTime } from './routeRecordEditor';
+import { shortDate } from './chartHelpers';
+import { SuggestionMap } from './SuggestionMap';
+import { courseDirection, routeDistance, routeTime } from './routeRecordEditor';
 import { fetchRouteRecords, type SavedRoute } from './routeRecordsApi';
 import { findRouteSuggestions, RECENT_ACTIVITY_LIMIT, type RouteSuggestion } from './routeSuggestions';
 
@@ -68,39 +69,47 @@ export function RouteSuggestionsPanel({ accountId, activities, miles, courses, n
     <div className="suggestions-header">
       <div><h2 id="suggestions-title">Suggested segments</h2>
         <p>{enough ? 'Find paths you followed in the same direction on at least three runs or three rides.' : 'Suggestions need at least three runs or three rides with recorded GPS.'}</p>
-        <p className="muted">Checks up to {RECENT_ACTIVITY_LIMIT} recent runs and rides. Only you see the suggestions. Nothing is saved automatically.</p>
+        <p className="muted">Checks up to {RECENT_ACTIVITY_LIMIT} recent activities. Only you see the suggestions. Nothing is saved automatically.</p>
       </div>
       {progress ? <button onClick={stop}>Stop search</button>
         : <button disabled={!courses || !enough} onClick={() => void find()}>{result ? 'Find again' : 'Find segments'}</button>}
     </div>
     {failed && <p role="alert">Couldn’t finish the search. Try again in a moment.</p>}
-    <p role="status">{progress ?? (stopped ? 'Search stopped.' : result && <>
+    <p className="muted" role="status">{progress ?? (stopped ? 'Search stopped.' : result && <>
       Checked {result.checked} {result.checked === 1 ? 'activity' : 'activities'} · {result.usable} timed {result.usable === 1 ? 'route' : 'routes'}
       {result.unavailable > 0 && ` · ${result.unavailable} unavailable`}.
       {result.limited && ' Only part of your history was checked.'}
       {!result.suggestions.length && (result.usable < 3 ? ' Too few timed routes to compare.' : ' No new repeated segments found.')}
     </>)}</p>
+    {result?.suggestions.some(item => !item.preview) && <p className="muted">Street previews cover San Francisco. Where streets are unavailable, the outline shows the segment and its direction.</p>}
     {!!result?.suggestions.length && <ul className="suggestion-list">
-      {result.suggestions.map((item, i) => <li key={i}>
-        <SuggestionShape course={item.course} />
-        <div><h3 id={`suggestion-${i}`}>{item.name}</h3>
-          <p>{routeDistance(item.course.distance_m, miles)} · {item.course.kind === 'loop' ? 'Full loop' : 'Section'} · {item.activity_count} {item.sport === 'run' ? 'runs' : 'rides'}</p>
-          <p className="muted">Fastest in this search <strong>{routeTime(item.best_ms)}</strong></p>
-        </div>
-        <button aria-describedby={`suggestion-${i}`} onClick={() => onReview(item)}>Review segment</button>
-      </li>)}
+      {result.suggestions.map((item, i) => <SuggestionCard key={i} index={i} item={item}
+        activity={activities.find(a => a.id === item.activity_id)} miles={miles} onReview={onReview} />)}
     </ul>}
   </section>;
 }
 
-function SuggestionShape({ course }: { course: RouteCourseGeometry }) {
-  const { points, distance_m } = course;
-  const drawing = routeDrawing(points, 240, 152);
-  const at = drawing.project(pointAlong(points, distance_m / 2));
-  const next = drawing.project(pointAlong(points, distance_m / 2 + 5));
-  const angle = Math.atan2(next.y - at.y, next.x - at.x) * 180 / Math.PI;
-  return <svg viewBox="0 0 240 152" aria-hidden="true">
-    <path className="course-selection" d={drawing.path(points)} />
-    <path className="suggestion-arrow" d="M-14 -14 L16 0 L-14 14 L-8 0 Z" transform={`translate(${at.x} ${at.y}) rotate(${angle})`} />
-  </svg>;
+function SuggestionCard({ item, index, activity, miles, onReview }: {
+  item: RouteSuggestion; index: number; activity?: StateActivity; miles: boolean; onReview: Props['onReview'];
+}) {
+  const { course, selection, sport } = item;
+  const loop = course.kind === 'loop';
+  const direction = courseDirection(course);
+  const source = activity?.date ? `${shortDate(activity.date)} ${sport}` : `Recorded ${sport}`;
+  const distance = routeDistance(course.distance_m, miles);
+  const range = loop ? 'Loop' : routeDistance(selection.end_m!, miles, selection.start_m);
+  const place = item.preview?.label;
+  const title = place?.title ?? [source, selection.track_index > 0 && `Part ${selection.track_index + 1}`, range].filter(Boolean).join(' · ');
+  const detail = [place?.context ?? activity?.name?.trim(), direction].filter(Boolean).join(' · ');
+  const id = `suggestion-${index}`;
+  return <li>
+    <SuggestionMap course={course} streets={item.preview?.streets ?? []} label={`${title}, ${direction}`} />
+    <div className="suggestion-info">
+      <h3 id={id}>{title}</h3>
+      <p className="muted" id={`${id}-detail`}>{detail}</p>
+      <p className="suggestion-stats">{distance} · {loop ? 'Full loop' : 'Section'} · {item.activity_count} {sport === 'run' ? 'runs' : 'rides'}</p>
+      <p className="muted">Fastest in this search <strong>{routeTime(item.best_ms)}</strong></p>
+      <button aria-describedby={`${id} ${id}-detail`} onClick={() => onReview(item)}>Review segment</button>
+    </div>
+  </li>;
 }

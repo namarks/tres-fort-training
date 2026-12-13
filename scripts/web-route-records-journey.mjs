@@ -43,8 +43,65 @@ async function seed(apiCall) {
   return { recordings, group, me: await apiCall('GET', '/api/me') };
 }
 
+// Keep the real search worker. Add four separate, repeated straight sections
+// to each synthetic recording for the dense shortlist layout.
+async function multipleSuggestions(page, origin, width) {
+  const pattern = '**/api/activities/*/route-record-evidence';
+  await page.route(pattern, async request => {
+    const response = await request.fetch();
+    const json = await response.json();
+    const track = json.route;
+    let lat = track.dlat.reduce((a, b) => a + b), lon = track.dlon.reduce((a, b) => a + b);
+    // Fictional east/west efforts along four public DataSF street lines.
+    for (const [y0, x0, y1, x1] of [
+      [37773257, -122469092, 37774031, -122460553],
+      [37776990, -122469361, 37776546, -122479106],
+      [37784573, -122469908, 37785539, -122460308],
+      [37782702, -122469770, 37782122, -122482735],
+    ]) {
+      track.breaks.push(track.dt.length);
+      for (let i = 0; i <= 180; i++) {
+        const y = Math.round(y0 + (y1 - y0) * i / 180), x = Math.round(x0 + (x1 - x0) * i / 180);
+        track.dt.push(i ? 2000 : 120000);
+        track.dlat.push(y - lat);
+        track.dlon.push(x - lon);
+        track.alt.push(null);
+        lat = y; lon = x;
+      }
+    }
+    await request.fulfill({ response, json });
+  });
+  try {
+    await page.goto(`${origin}/?route-records=shortlist#routes`);
+    await page.getByRole('button', { name: 'Find segments' }).click();
+    const cards = page.locator('.suggestion-list > li');
+    await cards.nth(4).waitFor();
+    const bounds = await cards.evaluateAll(items => items.map(li => li.getBoundingClientRect().toJSON()));
+    assert.equal(bounds.length, 5);
+    assert.equal(bounds.filter(box => box.top === bounds[0].top).length, width === 390 ? 1 : 3);
+    assert.equal(await cards.locator('.suggestion-street').count(), 5);
+    const titles = await cards.getByRole('heading').allTextContents();
+    assert(titles.includes('Golden Gate Park loop') && titles.includes('Clement St') && titles.includes('Balboa St'), titles.join(', '));
+    assert(!/bound stretch/i.test(await page.locator('.suggestion-list').innerText()));
+    await screenshot(page, width, 'suggestion-grid');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await screenshot(page, width, 'suggestion-grid-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await cards.filter({ has: page.getByRole('heading', { name: 'Balboa St' }) })
+      .getByRole('button', { name: 'Review segment' }).click();
+    const name = page.getByLabel('Segment name', { exact: true });
+    assert.equal(await name.inputValue(), 'Balboa St · Westbound');
+    await page.getByRole('button', { name: 'Adjust segment' }).click();
+    await page.getByRole('slider', { name: 'Start position' }).press('ArrowRight');
+    await page.getByRole('button', { name: 'Choose finish' }).click();
+    await page.getByRole('button', { name: 'Review segment' }).click();
+    assert.equal(await name.inputValue(), '', 'A changed stretch must not inherit a stale street name.');
+  } finally { await page.unroute(pattern); }
+}
+
 export async function routeRecordsJourney({ page, origin, apiCall, width, switchAccount, otherCourses }) {
   const fixture = await seed(apiCall);
+  await multipleSuggestions(page, origin, width);
   await page.goto(`${origin}/#routes`);
   await page.getByRole('heading', { name: 'Routes', exact: true }).waitFor();
   const suggestions = page.getByRole('region', { name: 'Suggested segments' });
@@ -66,13 +123,14 @@ export async function routeRecordsJourney({ page, origin, apiCall, width, switch
   await page.getByRole('link', { name: '← Routes' }).click();
   await review.click();
   await page.getByRole('button', { name: 'Save segment' }).waitFor();
-  assert.match(await page.getByLabel('Segment name', { exact: true }).inputValue(), /loop/i);
+  assert.equal(await page.getByLabel('Segment name', { exact: true }).inputValue(), 'Golden Gate Park loop · Counterclockwise');
   assert.equal((await apiCall('GET', '/api/route-records')).courses.length, 0, 'Finding and reviewing are read-only.');
   await page.getByRole('button', { name: 'Adjust segment' }).click();
   await page.getByRole('slider', { name: 'Start / finish position', exact: true }).waitFor();
   await page.getByLabel('Clockwise', { exact: true }).check();
   await page.getByRole('button', { name: 'Review segment' }).click();
-  assert.equal(await page.getByLabel('Segment name', { exact: true }).inputValue(), 'Clockwise loop');
+  assert.match(await page.locator('.course-map-caption').innerText(), /Clockwise/);
+  assert.equal(await page.getByLabel('Segment name', { exact: true }).inputValue(), 'Golden Gate Park loop · Clockwise');
   await page.getByLabel('Segment name', { exact: true }).fill('Custom loop');
   await page.getByRole('button', { name: 'Adjust segment' }).click();
   await page.getByLabel('Counterclockwise', { exact: true }).check();
