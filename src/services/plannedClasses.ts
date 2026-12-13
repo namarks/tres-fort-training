@@ -11,6 +11,7 @@ export interface PlannedClassRow {
   user_id: string;
   source: 'calendar' | 'manual';
   source_key: string | null;
+  origin: string | null;
   date: string;
   start_time: string;
   duration_min: number;
@@ -35,6 +36,8 @@ export interface CalendarClassInput {
 }
 
 export interface CalendarClassSync {
+  /** The sending install's id: a sync removes only classes it sent. */
+  device: string;
   from: string;
   to: string;
   classes: CalendarClassInput[];
@@ -56,6 +59,7 @@ export class PlannedClassError extends Error {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const KEY_RE = /^[a-f0-9]{64}$/;
+const DEVICE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A real civil date in YYYY-MM-DD form. */
 export function isCivilDate(value: unknown): value is string {
@@ -86,6 +90,9 @@ function text(value: unknown, max: number, field: string, optional: boolean): st
 export function parseCalendarClassSync(body: unknown): CalendarClassSync {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new PlannedClassError(400, 'Expected a JSON object');
   const b = body as Record<string, unknown>;
+  if (typeof b.device !== 'string' || !DEVICE_RE.test(b.device.toLowerCase())) {
+    throw new PlannedClassError(400, 'device must be the sending install\'s UUID');
+  }
   if (!isCivilDate(b.from) || !isCivilDate(b.to)) throw new PlannedClassError(400, 'from and to must be dates');
   const span = dayNumber(b.to) - dayNumber(b.from) + 1;
   if (span < 1 || span > PLANNED_CLASS_LIMITS.windowDays) {
@@ -120,7 +127,7 @@ export function parseCalendarClassSync(body: unknown): CalendarClassSync {
       studio: text(c.studio, PLANNED_CLASS_LIMITS.studio, `Class ${i} studio`, true),
     };
   });
-  return { from: b.from, to: b.to, classes };
+  return { device: b.device.toLowerCase(), from: b.from, to: b.to, classes };
 }
 
 const LIVE = `EXISTS (SELECT 1 FROM users WHERE id=?1)
@@ -133,10 +140,11 @@ function audit(db: D1Database, userId: string, actor: AppClient, tool: string, a
 }
 
 /**
- * Reconciles one calendar window in a single batch: every listed class is
- * added or brought up to date (a dismissed one stays removed), and every
- * calendar class in the window that the list no longer has is removed,
- * unless the member already marked it went or missed. A class that keeps
+ * Reconciles one calendar window from one install in a single batch: every
+ * listed class is added or brought up to date (a dismissed one stays
+ * removed), and a new or changed one becomes that install's; and every calendar class in the window that
+ * this install sent last and its list no longer has is removed, unless the
+ * member already marked it went or missed. Another phone's classes stay. A class that keeps
  * its date and time keeps its attendance. Rows that didn't change keep
  * their updated_at, so a repeated sync sends nothing new to other devices.
  * The sync itself is automatic, so it writes no audit row.
@@ -150,9 +158,9 @@ export async function syncCalendarClasses(
   const payload = JSON.stringify(input.classes.map((c) => ({ ...c, id: crypto.randomUUID() })));
   await db.batch([
     db.prepare(`INSERT INTO planned_classes
-        (id,user_id,source,source_key,date,start_time,duration_min,sport,title,studio,
+        (id,user_id,source,source_key,origin,date,start_time,duration_min,sport,title,studio,
          attendance,dismissed,created_at,updated_at,deleted_at)
-      SELECT json_extract(j.value,'$.id'),?1,'calendar',json_extract(j.value,'$.source_key'),
+      SELECT json_extract(j.value,'$.id'),?1,'calendar',json_extract(j.value,'$.source_key'),?4,
         json_extract(j.value,'$.date'),json_extract(j.value,'$.start_time'),
         json_extract(j.value,'$.duration_min'),json_extract(j.value,'$.sport'),
         json_extract(j.value,'$.title'),json_extract(j.value,'$.studio'),
@@ -161,6 +169,7 @@ export async function syncCalendarClasses(
       ON CONFLICT(user_id,source_key) DO UPDATE SET
         attendance = CASE WHEN planned_classes.date=excluded.date AND planned_classes.start_time=excluded.start_time
           THEN planned_classes.attendance ELSE NULL END,
+        origin=excluded.origin,
         date=excluded.date, start_time=excluded.start_time, duration_min=excluded.duration_min,
         sport=excluded.sport, title=excluded.title, studio=excluded.studio,
         deleted_at = CASE WHEN planned_classes.dismissed=1 THEN planned_classes.deleted_at ELSE NULL END,
@@ -169,12 +178,12 @@ export async function syncCalendarClasses(
         OR planned_classes.duration_min IS NOT excluded.duration_min OR planned_classes.sport IS NOT excluded.sport
         OR planned_classes.title IS NOT excluded.title OR planned_classes.studio IS NOT excluded.studio
         OR (planned_classes.deleted_at IS NOT NULL AND planned_classes.dismissed=0)`)
-      .bind(userId, payload, at),
+      .bind(userId, payload, at, input.device),
     db.prepare(`UPDATE planned_classes SET deleted_at=?4, updated_at=MAX(updated_at+1, ?4)
-      WHERE user_id=?1 AND source='calendar' AND deleted_at IS NULL AND attendance IS NULL
+      WHERE user_id=?1 AND source='calendar' AND origin=?6 AND deleted_at IS NULL AND attendance IS NULL
         AND date BETWEEN ?2 AND ?3
         AND source_key NOT IN (SELECT json_extract(value,'$.source_key') FROM json_each(?5))`)
-      .bind(userId, input.from, input.to, at, payload),
+      .bind(userId, input.from, input.to, at, payload, input.device),
   ]);
   return listPlannedClasses(db, userId, input.from, input.to);
 }

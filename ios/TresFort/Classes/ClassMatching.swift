@@ -7,9 +7,11 @@ struct CalendarEventSnapshot: Equatable {
     /// The event's identifier (EventKit's external identifier when it has
     /// one, so the same booking reads the same on every device).
     var identifier: String
-    /// When this occurrence was first scheduled. A repeating event's moved
-    /// occurrence keeps it, so the class keeps its identity when it moves.
-    var occurrence: Date
+    /// For a repeating event, when this occurrence was first scheduled: a
+    /// moved occurrence keeps it, so the class keeps its identity. Nil for a
+    /// one-off event, whose identifier alone names it, so moving it keeps
+    /// its identity too.
+    var occurrence: Date?
     var start: Date
     var end: Date
     var title: String
@@ -47,8 +49,24 @@ struct ClassSources: Codable, Equatable {
     var enabled: Set<String> = []
     /// Also add any event whose title is a class word (yoga, pilates…).
     var classWords = false
+    /// The member turned every source off and the server hasn't yet removed
+    /// this phone's classes; each sync retries until it does.
+    var pendingClear = false
 
     var isEmpty: Bool { enabled.isEmpty && !classWords }
+
+    init(enabled: Set<String> = [], classWords: Bool = false, pendingClear: Bool = false) {
+        self.enabled = enabled
+        self.classWords = classWords
+        self.pendingClear = pendingClear
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Set<String>.self, forKey: .enabled) ?? []
+        classWords = try c.decodeIfPresent(Bool.self, forKey: .classWords) ?? false
+        pendingClear = try c.decodeIfPresent(Bool.self, forKey: .pendingClear) ?? false
+    }
 }
 
 /// The pure rules for finding studio classes in calendar events
@@ -165,11 +183,13 @@ enum ClassMatching {
             studio: studio)
     }
 
-    /// A digest of the event and occurrence: the server keys a class on it,
-    /// and the event's own identifier never leaves the phone.
+    /// A digest of the event (and, for a repeating one, the occurrence): the
+    /// server keys a class on it, and the event's own identifier never
+    /// leaves the phone.
     static func sourceKey(_ event: CalendarEventSnapshot) -> String {
-        let seconds = Int(event.occurrence.timeIntervalSince1970.rounded())
-        let digest = SHA256.hash(data: Data("\(event.identifier)|\(seconds)".utf8))
+        let name = event.occurrence.map { "\(event.identifier)|\(Int($0.timeIntervalSince1970.rounded()))" }
+            ?? event.identifier
+        let digest = SHA256.hash(data: Data(name.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 

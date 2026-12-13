@@ -30,13 +30,15 @@ const yoga = async (label: string, date: string, extra: Record<string, unknown> 
   sport: 'yoga', title: 'Vinyasa Flow', studio: 'Juniper Yoga', ...extra,
 });
 
-async function sync(jwt: string, from: string, to: string, classes: unknown[]) {
+const PHONE = '6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b';
+const IPAD = '0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d';
+async function sync(jwt: string, from: string, to: string, classes: unknown[], device = PHONE) {
   return SELF.fetch(`${BASE}/api/classes/calendar`, {
-    method: 'PUT', headers: H(jwt), body: JSON.stringify({ from, to, classes }),
+    method: 'PUT', headers: H(jwt), body: JSON.stringify({ device, from, to, classes }),
   });
 }
-async function synced(jwt: string, from: string, to: string, classes: unknown[]) {
-  const r = await sync(jwt, from, to, classes);
+async function synced(jwt: string, from: string, to: string, classes: unknown[], device = PHONE) {
+  const r = await sync(jwt, from, to, classes, device);
   expect(r.status).toBe(200);
   return (await r.json<{ classes: any[] }>()).classes;
 }
@@ -112,6 +114,24 @@ describe('calendar class sync', () => {
     expect((await r.json<{ classes: any[] }>()).classes.map((c) => c.source_key)).toEqual([outside.source_key]);
   });
 
+  it("removes only the classes the syncing install sent, so two phones don't undo each other", async () => {
+    const m = await makeUser();
+    const shared = await yoga('shared', '2026-12-15');
+    const phoneOnly = await yoga('phone-only', '2026-12-16');
+    const ipadOnly = await yoga('ipad-only', '2026-12-17');
+    await synced(m.jwt, '2026-12-14', '2026-12-31', [shared, phoneOnly]);
+    await synced(m.jwt, '2026-12-14', '2026-12-31', [shared, ipadOnly], IPAD);
+    const keys = (rows: any[]) => rows.map((c) => c.source_key).sort();
+    // The iPad's sync keeps the phone's class it doesn't list, and the phone's
+    // keeps the iPad's.
+    expect(keys((await state(m.jwt)).classes)).toEqual(keys([shared, phoneOnly, ipadOnly]));
+    expect(keys(await synced(m.jwt, '2026-12-14', '2026-12-31', [shared, phoneOnly])))
+      .toEqual(keys([shared, phoneOnly, ipadOnly]));
+    // An install removes its own class once its calendar drops it.
+    expect(keys(await synced(m.jwt, '2026-12-14', '2026-12-31', [shared], IPAD)))
+      .toEqual(keys([shared, phoneOnly]));
+  });
+
   it('keeps a class the member removed removed through later syncs', async () => {
     const m = await makeUser();
     const c = await yoga('dismiss', '2026-12-20');
@@ -145,6 +165,7 @@ describe('calendar class sync', () => {
     for (const [from, to, classes] of cases) {
       expect((await sync(m.jwt, from, to, classes)).status).toBe(400);
     }
+    expect((await sync(m.jwt, '2026-12-14', '2026-12-31', [good], 'not-a-device')).status).toBe(400);
     expect((await state(m.jwt)).classes).toEqual([]);
     const bad = await SELF.fetch(`${BASE}/api/classes/x/attendance`, {
       method: 'PUT', headers: H(m.jwt), body: JSON.stringify({ attendance: 'maybe' }),
@@ -178,8 +199,8 @@ describe('calendar class sync', () => {
     await env.DB.prepare('INSERT INTO account_deletion_receipts (user_id,idempotency_key_sha256,owner_tombstoned,deleted_at) VALUES (?1,?2,0,?3)')
       .bind(m.id, 'x'.repeat(64), Date.now()).run();
     await expect(env.DB.prepare(`INSERT INTO planned_classes
-        (id,user_id,source,source_key,date,start_time,duration_min,sport,title,created_at,updated_at)
-        VALUES (?1,?2,'calendar',?3,'2026-12-16','18:00',60,'yoga','Late',1,1)`)
-      .bind(crypto.randomUUID(), m.id, await key('late')).run()).rejects.toThrow('deleted_user');
+        (id,user_id,source,source_key,origin,date,start_time,duration_min,sport,title,created_at,updated_at)
+        VALUES (?1,?2,'calendar',?3,?4,'2026-12-16','18:00',60,'yoga','Late',1,1)`)
+      .bind(crypto.randomUUID(), m.id, await key('late'), PHONE).run()).rejects.toThrow('deleted_user');
   });
 });

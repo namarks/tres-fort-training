@@ -39,8 +39,9 @@ private struct PlannedClassList: Decodable { let classes: [PlannedClass] }
 extension APIClient {
     /// Sends one window's matched calendar classes; returns the window's
     /// classes as the server keeps them.
-    func syncCalendarClasses(from: String, to: String, classes: [MatchedClass], jwt: String) async throws -> [PlannedClass] {
-        let body: [String: Any] = ["from": from, "to": to, "classes": classes.map(\.body)]
+    func syncCalendarClasses(device: String, from: String, to: String, classes: [MatchedClass],
+                             jwt: String) async throws -> [PlannedClass] {
+        let body: [String: Any] = ["device": device, "from": from, "to": to, "classes": classes.map(\.body)]
         let list: PlannedClassList = try await put("api/classes/calendar", body: body, jwt: jwt)
         return list.classes
     }
@@ -85,6 +86,18 @@ final class ClassesModel: ObservableObject {
     private var forceAgain = false
 
     static func sourcesKey(userID: String) -> String { "classes.sources.\(userID)" }
+    static func deviceKey(userID: String) -> String { "classes.device.\(userID)" }
+
+    /// This install's id for the account: the server removes only the
+    /// classes this phone sent, so another phone's classes stay.
+    private var deviceID: String? {
+        guard let accountID else { return nil }
+        let key = Self.deviceKey(userID: accountID)
+        if let saved = defaults.string(forKey: key) { return saved }
+        let id = UUID().uuidString.lowercased()
+        defaults.set(id, forKey: key)
+        return id
+    }
 
     init(accountID: String?, jwt: @escaping () -> String?,
          onUnauthorized: @escaping (String) -> Void = { _ in },
@@ -141,12 +154,18 @@ final class ClassesModel: ObservableObject {
     /// Saves the member's sources and syncs at once. Turning every source
     /// off removes the window's calendar classes on the next sync.
     func save(_ chosen: ClassSources) async {
-        guard let accountID else { return }
-        sources = chosen
-        if let data = try? JSONEncoder().encode(chosen) {
-            defaults.set(data, forKey: Self.sourcesKey(userID: accountID))
-        }
+        var next = chosen
+        // Turning every source off clears this phone's classes, retried by
+        // every sync until the server confirms it.
+        next.pendingClear = chosen.isEmpty && (isSetUp || sources.pendingClear)
+        persist(next)
         await sync(force: true)
+    }
+
+    private func persist(_ next: ClassSources) {
+        sources = next
+        guard let accountID, let data = try? JSONEncoder().encode(next) else { return }
+        defaults.set(data, forKey: Self.sourcesKey(userID: accountID))
     }
 
     /// Reads the calendar window and sends its classes. Without Calendar
@@ -167,12 +186,20 @@ final class ClassesModel: ObservableObject {
     }
 
     private func runSync(force: Bool) async {
-        guard let token = jwt() else { return }
+        guard let token = jwt(), let device = deviceID else { return }
         let w = window
         do {
-            if calendar.isAuthorized, isSetUp || force {
+            if sources.pendingClear {
+                // No calendar needed: an empty window removes this phone's classes.
+                classes = try await api.syncCalendarClasses(device: device, from: w.from, to: w.to, classes: [],
+                                                            jwt: token)
+                var cleared = sources
+                cleared.pendingClear = false
+                persist(cleared)
+            } else if calendar.isAuthorized, isSetUp || force {
                 let matched = ClassMatching.matches(calendar.events(from: w.start, to: w.end), sources: sources)
-                classes = try await api.syncCalendarClasses(from: w.from, to: w.to, classes: matched, jwt: token)
+                classes = try await api.syncCalendarClasses(device: device, from: w.from, to: w.to,
+                                                            classes: matched, jwt: token)
             } else {
                 classes = try await api.plannedClasses(from: w.from, to: w.to, jwt: token)
             }

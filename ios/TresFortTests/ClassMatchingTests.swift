@@ -86,6 +86,25 @@ final class ClassMatchingTests: XCTestCase {
         XCTAssertEqual(ClassMatching.matched(moved, calendar: calendar).startTime, "09:00")
     }
 
+    func testAOneOffEventKeepsItsKeyWhenItMoves() {
+        var booking = event("Reformer 50", day: 16, hour: 8, id: "booking-2")
+        booking.occurrence = nil
+        var moved = booking
+        moved.start = at(18, 10)
+        moved.end = at(18, 11)
+        XCTAssertEqual(ClassMatching.sourceKey(moved), ClassMatching.sourceKey(booking))
+        var other = booking
+        other.identifier = "booking-3"
+        XCTAssertNotEqual(ClassMatching.sourceKey(other), ClassMatching.sourceKey(booking))
+    }
+
+    func testSavedSourcesWithoutNewerFieldsStillDecode() throws {
+        let old = Data(#"{"enabled":["studio:juniper yoga"],"classWords":true}"#.utf8)
+        let sources = try JSONDecoder().decode(ClassSources.self, from: old)
+        XCTAssertEqual(sources, ClassSources(enabled: ["studio:juniper yoga"], classWords: true))
+        XCTAssertFalse(sources.pendingClear)
+    }
+
     func testSetupOffersStudiosThatLookLikeClasses() {
         let events = [
             event("Vinyasa Flow at Juniper Yoga", day: 15),

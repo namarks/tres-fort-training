@@ -37,7 +37,9 @@ final class ClassCalendar: ClassCalendarReading {
             let identifier = event.calendarItemExternalIdentifier ?? event.eventIdentifier ?? event.calendarItemIdentifier
             return CalendarEventSnapshot(
                 identifier: identifier,
-                occurrence: event.occurrenceDate ?? start,
+                // A one-off event's occurrence date is its start, which moves
+                // with it; only a repeating event needs the occurrence.
+                occurrence: event.hasRecurrenceRules || event.isDetached ? event.occurrenceDate : nil,
                 start: start, end: end,
                 title: event.title ?? "",
                 location: event.location,

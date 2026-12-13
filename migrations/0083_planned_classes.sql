@@ -12,6 +12,9 @@
 -- the calendar event's identifier and occurrence, so the raw identifier
 -- never leaves the phone. A sync upserts on (user_id, source_key) and
 -- removes calendar classes in its window that it no longer lists.
+-- origin: the install (a random id the phone keeps per account) that last
+-- sent a calendar class. A sync removes only its own install's classes,
+-- so two phones with different class sources never undo each other.
 -- dismissed: the member removed the class, so later syncs keep it removed.
 -- attendance: the member's own "went" or "missed" (P1 also sets it from a
 -- recorded workout). A class with attendance is never removed by a sync.
@@ -20,6 +23,7 @@ CREATE TABLE planned_classes (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   source TEXT NOT NULL CHECK (source IN ('calendar', 'manual')),
   source_key TEXT CHECK (source_key IS NULL OR length(source_key) = 64),
+  origin TEXT CHECK (origin IS NULL OR length(origin) = 36),
   date TEXT NOT NULL,
   start_time TEXT NOT NULL CHECK (start_time GLOB '[0-2][0-9]:[0-5][0-9]'),
   duration_min INTEGER NOT NULL CHECK (duration_min BETWEEN 5 AND 600),
@@ -32,6 +36,7 @@ CREATE TABLE planned_classes (
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER,
   CHECK ((source = 'calendar') = (source_key IS NOT NULL)),
+  CHECK ((source = 'calendar') = (origin IS NOT NULL)),
   UNIQUE (user_id, source_key)
 );
 CREATE INDEX ix_planned_classes_sync ON planned_classes(user_id, updated_at);
