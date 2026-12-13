@@ -150,11 +150,17 @@ needs these changes in the App Store build:
 - use the listing the owner chose on 2026-12-13 (option A): name
   "Très Fort: Training Planner", subtitle "Lift, run & ride on one plan"
   and the new keywords, kept in `ios/fastlane/metadata/en-US/` and checked
-  against Apple's limits by `test/app-store-metadata.test.py`. The promotional
-  text, a description that covers runs, rides and swims, What's New and the
-  screenshot order are drafts awaiting the owner's approval; the listing
-  names no Apple Watch (App Store builds leave it out), WHOOP (10-member cap)
-  or Garmin unless 1.2 shows it
+  against Apple's limits by `test/app-store-metadata.test.py`. On 2026-12-13
+  the owner also approved the promotional text (the recorder launch line),
+  the description that covers runs, rides and swims (without "It's free") and
+  the screenshot order, so `promotional_text.txt`, `description.txt` and
+  `release_notes.txt` sit beside them. Check What's New against the final 1.2
+  build before submitting. The screenshots, in order: Today with a lift, a
+  run and a ride; the recorder mid-interval; the lifting runner; the Plan
+  tab; a run map with charts; the group feed; iPad Station on iPad only. Each
+  carries a short caption, and they are captured from the 1.2 build. The
+  listing names no Apple Watch (App Store builds leave it out), WHOOP
+  (10-member cap) or Garmin unless 1.2 shows it
 - ask for a rating with StoreKit's own prompt (`ReviewPrompt.swift`): two
   seconds into a quiet moment after the member's third finished workout or
   recorded run, across at least two days, once per app version, never in a
