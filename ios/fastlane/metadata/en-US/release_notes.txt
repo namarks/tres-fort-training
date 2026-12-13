@@ -1,0 +1,4 @@
+• Record runs in Très Fort: GPS, auto-pause, spoken cues and a Lock Screen display.
+• Follow planned runs step by step, with pace or heart-rate targets and laps for each step.
+• Today shows everything you did, planned or not.
+• Larger text support, swim details from Apple Health, and many fixes.
