@@ -42,14 +42,35 @@ final class TresFortAppDelegate: NSObject, UIApplicationDelegate {
         _ = WatchDayLink.shared
         return true
     }
+
+    func application(_ application: UIApplication,
+                     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in PushRegistration.shared.didRegister(deviceToken: deviceToken) }
+    }
+
+    func application(_ application: UIApplication,
+                     didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { @MainActor in PushRegistration.shared.didFailToRegister() }
+    }
 }
 
-/// Routes a tapped workout reminder to Today. It deliberately does not
-/// implement `willPresent`, so foreground notifications stay suppressed: the
-/// rest cue relies on a delivered notification meaning the app was not active
-/// at its deadline.
+/// Routes a tapped workout reminder to Today. Local notifications stay
+/// suppressed in the foreground, as if `willPresent` were not implemented:
+/// the rest cue relies on a delivered notification meaning the app was not
+/// active at its deadline. Pushes from the server show as a banner, since
+/// one may arrive while the member has the app open.
 final class WorkoutReminderNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
     static let shared = WorkoutReminderNotificationDelegate()
+
+    static func foregroundOptions(isRemote: Bool) -> UNNotificationPresentationOptions {
+        isRemote ? [.banner, .list, .sound] : []
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(Self.foregroundOptions(isRemote: notification.request.trigger is UNPushNotificationTrigger))
+    }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,

@@ -40,5 +40,11 @@
   <true/>
   <key>com.apple.developer.healthkit.background-delivery</key>
   <true/>
+  <!-- Push Notifications (docs/plans/accountability-buddies P0): the Worker
+       sends through APNs to the device token the app registers. Development
+       signing uses the sandbox gateway; exporting for TestFlight or the App
+       Store re-signs this as "production". -->
+  <key>aps-environment</key>
+  <string>development</string>
 </dict>
 </plist>

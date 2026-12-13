@@ -162,7 +162,11 @@ and account deletion remove it). Every send names a dedupe key in
 `notification_log`, so a retry never notifies twice, and waits out the
 recipient's quiet hours (9 PM to 7 AM, `users.timezone`) unless the member
 asked for it. Dormant until `APNS_KEY_ID` and `APNS_PRIVATE_KEY` are set; a
-production notification needs the owner's authorization. See
+production notification needs the owner's authorization. On the iPhone,
+`PushRegistration` sends the token only once notifications are already
+allowed, never asks on its own, and reads the gateway from the build's
+provisioning profile (none, as in TestFlight and the App Store, means
+production). See
 `docs/plans/accountability-buddies/plan.md`.
 
 **Two data classes, two consistency strategies** — this split is the core

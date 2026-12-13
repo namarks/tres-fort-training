@@ -2,7 +2,8 @@ import StoreKit
 
 /// "Try setup as a new member" is an owner tool for TestFlight builds. The
 /// Worker refuses every account but the owner's; this build check only keeps
-/// the button out of the App Store app, including for the owner.
+/// the button out of the App Store app, including for the owner. Profile's
+/// "Send a test notification" row uses the same check.
 enum TestMemberAvailability {
     static func isAvailableInThisBuild() async -> Bool {
         #if DEBUG

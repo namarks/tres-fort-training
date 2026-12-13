@@ -31,7 +31,9 @@ a named person who is told when you slip.
     recipient's time zone, from the `X-Device-TZ` the app already sends).
   - The app asks for notification permission only when the member sets up
     or accepts a buddy, reusing the reminder permission states (denied,
-    Settings recovery).
+    Settings recovery). Until then it registers only when notifications
+    are already allowed (for reminders), and TestFlight builds offer a
+    test send in Profile that asks on the member's own tap.
   - Shared with [group experience](../group-experience-and-governance/plan.md)
     P2, whose reaction and workout notifications need the same sender and
     log. Android (FCM) follows the [Android app](../android-app/plan.md);
@@ -89,18 +91,22 @@ a named person who is told when you slip.
 
 ## Next step
 
-**Now (@agent):** Finish P0 on the iPhone: request notification permission
-when a buddy is set up, register the device token, and remove it at sign-out.
-The Worker side of P0 is in [PR #65](https://github.com/namarks/tres-fort-training/pull/65)
-(migration 0082: device tokens, the APNs sender with a stubbed fetcher in
-tests, the notification log with dedupe and quiet hours, and a test send to
-your own devices at `POST /api/me/push/test`). The owner chose option B
-on 2026-12-13 (alerts plus one-tap push and reply, P0 to P3) from the
-[mocks](../../../design/mock-kit/README.md#accountability-buddies).
-**Then (@owner):** create an APNs key in the Apple Developer account
-(stored as the `APNS_KEY_ID` and `APNS_PRIVATE_KEY` Worker secrets) and add
-the Push Notifications capability to the app id, before the iPhone half
-can be signed and before any production notification.
+**Now (@agent):** The iPhone half of P0 is in review: the app holds the
+Push Notifications entitlement, registers its device token for the
+signed-in app session whenever notifications are already allowed (the
+Worker removes it at sign-out and account deletion), shows a server push
+as a banner while the app is open, and TestFlight builds add Profile →
+Notifications → "Send a test notification". The Worker side shipped in
+[PR #65](https://github.com/namarks/tres-fort-training/pull/65). The owner
+created the APNs key and turned on Push Notifications for the app id on
+2026-12-13. After this merges, start P1 (buddy requests), which is where
+the app first asks a member for notification permission.
+**Then (@owner):** with a written go-ahead, apply migration 0082, set the
+`APNS_KEY_ID` and `APNS_PRIVATE_KEY` Worker secrets and deploy the Worker,
+then upload a TestFlight build (the new capability may need the targets'
+Signing & Capabilities opened in the Xcode app on the Mac mini first) and
+tap "Send a test notification". No production notification goes to anyone
+but the member who taps it until P1 ships.
 
 ## Notes / open questions
 
