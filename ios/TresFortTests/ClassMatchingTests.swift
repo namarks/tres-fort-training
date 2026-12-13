@@ -122,9 +122,47 @@ final class ClassMatchingTests: XCTestCase {
             event("Yoga", day: 18, calendarID: "cal-home", calendarTitle: "Home"),
         ]
         let found = ClassMatching.candidates(events)
-        XCTAssertEqual(found.map(\.id), ["studio:juniper yoga", "calendar:cal-home"])
+        XCTAssertEqual(found.map(\.id), ["studio:juniper yoga"])
         XCTAssertEqual(found.first?.count, 2)
         XCTAssertEqual(found.first?.name, "Juniper Yoga")
+        XCTAssertEqual(found.first?.wholeCalendar, false)
+    }
+
+    func testAWholeCalendarIsOfferedOnlyWhenEveryEventInItIsAClass() {
+        let mixed = [
+            event("Yoga", day: 15, calendarID: "cal-home", calendarTitle: "Home"),
+            event("Dentist", day: 16, hour: 9, calendarID: "cal-home", calendarTitle: "Home"),
+        ]
+        XCTAssertEqual(ClassMatching.candidates(mixed), [])
+        // Turning that calendar on would add the dentist too.
+        XCTAssertEqual(ClassMatching.matches(mixed, sources: ClassSources(enabled: ["calendar:cal-home"]),
+                                             calendar: calendar).count, 2)
+
+        let booking = [
+            event("Reformer 50", day: 15, calendarID: "cal-book", calendarTitle: "Bookings"),
+            event("Barre", day: 17, hour: 7, calendarID: "cal-book", calendarTitle: "Bookings"),
+            event("Flow 60", day: 18, location: "Juniper Yoga, 123 Main St",
+                  calendarID: "cal-book", calendarTitle: "Bookings"),
+        ]
+        let found = ClassMatching.candidates(booking)
+        let whole = found.first { $0.id == "calendar:cal-book" }
+        XCTAssertEqual(whole?.wholeCalendar, true)
+        // The count is every event the calendar would add.
+        XCTAssertEqual(whole?.count, ClassMatching.matches(
+            booking, sources: ClassSources(enabled: ["calendar:cal-book"]), calendar: calendar).count)
+        XCTAssertEqual(whole?.count, 3)
+    }
+
+    func testClassDatesAreGregorianWhateverTheIPhoneCalendar() throws {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = calendar.timeZone
+        let match = ClassMatching.matched(event("Barre", day: 15, hour: 7), calendar: buddhist)
+        XCTAssertEqual(match.date, "2026-12-15")
+        XCTAssertEqual(match.startTime, "07:00")
+
+        let json = #"{"id":"c1","source":"calendar","date":"2026-12-15","start_time":"07:00","duration_min":60,"sport":"barre","title":"Barre","studio":null,"attendance":null,"deleted_at":null}"#
+        let item = try JSONDecoder().decode(PlannedClass.self, from: Data(json.utf8))
+        XCTAssertEqual(item.end(calendar: buddhist), at(15, 8))
     }
 
     func testRequestBodyCarriesOnlyTheMatchedClass() {

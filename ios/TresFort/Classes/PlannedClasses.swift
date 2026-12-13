@@ -33,7 +33,7 @@ struct PlannedClass: Codable, Identifiable, Equatable {
     func end(calendar: Calendar = .current) -> Date? {
         let parts = date.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, let minutes else { return nil }
-        let start = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2],
+        let start = ClassMatching.gregorian(like: calendar).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2],
                                                        hour: minutes / 60, minute: minutes % 60))
         return start.map { $0.addingTimeInterval(TimeInterval(duration_min * 60)) }
     }

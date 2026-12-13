@@ -199,7 +199,9 @@ struct ClassSetupView: View {
                         Toggle(isOn: binding(candidate.id)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(candidate.name)
-                                Text("\(candidate.count) \(candidate.count == 1 ? "class" : "classes") · \(candidate.example)")
+                                Text(candidate.wholeCalendar
+                                     ? "Every event in this calendar · \(candidate.count) · \(candidate.example)"
+                                     : "\(candidate.count) \(candidate.count == 1 ? "class" : "classes") · \(candidate.example)")
                                     .font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
                             }
                         }
@@ -280,7 +282,7 @@ struct ClassSetupView: View {
         for id in chosen.enabled where !candidates.contains(where: { $0.id == id }) {
             let name = id.hasPrefix("studio:") ? String(id.dropFirst("studio:".count)).capitalized : "A calendar"
             candidates.append(ClassMatching.Candidate(id: id, name: name, count: 0, example: "Nothing booked yet",
-                                                      looksLikeClasses: true))
+                                                      looksLikeClasses: true, wholeCalendar: id.hasPrefix("calendar:")))
         }
     }
 

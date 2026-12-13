@@ -168,9 +168,18 @@ enum ClassMatching {
         .sorted { ($0.date, $0.startTime, $0.sourceKey) < ($1.date, $1.startTime, $1.sourceKey) }
     }
 
+    /// A Gregorian calendar in `calendar`'s time zone: class dates are
+    /// civil `YYYY-MM-DD` dates like the rest of the API, whatever calendar
+    /// the iPhone is set to (Buddhist, Japanese…).
+    static func gregorian(like calendar: Calendar) -> Calendar {
+        var g = Calendar(identifier: .gregorian)
+        g.timeZone = calendar.timeZone
+        return g
+    }
+
     static func matched(_ event: CalendarEventSnapshot, calendar: Calendar = .current) -> MatchedClass {
         let studio = studio(of: event)
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: event.start)
+        let parts = gregorian(like: calendar).dateComponents([.year, .month, .day, .hour, .minute], from: event.start)
         let date = String(format: "%04ld-%02ld-%02ld", parts.year ?? 1970, parts.month ?? 1, parts.day ?? 1)
         let time = String(format: "%02ld:%02ld", parts.hour ?? 0, parts.minute ?? 0)
         let minutes = Int((event.end.timeIntervalSince(event.start) / 60).rounded())
@@ -194,34 +203,43 @@ enum ClassMatching {
     }
 
     /// What setup offers: each source that holds a class-shaped event, with
-    /// how many it holds and one example, studios that name a class first.
+    /// how many events it would add and one example, studios that name a
+    /// class first. A whole calendar is offered only when every timed event
+    /// in it names a class (a booking app's own calendar), and its count is
+    /// every event it would add, so turning it on never quietly adds the
+    /// rest of a personal calendar. A class word in a mixed calendar is left
+    /// to "Other class words".
     struct Candidate: Identifiable, Equatable {
         var id: String
         var name: String
         var count: Int
         var example: String
         var looksLikeClasses: Bool
+        var wholeCalendar = false
     }
 
     static func candidates(_ events: [CalendarEventSnapshot]) -> [Candidate] {
         var byID: [String: Candidate] = [:]
         for event in events where isClassShaped(event) {
-            let named = sport(in: event.title) != nil
-            if let studio = studio(of: event) {
+            let studio = studio(of: event)
+            let named = sport(in: event.title) != nil || studio.flatMap(sport(in:)) != nil
+            if let studio {
                 let id = "studio:" + studio.lowercased()
                 var c = byID[id] ?? Candidate(id: id, name: studio, count: 0, example: className(of: event),
                                               looksLikeClasses: false)
                 c.count += 1
-                c.looksLikeClasses = c.looksLikeClasses || named || sport(in: studio) != nil
-                byID[id] = c
-            } else if named {
-                // A class word with no studio: offered by its calendar.
-                let id = "calendar:" + event.calendarID
-                var c = byID[id] ?? Candidate(id: id, name: event.calendarTitle, count: 0,
-                                              example: className(of: event), looksLikeClasses: true)
-                c.count += 1
+                c.looksLikeClasses = c.looksLikeClasses || named
                 byID[id] = c
             }
+            // Every timed event counts toward its calendar, since turning the
+            // calendar on would add each one.
+            let id = "calendar:" + event.calendarID
+            var c = byID[id] ?? Candidate(id: id, name: event.calendarTitle, count: 0,
+                                          example: className(of: event), looksLikeClasses: true,
+                                          wholeCalendar: true)
+            c.count += 1
+            c.looksLikeClasses = c.looksLikeClasses && named
+            byID[id] = c
         }
         return byID.values
             .filter(\.looksLikeClasses)
