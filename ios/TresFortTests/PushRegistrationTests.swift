@@ -11,8 +11,17 @@ final class PushRegistrationTests: XCTestCase {
     private final class FakePushAPI: PushAPI {
         var registered: [(token: String, environment: PushEnvironment, jwt: String)] = []
         var failNext = false
+        var holdNext = false
+        private(set) var holding = false
+
+        func release() { holding = false }
 
         func registerPushToken(_ token: String, environment: PushEnvironment, jwt: String) async throws {
+            if holdNext {
+                holdNext = false
+                holding = true
+                while holding { try? await Task.sleep(nanoseconds: 10_000_000) }
+            }
             if failNext {
                 failNext = false
                 throw URLError(.notConnectedToInternet)
@@ -95,6 +104,31 @@ final class PushRegistrationTests: XCTestCase {
         registration.setSession(jwt: second, userID: "member-a")
         _ = await registration.waitUntilRegistered(timeout: 2)
         XCTAssertEqual(api.registered.map { $0.jwt }, [first, second])
+    }
+
+    /// The owner's "Try setup as a new member" switches sessions and back.
+    /// The Worker gives the token to whichever session registered last, so a
+    /// return during the test account's upload registers the owner again.
+    func testReturningToASessionDuringAnotherUploadRegistersItAgain() async {
+        let api = FakePushAPI()
+        let registration = makeRegistration(api)
+        let owner = jwt(sub: "owner", sid: "owner-session")
+        let test = jwt(sub: "test-member", sid: "test-session")
+        registration.didRegister(deviceToken: token)
+        registration.setSession(jwt: owner, userID: "owner")
+        _ = await registration.waitUntilRegistered(timeout: 2)
+
+        api.holdNext = true
+        registration.setSession(jwt: test, userID: "test-member")
+        for _ in 0..<100 where !api.holding { await Task.yield() }
+        XCTAssertTrue(api.holding, "the test account's upload is in flight")
+        registration.setSession(jwt: owner, userID: "owner")
+        XCTAssertFalse(registration.isRegistered)
+        api.release()
+
+        let registered = await registration.waitUntilRegistered(timeout: 2)
+        XCTAssertTrue(registered)
+        XCTAssertEqual(api.registered.map { $0.jwt }, [owner, test, owner])
     }
 
     func testAFailedUploadIsRetriedLater() async {

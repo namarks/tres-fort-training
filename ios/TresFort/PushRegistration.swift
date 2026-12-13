@@ -187,6 +187,10 @@ final class PushRegistration {
         guard !uploading, let session, let token = deviceToken,
               let key = currentKey, key != uploadedKey else { return }
         uploading = true
+        // The Worker moves the token to whichever session registers it last,
+        // so the earlier acknowledgement no longer holds once this starts:
+        // returning to that session must register again.
+        uploadedKey = nil
         let gateway = self.environment()
         Task { @MainActor [weak self] in
             var saved = false
