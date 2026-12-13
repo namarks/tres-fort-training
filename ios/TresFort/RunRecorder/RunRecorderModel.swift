@@ -135,6 +135,9 @@ final class RunRecorderModel: ObservableObject {
     private let jwt: @MainActor () -> String?
     private let onUnauthorized: @MainActor () -> Void
     private let onUploaded: @MainActor () -> Void
+    /// A run the member just finished and kept, with its end time. The tab
+    /// shell counts it toward asking for an App Store rating.
+    var onRunFinished: (@MainActor (Date) -> Void)?
     /// Logs a saved planned run against its slot (slot id, run date, moving
     /// seconds); true when the plan recorded it.
     private let onScopedPlannedRunSaved: (@MainActor (String, String, Int, Int) async -> Bool)?
@@ -560,6 +563,7 @@ final class RunRecorderModel: ObservableObject {
         }
         checkpoint(force: true)
         phase = .finished
+        onRunFinished?(endedAt)
         beginRecovery(finished)
         // The checkpoint carries the slot, so a run recovered after the app
         // was stopped still marks its workout done.

@@ -119,6 +119,10 @@ final class SyncModel: ObservableObject {
     @Published private(set) var partnerContinuingAlone = false
     @Published private(set) var partnerControl: PartnerRunnerControl?
     var onPartnerSkip: (() -> Void)?
+    /// A workout the member just finished on this runner, with its date,
+    /// once the server acknowledged it. The tab shell counts it toward asking
+    /// for an App Store rating.
+    var onWorkoutFinished: (@MainActor (String) -> Void)?
     var isPartnerWorkout: Bool { !partnerContinuingAlone && (partnerReserved || partnerControl != nil || todaySession?.partner_workout_id != nil) }
     @Published var running = false
     @Published var finished = false
@@ -3427,6 +3431,7 @@ final class SyncModel: ObservableObject {
                 }
                 if applied, intent.workoutScope == currentWorkoutScope {
                     stopRunnerAfterTerminalAck()
+                    onWorkoutFinished?(intent.date)
                 }
             case .discard:
                 summaryRevision &+= 1
