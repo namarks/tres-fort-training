@@ -260,4 +260,16 @@ describe('sendPushNotification', () => {
       aps: { alert: message.alert, sound: 'default' }, kind: 'buddy_missed', member: 'u1',
     });
   });
+
+  it('keeps the dedupe key free when the APNs key cannot sign', async () => {
+    await addUser('push-badkey', 'UTC');
+    await addToken('push-badkey', TOKEN_A);
+    const stub = stubFetcher([ok]);
+    const req = { recipientId: 'push-badkey', kind: 'x', dedupeKey: 'badkey', message };
+    await expect(sendPushNotification(env.DB, { config: { ...config, privateKey: 'not a key' }, fetcher: stub.fetcher, now: MIDDAY_PACIFIC }, req))
+      .rejects.toThrow();
+    expect(await env.DB.prepare('SELECT 1 FROM notification_log WHERE dedupe_key = ?1').bind('badkey').first()).toBeNull();
+    resetApnsProviderTokenForTests();
+    expect(await sendPushNotification(env.DB, { config, fetcher: stub.fetcher, now: MIDDAY_PACIFIC }, req)).toEqual({ status: 'sent', devices: 1 });
+  });
 });

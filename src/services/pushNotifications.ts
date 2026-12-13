@@ -11,6 +11,7 @@ import {
   type ApnsEnvironment,
   type ApnsFetcher,
   type ApnsMessage,
+  apnsProviderToken,
   sendApns,
 } from '../apns';
 
@@ -128,6 +129,9 @@ export async function sendPushNotification(db: D1Database, deps: PushDeps, req: 
       .first<{ timezone: string | null }>();
     if (inQuietHours(user?.timezone ?? null, now)) return { status: 'quiet', devices: 0 };
   }
+  // Sign the provider token before claiming, so a bad key fails without
+  // holding the dedupe key.
+  await apnsProviderToken(deps.config);
   // Claim the dedupe key. A failed (retriable) earlier attempt may be
   // claimed again; anything else already in the log is a duplicate.
   const claim = await db
@@ -141,10 +145,22 @@ export async function sendPushNotification(db: D1Database, deps: PushDeps, req: 
     .run();
   if ((claim.meta.changes ?? 0) === 0) return { status: 'duplicate', devices: 0 };
 
-  const tokens = await db
-    .prepare('SELECT token, environment FROM push_tokens WHERE user_id = ?1 ORDER BY updated_at DESC')
-    .bind(req.recipientId)
-    .all<{ token: string; environment: ApnsEnvironment }>();
+  // Until a request reaches APNs nothing can have been delivered, so a
+  // failure here hands the key back as retriable.
+  let tokens: D1Result<{ token: string; environment: ApnsEnvironment }>;
+  try {
+    tokens = await db
+      .prepare('SELECT token, environment FROM push_tokens WHERE user_id = ?1 ORDER BY updated_at DESC')
+      .bind(req.recipientId)
+      .all<{ token: string; environment: ApnsEnvironment }>();
+  } catch (error) {
+    await db
+      .prepare("UPDATE notification_log SET status = 'failed', updated_at = ?2 WHERE dedupe_key = ?1")
+      .bind(req.dedupeKey, now)
+      .run()
+      .catch(() => undefined);
+    throw error;
+  }
   let delivered = 0;
   let retriable = false;
   const dead: string[] = [];
