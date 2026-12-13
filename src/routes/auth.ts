@@ -25,6 +25,7 @@ import {
   findUserByIdentity,
   linkAppleSubject,
   linkUserIdentity,
+  removeSessionPushTokens,
   listUserIdentities,
   unlinkUserIdentity,
   findUserByAppleSub,
@@ -604,6 +605,7 @@ export function createAuthRoutes(
 
   routes.post('/logout', requireAppJwt, async (c) => {
     await revokeAppSession(c.env.DB, c.get('userId'), c.get('appSessionId'), c.get('appSessionExpiresAt'));
+    await removeSessionPushTokens(c.env.DB, c.get('userId'), c.get('appSessionId'));
     c.header('Cache-Control', 'no-store');
     return c.json({ ok: true });
   });

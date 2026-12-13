@@ -1571,6 +1571,8 @@ export async function deleteUserAccount(
     db.prepare('DELETE FROM problem_report_screenshots WHERE report_id IN (SELECT id FROM problem_reports WHERE user_id = ?1)').bind(userId),
     db.prepare('DELETE FROM problem_reports WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM member_app_use WHERE user_id = ?1').bind(userId),
+    db.prepare('DELETE FROM push_tokens WHERE user_id = ?1').bind(userId),
+    db.prepare('DELETE FROM notification_log WHERE recipient_id = ?1').bind(userId),
     db.prepare('DELETE FROM member_active_days WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM user_identities WHERE user_id = ?1').bind(userId),
     db.prepare('DELETE FROM activity_swims WHERE user_id = ?1').bind(userId),
@@ -10651,6 +10653,14 @@ export {
 } from './services/memberUsage';
 export type { AppUseClient } from './services/memberUsage';
 export { submitProblemReport } from './services/problemReports';
+export {
+  countPushTokens,
+  registerPushToken,
+  removeSessionPushTokens,
+  sendPushNotification,
+  unregisterPushToken,
+  type PushSendResult,
+} from './services/pushNotifications';
 export type { ProblemReportScreenshot, SubmitProblemReportResult } from './services/problemReports';
 export type { SyncStatus, SyncResult, SyncDeps, ActivitySyncDeps, IntervalsImportResult, IntervalsConnectionStatus, IntervalsUserCreds, ActivityDedupeWindow } from './services/intervalsSync';
 export const { syncExternalEvents, getUpcomingRides, reconcileIntervalsConnection, syncExternalActivities, getRecentActivities, resolveIntervalsCredential } = createIntervalsSyncService({

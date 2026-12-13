@@ -89,13 +89,18 @@ a named person who is told when you slip.
 
 ## Next step
 
-**Now (@agent):** Build P0, the push token registration, APNs sender and
-notification log, with the sender stubbed in tests. The owner chose option B
+**Now (@agent):** Finish P0 on the iPhone: request notification permission
+when a buddy is set up, register the device token, and remove it at sign-out.
+The Worker side of P0 is in [PR #65](https://github.com/namarks/tres-fort-training/pull/65)
+(migration 0082: device tokens, the APNs sender with a stubbed fetcher in
+tests, the notification log with dedupe and quiet hours, and a test send to
+your own devices at `POST /api/me/push/test`). The owner chose option B
 on 2026-12-13 (alerts plus one-tap push and reply, P0 to P3) from the
 [mocks](../../../design/mock-kit/README.md#accountability-buddies).
-Before any production notification, the owner creates an APNs key in the
-Apple Developer account and adds the Push Notifications capability to the
-app id.
+**Then (@owner):** create an APNs key in the Apple Developer account
+(stored as the `APNS_KEY_ID` and `APNS_PRIVATE_KEY` Worker secrets) and add
+the Push Notifications capability to the app id, before the iPhone half
+can be signed and before any production notification.
 
 ## Notes / open questions
 
