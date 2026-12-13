@@ -5,7 +5,8 @@ import { env, applyD1Migrations, SELF } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { exportPKCS8, generateKeyPair, jwtVerify, type KeyLike } from 'jose';
 import { apnsPayload, resetApnsProviderTokenForTests, type ApnsConfig } from '../src/apns';
-import { inQuietHours, localHour, sendPushNotification, MAX_PUSH_TOKENS_PER_USER } from '../src/services/pushNotifications';
+import { inQuietHours, localHour, registerPushToken, sendPushNotification, MAX_PUSH_TOKENS_PER_USER } from '../src/services/pushNotifications';
+import { revokeAppSession } from '../src/services/securityAccess';
 
 const BASE = 'https://tres-fort.test';
 const TOKEN_A = 'a'.repeat(64);
@@ -47,7 +48,7 @@ async function addUser(id: string, timezone: string | null): Promise<void> {
 async function addToken(userId: string, token: string, environment = 'production'): Promise<void> {
   await env.DB
     .prepare(`INSERT INTO push_tokens (token, user_id, app_session_id, platform, environment, created_at, updated_at)
-              VALUES (?1, ?2, NULL, 'ios', ?3, 1, 1)`)
+              VALUES (?1, ?2, 'test-session', 'ios', ?3, 1, 1)`)
     .bind(token, userId, environment)
     .run();
 }
@@ -141,6 +142,16 @@ describe('push token routes', () => {
     const out = await SELF.fetch(`${BASE}/auth/logout`, { method: 'POST', headers: auth(jwt) });
     expect(out.status).toBe(200);
     expect(await tokensFor(userId)).toEqual([]);
+  });
+
+  it('a revoked session can neither keep nor register a device', async () => {
+    await addUser('push-race', 'UTC');
+    expect(await registerPushToken(env.DB, 'push-race', 'sess-race', TOKEN_A, 'production')).toEqual({ ok: true });
+    await revokeAppSession(env.DB, 'push-race', 'sess-race', Date.now() + 60_000);
+    expect(await tokensFor('push-race')).toEqual([]);
+    // A registration that passed auth before sign-out but writes after it.
+    expect(await registerPushToken(env.DB, 'push-race', 'sess-race', TOKEN_A, 'production')).toEqual({ ok: false });
+    expect(await tokensFor('push-race')).toEqual([]);
   });
 
   it('test send reports disabled when the Worker has no APNs key', async () => {

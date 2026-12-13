@@ -47,16 +47,19 @@ export interface PushSendResult {
 export async function registerPushToken(
   db: D1Database,
   userId: string,
-  appSessionId: string | null,
+  appSessionId: string,
   token: string,
   environment: ApnsEnvironment,
   now = Date.now(),
-): Promise<{ ok: true }> {
-  await db.batch([
+): Promise<{ ok: boolean }> {
+  // Refused for a session that sign-out already revoked (whose devices the
+  // revocation removed), so a registration racing sign-out can't outlive it.
+  const [upsert] = await db.batch([
     db
       .prepare(
         `INSERT INTO push_tokens (token, user_id, app_session_id, platform, environment, created_at, updated_at)
-         VALUES (?1, ?2, ?3, 'ios', ?4, ?5, ?5)
+         SELECT ?1, ?2, ?3, 'ios', ?4, ?5, ?5
+         WHERE NOT EXISTS (SELECT 1 FROM app_session_revocations WHERE session_id = ?3 AND user_id = ?2)
          ON CONFLICT(token) DO UPDATE SET
            user_id = excluded.user_id,
            app_session_id = excluded.app_session_id,
@@ -72,20 +75,12 @@ export async function registerPushToken(
       )
       .bind(userId, MAX_PUSH_TOKENS_PER_USER),
   ]);
-  return { ok: true };
+  return { ok: (upsert?.meta.changes ?? 0) > 0 };
 }
 
 export async function unregisterPushToken(db: D1Database, userId: string, token: string): Promise<{ removed: boolean }> {
   const r = await db.prepare('DELETE FROM push_tokens WHERE token = ?1 AND user_id = ?2').bind(token, userId).run();
   return { removed: (r.meta.changes ?? 0) > 0 };
-}
-
-/** Sign-out: the session's devices stop receiving this account's pushes. */
-export async function removeSessionPushTokens(db: D1Database, userId: string, appSessionId: string): Promise<void> {
-  await db
-    .prepare('DELETE FROM push_tokens WHERE user_id = ?1 AND app_session_id = ?2')
-    .bind(userId, appSessionId)
-    .run();
 }
 
 export async function countPushTokens(db: D1Database, userId: string): Promise<number> {

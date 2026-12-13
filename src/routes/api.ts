@@ -2302,7 +2302,9 @@ apiRoutes.put('/me/push-token', async (c) => {
   if (b.environment !== 'production' && b.environment !== 'sandbox') {
     return c.json({ error: 'invalid_environment' }, 400);
   }
-  return c.json(await registerPushToken(c.env.DB, c.get('userId'), c.get('appSessionId'), b.token, b.environment));
+  const result = await registerPushToken(c.env.DB, c.get('userId'), c.get('appSessionId'), b.token, b.environment);
+  if (!result.ok) return c.json({ error: 'session_revoked' }, 401);
+  return c.json(result);
 });
 
 apiRoutes.delete('/me/push-token', async (c) => {

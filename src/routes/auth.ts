@@ -25,7 +25,6 @@ import {
   findUserByIdentity,
   linkAppleSubject,
   linkUserIdentity,
-  removeSessionPushTokens,
   listUserIdentities,
   unlinkUserIdentity,
   findUserByAppleSub,
@@ -604,10 +603,7 @@ export function createAuthRoutes(
   });
 
   routes.post('/logout', requireAppJwt, async (c) => {
-    // Forget this session's push devices first: once the session is revoked,
-    // a retried logout is refused, so cleanup left for after it could never
-    // finish. A failure here leaves the session live for the retry.
-    await removeSessionPushTokens(c.env.DB, c.get('userId'), c.get('appSessionId'));
+    // Revocation also removes the session's push devices in the same batch.
     await revokeAppSession(c.env.DB, c.get('userId'), c.get('appSessionId'), c.get('appSessionExpiresAt'));
     c.header('Cache-Control', 'no-store');
     return c.json({ ok: true });
