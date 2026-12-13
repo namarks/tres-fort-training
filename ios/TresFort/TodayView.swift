@@ -826,7 +826,7 @@ struct TodayView: View {
                 .readableColumn()
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
-            .refreshable { await sync.load() }
+            .refreshable { await sync.load(); await classes?.sync() }
         } else if sync.todayIsCompleted {
             // Today's session is already COMPLETED. Show a done/recap
             // state with NO start and NO override: one session per
@@ -863,7 +863,7 @@ struct TodayView: View {
                 .readableColumn()
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
-            .refreshable { await sync.load() }
+            .refreshable { await sync.load(); await classes?.sync() }
         }
     }
 
@@ -1774,7 +1774,7 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
             .readableColumn()
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
-        .refreshable { await sync.load() }
+        .refreshable { await sync.load(); await classes?.sync() }
         .sheet(item: $recordDate) { date in
             NavigationStack {
                 DayAgendaView(sync: sync, dateString: date.id)
