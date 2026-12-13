@@ -155,6 +155,11 @@ needs these changes in the App Store build:
   screenshot order are drafts awaiting the owner's approval; the listing
   names no Apple Watch (App Store builds leave it out), WHOOP (10-member cap)
   or Garmin unless 1.2 shows it
+- ask for a rating with StoreKit's own prompt (`ReviewPrompt.swift`): two
+  seconds into a quiet moment after the member's third finished workout or
+  recorded run, across at least two days, once per app version, never in a
+  debug build; Profile → About Très Fort links to the App Store's
+  write-a-review page. The owner asked for it on 2026-12-13
 
 **Also:**
 - **WHOOP and Garmin betas (72, 73):** internal only, never for an App Store
@@ -227,6 +232,10 @@ authorization, deployment state and remaining actions are in **Next step** above
 - Within this plan, P3 requires P0/P1, and P4 requires P2/P3. These are phase
   order requirements, not cross-plan dependency edges.
 - Owner decision, 2026-09-10: **free, United States only**.
+  On 2026-12-13 the owner extended availability to Canada, the United
+  Kingdom, Australia and New Zealand (live 1.1 included). EU storefronts wait
+  for the Digital Services Act trader details and a GDPR review; a UK Online
+  Safety Act risk assessment for groups is an open follow-up.
 - P0 delivered in PR #171,
   reviewed head, merged. Independent Codex review completed
   without findings; no unresolved threads; all configured CI checks passed.
