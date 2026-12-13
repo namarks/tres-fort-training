@@ -35,9 +35,9 @@ class AssetValidationTests(unittest.TestCase):
         ipad = screenshot_dimensions('ipad')
         self.assertEqual(len(iphone), 5)
         self.assertEqual(set(iphone.values()), {(1206, 2622)})
-        self.assertEqual(set(ipad), set(iphone) | {'06-station.png'})
+        self.assertEqual(set(ipad), set(iphone) | {'07-station.png'})
         self.assertEqual({ipad[name] for name in iphone}, {(2064, 2752)})
-        self.assertEqual(ipad['06-station.png'], (2064, 2752))
+        self.assertEqual(ipad['07-station.png'], (2064, 2752))
         with self.assertRaises(ValueError): screenshot_dimensions('unknown')
         for dimensions in ((2064, 2752), (2752, 2064)):
             width, height = dimensions

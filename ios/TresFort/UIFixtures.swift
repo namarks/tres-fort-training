@@ -578,7 +578,10 @@ private struct UIFixtureServer {
     var healthSharing = ProcessInfo.processInfo.environment["TRESFORT_UI_HEALTH_SHARED"] == "1"
     var safetyBlocked = false
     var safetyRestricted = false
+    /// The 1.2 App Store screenshots' data (`AppStoreListingFixtureData`).
+    var isStoreListing: Bool { scenario == .appStore && AppStoreListingFixtureData.isEnabled }
     var syntheticGroup: [String: Any] {
+        if isStoreListing { return AppStoreListingFixtureData.group(me: syntheticUserID) }
         var members: [[String: Any]] = [["group_id": "synthetic-group", "user_id": syntheticUserID,
             "display_name": "Synthetic member", "effective_display_name": "Synthetic member", "joined_at": 1]]
         if scenario == .groupSafety && !safetyBlocked {
@@ -630,6 +633,12 @@ private struct UIFixtureServer {
         if scenario == .appStore || scenario == .progress {
             sessions = AppStoreScreenshotData.sessions
             sets = AppStoreScreenshotData.sets
+            if isStoreListing {
+                plan?["meta"] = AppStoreListingFixtureData.meta
+                plan?["days"] = (plan?["days"] as? [[String: Any]] ?? []) + AppStoreListingFixtureData.workouts
+                importedActivities = AppStoreListingFixtureData.externalActivities
+                joined = true
+            }
             if ProcessInfo.processInfo.environment["TRESFORT_UI_SESSION_CONTROLS"] == "1",
                var days = plan?["days"] as? [[String: Any]], !days.isEmpty,
                var slots = days[0]["exercises"] as? [[String: Any]], !slots.isEmpty {
@@ -904,7 +913,8 @@ private struct UIFixtureServer {
             if ProcessInfo.processInfo.environment["TRESFORT_UI_HEALTH_PROFILE_FAIL"] == "1" {
                 throw URLError(.notConnectedToInternet)
             }
-            response = ["display_name": "Synthetic member", "email": NSNull(),
+            response = ["display_name": isStoreListing ? AppStoreListingFixtureData.displayName : "Synthetic member",
+                "email": NSNull(),
                 "intervals": intervalsStatus,
                 "claude": ["is_owner": scenario == .activationOwner, "connected": coachConnected],
                 "health": ["sharing_in_group": healthSharing]]
@@ -997,6 +1007,18 @@ private struct UIFixtureServer {
             response = ["ok": true, "group": syntheticGroup]
         case ("GET", "/api/groups/synthetic-group"):
             response = syntheticGroup
+        case ("GET", "/api/groups/synthetic-group/feed") where isStoreListing:
+            response = AppStoreListingFixtureData.feed(me: syntheticUserID, serverTime: revision)
+        case ("GET", "/api/groups/synthetic-group/stats") where isStoreListing:
+            response = AppStoreListingFixtureData.stats(me: syntheticUserID)
+        case ("GET", "/api/groups/synthetic-group/activity") where isStoreListing:
+            response = AppStoreListingFixtureData.activity(me: syntheticUserID, serverTime: revision)
+        case ("GET", "/api/activities/\(AppStoreListingFixtureData.recordedRunID)/route") where isStoreListing:
+            response = AppStoreListingFixtureData.route
+        case ("GET", "/api/activities/\(AppStoreListingFixtureData.recordedRunID)/streams") where isStoreListing:
+            response = AppStoreListingFixtureData.streams
+        case ("GET", "/api/me/thresholds") where isStoreListing:
+            response = ["thresholds": []]
         case ("GET", "/api/groups/synthetic-group/feed"):
             let items: [[String: Any]] = scenario == .groupSafety && !safetyBlocked && !safetyRestricted
                 ? [["type": "activity", "id": "synthetic-shared-walk", "user_id": safetyPeerID,

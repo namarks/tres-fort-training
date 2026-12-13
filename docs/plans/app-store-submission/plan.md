@@ -158,7 +158,11 @@ needs these changes in the App Store build:
   build before submitting. The screenshots, in order: Today with a lift, a
   run and a ride; the recorder mid-interval; the lifting runner; the Plan
   tab; a run map with charts; the group feed; iPad Station on iPad only. Each
-  carries a short caption, and they are captured from the 1.2 build. The
+  carries a short caption, and they are captured from the 1.2 build.
+  `AppStoreScreenshotTests` captures 01, 03, 04, 05, 06 and 07 from
+  fictional data (`AppStoreListingFixtureData`, `TRESFORT_UI_STORE_LISTING`);
+  still to come are 02, the recorder (it needs a simulated run and the
+  recorder gate lifted in the App Store build), and the captions. The
   listing names no Apple Watch (App Store builds leave it out), WHOOP
   (10-member cap) or Garmin unless 1.2 shows it
 - ask for a rating with StoreKit's own prompt (`ReviewPrompt.swift`): two

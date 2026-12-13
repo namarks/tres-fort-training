@@ -3,6 +3,11 @@ import XCTest
 /// Asset capture through real screens and controls, using only the isolated
 /// simulator transport. Images remain drafts until checked against the final
 /// selected candidate. This test does not upload anything to App Store Connect.
+/// The 1.2 order the owner approved on 2026-12-13
+/// (docs/plans/app-store-submission): 01 Today with a lift, a run and a ride,
+/// 02 the run recorder (not captured yet), 03 the lifting runner, 04 the Plan
+/// tab, 05 a recorded run's map and charts, 06 the group feed, and 07 iPad
+/// Station on iPad only. `AppStoreListingFixtureData` holds the fictional data.
 final class AppStoreScreenshotTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -17,6 +22,7 @@ final class AppStoreScreenshotTests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TRESFORT_UI_FIXTURE"] = "app-store"
+        app.launchEnvironment["TRESFORT_UI_STORE_LISTING"] = "1"
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-restAudioCuesEnabled", "NO"]
         app.launch()
@@ -50,6 +56,25 @@ final class AppStoreScreenshotTests: XCTestCase {
         attachment.name = "app-store-\(name)"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Any element whose label contains `text`: Today and the feed combine a
+    /// row's words into one element.
+    private func labeled(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// The iPhone's tab bar, or the iPad's tab bar at the top of the screen.
+    private func openTab(_ name: String, in app: XCUIApplication) {
+        let tab = app.tabBars.buttons[name]
+        tap(tab.waitForExistence(timeout: 2) ? tab : app.buttons[name].firstMatch, in: app)
+    }
+
+    /// Map tiles load on their own after the map appears; give them time
+    /// before the capture.
+    private func settle(seconds: TimeInterval) {
+        let never = XCTestExpectation(description: "settle")
+        _ = XCTWaiter.wait(for: [never], timeout: seconds)
     }
 
     private func tap(_ element: XCUIElement, in app: XCUIApplication) {
@@ -96,24 +121,43 @@ final class AppStoreScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["station.done"].isHittable)
         XCTAssertFalse(app.buttons["station.enableCamera"].exists)
         XCTAssertFalse(app.buttons["station.recordTest"].exists)
-        capture("06-station")
+        capture("07-station")
         #else
         throw XCTSkip("Public manual Station is captured with APP_STORE_BUILD=1")
         #endif
     }
 
-    func testCaptureTodayWorkoutsAndHistory() {
+    func testCaptureTodayPlanActivityAndGroup() {
         let app = launch()
+        // One day, three sports: the lift leads, the run and ride follow.
+        XCTAssertTrue(labeled("Strength A", in: app).waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(labeled("Interval run", in: app).waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(labeled("60 min ride", in: app).waitForExistence(timeout: UITestWait.screen))
         capture("01-today")
-        app.openSavedWorkoutsFromToday()
-        XCTAssertTrue(app.navigationBars["Workouts"].waitForExistence(timeout: UITestWait.screen))
-        XCTAssertTrue(app.staticTexts["Strength A"].exists)
-        capture("03-workouts")
-        tap(app.navigationBars["Workouts"].buttons["Done"], in: app)
-        tap(app.buttons["today.calendar"], in: app)
-        XCTAssertTrue(app.buttons["calendar.weeklySchedule"].waitForExistence(timeout: UITestWait.screen))
-        capture("04-history")
+
+        openTab("Plan", in: app)
+        XCTAssertTrue(app.navigationBars["Plan"].waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(labeled("Interval run", in: app).waitForExistence(timeout: UITestWait.screen))
+        capture("04-plan")
+
+        openTab("Activity", in: app)
+        let run = app.buttons["activity.recent.activity:\(listingRunID)"]
+        tap(run, in: app)
+        let map = app.descendants(matching: .any)["activity.routeMap"]
+        XCTAssertTrue(map.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(app.descendants(matching: .any)["activity.charts"].waitForExistence(timeout: UITestWait.screen))
+        settle(seconds: 4)
+        capture("05-activity")
+
+        openTab("Group", in: app)
+        XCTAssertTrue(labeled("Morning Crew", in: app).waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(labeled("Hill repeats", in: app).waitForExistence(timeout: UITestWait.screen))
+        capture("06-group")
     }
+
+    /// `AppStoreListingFixtureData.recordedRunID`, which the UI test target
+    /// can't import.
+    private let listingRunID = "listing-recorded-run"
 
     func testCaptureRunnerAndFeedback() {
         let app = launch()
@@ -123,14 +167,14 @@ final class AppStoreScreenshotTests: XCTestCase {
         XCTAssertTrue(log.isHittable, "Logging must be available without scrolling")
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         XCTAssertTrue(app.frame.contains(log.frame))
-        capture("02-runner")
+        capture("03-runner")
         tap(app.buttons["today.workoutActions"], in: app)
         tap(app.buttons["Finish workout"], in: app)
         // Finishing early lands on the same finish screen as the last set.
         XCTAssertTrue(app.buttons["FINISH"].waitForExistence(timeout: UITestWait.screen))
         XCTAssertTrue(app.buttons["FINISH"].isHittable)
         XCTAssertFalse(app.textViews["feedback.note"].exists)
-        capture("05-finish-summary")
+        capture("review-finish-summary")
         tap(app.buttons["feedback.open"], in: app)
         // The feedback Form's note editor is lazy and appears only after
         // scrolling the foreground Form, not the finish screen beneath it.
@@ -167,6 +211,6 @@ final class AppStoreScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(privacy.isHittable)
         XCTAssertGreaterThanOrEqual(privacy.frame.minY, toolbar.frame.maxY + 8)
-        capture("05-feedback")
+        capture("review-feedback")
     }
 }
