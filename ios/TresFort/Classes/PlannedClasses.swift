@@ -219,10 +219,16 @@ final class ClassesModel: ObservableObject {
                 let matched = ClassMatching.matches(calendar.events(from: w.start, to: w.end), sources: sources)
                 // A busy calendar goes in several back-to-back windows,
                 // each within the server's limit.
+                let parts = ClassMatching.requests(matched, from: w.from, to: w.to)
                 var fetched: [PlannedClass] = []
-                for part in ClassMatching.requests(matched, from: w.from, to: w.to) {
-                    fetched += try await api.syncCalendarClasses(device: device, from: part.from, to: part.to,
-                                                                 classes: part.classes, jwt: token)
+                for part in parts {
+                    fetched = try await api.syncCalendarClasses(device: device, from: part.from, to: part.to,
+                                                                classes: part.classes, jwt: token)
+                }
+                // After several windows, read the whole window once, so a
+                // class a later window moved isn't shown twice.
+                if parts.count > 1 {
+                    fetched = try await api.plannedClasses(from: w.from, to: w.to, jwt: token)
                 }
                 apply(fetched)
             } else {

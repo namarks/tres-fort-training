@@ -757,6 +757,10 @@ struct TodayView: View {
         } else if sync.plan == nil && !sync.canCreateRoutine {
             PlanLoadRecoveryView(sync: sync)
         } else if sync.canChooseStarterWorkout && sync.canOfferWeekPlanning && !sync.todayIsCompleted {
+            // Scrolls once classes (or larger text) outgrow the screen, and
+            // stays centered while it fits.
+            GeometryReader { proxy in
+            ScrollView {
             VStack(spacing: 14) {
                 Text("Plan your week")
                     .font(.title2.weight(.bold)).foregroundStyle(Theme.text)
@@ -778,6 +782,10 @@ struct TodayView: View {
                 }
             }
             .padding(24)
+            .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .refreshable { await sync.load(); await classes?.sync() }
+            }
         } else if let other = otherDate {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
