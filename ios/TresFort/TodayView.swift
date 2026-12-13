@@ -741,6 +741,9 @@ struct TodayView: View {
                         }
                         .todayCardShell()
                     }
+                    if let classes {
+                        TodayClassesSection(model: classes, today: sync.todayString)
+                    }
                     weekSection
                 }
                 .readableColumn()
@@ -835,7 +838,8 @@ struct TodayView: View {
                             extras: todayExtras, isLogged: plannedActivityLogged,
                             onLogActivity: onLogPlannedActivity,
                             done: todayDone, onOpenDone: { doneEntry = $0 },
-                            daySwipe: TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay)) { somethingElse }
+                            daySwipe: TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay),
+                            classes: classes) { somethingElse }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -1601,6 +1605,9 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
     var onOpenDone: (ActivityHistory.Entry) -> Void = { _ in }
     /// Swiping the done card moves to other days, as on today's own card.
     let daySwipe: TodayDaySwipe
+    /// Today's studio classes stay on a finished day: an evening class
+    /// after a morning lift, and Went/Missed for one already over.
+    var classes: ClassesModel? = nil
     /// A run or an activity can still follow a finished workout, at the
     /// foot of the done card.
     @ViewBuilder let quickStarts: QuickStarts
@@ -1752,6 +1759,10 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
                 // still to do.
                 if sync.plan != nil, DailyWorkoutAgenda.showsCombinedAgenda(sync.dailyWorkoutAgenda) {
                     DayWorkoutsView(sync: sync, onLogPlannedActivity: onLogActivity)
+                }
+
+                if let classes {
+                    TodayClassesSection(model: classes, today: sync.todayString)
                 }
 
                 TodayWeekSection(sync: sync, onOpenCalendar: onOpenCalendar, onOpenActivity: onOpenActivity)
