@@ -64,6 +64,12 @@ enum BrandPalette {
     static let fortText = fixed(0xDCE6F2)
     /// A planned day's tower, and the card's edge on a dark page.
     static let fortIdle = fixed(0x2C4362)
+    /// A story share card's ink over the member's photo (docs/plans/share-cards):
+    /// white with a soft shadow for dark photos, or `fortNavy` for bright ones.
+    /// Also the card's text on the navy background, where it keeps 4.5:1.
+    static let stickerWhite = fixed(0xFFFFFF)
+    /// The shadow under white ink, used at partial opacity.
+    static let stickerShadow = fixed(0x000000)
 
     /// Six categorical colors for telling things apart (group members,
     /// activity kinds), never for emphasis. Same OKLCH lightness and chroma at

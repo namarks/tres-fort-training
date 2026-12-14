@@ -428,6 +428,10 @@ struct RunRecorderView: View {
         case .finished:
             VStack(spacing: 12) {
                 notes
+                // A story card of the run just saved (share-cards P0).
+                if let run = model.run {
+                    ShareActivityButton(source: ShareCardSource(recordedRun: run), style: .recorder)
+                }
                 primary("Done", systemImage: "checkmark", id: "done") {
                     model.reset()
                     onClose()

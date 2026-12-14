@@ -94,6 +94,14 @@ final class ThemeAccessibilityTests: XCTestCase {
         }
     }
 
+    /// A share card without a photo is white ink on the icon's navy.
+    func testShareCardInkOnNavy() {
+        for style in styles {
+            XCTAssertGreaterThanOrEqual(contrast(BrandPalette.stickerWhite, BrandPalette.fortNavy, style), 4.5)
+            XCTAssertGreaterThanOrEqual(contrast(BrandPalette.fortOrange, BrandPalette.fortNavy, style), 3)
+        }
+    }
+
     func testLightAndDarkResolveDifferently() {
         XCTAssertNotEqual(luminance(Theme.bg, .light), luminance(Theme.bg, .dark))
         XCTAssertNotEqual(luminance(Theme.accent, .light), luminance(Theme.accent, .dark))

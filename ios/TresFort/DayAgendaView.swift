@@ -881,7 +881,8 @@ struct DayAgendaView: View {
                 }
             }
             let reportable = ReportableActivity(a)
-            if reportable != nil || recordedRunID != nil {
+            let shareable = ShareCard.canShare(a)
+            if reportable != nil || recordedRunID != nil || shareable {
                 HStack {
                     if let reportable {
                         Button {
@@ -896,6 +897,10 @@ struct DayAgendaView: View {
                         .accessibilityIdentifier("dayAgenda.reportProblem." + a.id)
                     }
                     Spacer(minLength: 0)
+                    // A story card of this activity (share-cards P0).
+                    if shareable {
+                        ShareActivityButton(source: ShareCardSource(activity: a, routeSegments: routeSegments))
+                    }
                     // Delete sits behind "…" so a stray tap can't reach it.
                     if let recordedRunID {
                         RecordedRunDeleteButton(recordingID: recordedRunID, delete: deleteRecordedRun)

@@ -146,3 +146,18 @@ name. Tokens it leaves out keep the shipped values.
 - SF Symbols and SF Pro are approximated with line icons and Inter where SF
   Pro isn't installed; Bebas Neue and JetBrains Mono come from
   `ios/TresFort/Fonts`.
+
+## Share cards
+
+`share-cards.mjs` draws proposals for the
+[share cards plan](../../docs/plans/share-cards/plan.md), not built, with
+fictional data and stand-in photos: 1080 × 1920 story images and the
+iPhone Share sheet. Round 1 has four directions (poster, map, stats
+sticker, plan card). Round 2 has the stats sticker in two layouts, the plan
+as a sticker for runs and lifting days, the tidied plan card, and the Share
+sheet with the link hint.
+
+```bash
+node design/mock-kit/share-cards.mjs --out /tmp/share             # round 1
+node design/mock-kit/share-cards.mjs --round 2 --out /tmp/share2  # round 2
+```
