@@ -59,8 +59,25 @@ with completed classes.
     moves and a cancelled one is removed on the next read. Classes are
     one-off entries on their dates and never change the weekly schedule.
     The class is stored on the server, so the web, Android and coach tools
-    see it; a one-off date has no time of day today, so this needs one
-    small migration.
+    can see it. Server half built: migration 0083 `planned_classes` (date,
+    time of day, length, sport, title, studio, went or missed), kept outside
+    the versioned plan tree so frequent calendar syncs don't bump the plan
+    version; `PUT /api/classes/calendar` reconciles one window of dates
+    (keyed by a digest of the calendar event, so its identifier stays on
+    the phone), `PUT /api/classes/:id/attendance`, `DELETE /api/classes/:id`
+    (stays removed through later syncs), and `classes_since` on
+    `/api/state`. iPhone half built for TestFlight only (App Store builds
+    leave it and the Calendar purpose string out): Profile → "Classes from
+    your calendar" asks for full Calendar access, lists studios and
+    calendars holding class-shaped events (class words such as yoga,
+    pilates, barre, spin) and an "Other class words" switch; the chosen
+    sources stay on the phone per account (`ClassMatching`, pure and unit
+    tested). Matching classes sync on launch, on return to the app and on
+    every calendar change. Today shows a Classes card (today's classes,
+    "Did you go?" Went or Missed once one ends, and the coming week), and
+    a class can be taken off the plan. Left: the booking check, a device
+    test on TestFlight, classes inside Today's day list and the week view,
+    then the web plan and the coach brief.
   - Gated on the owner's go-ahead for the new permission, its purpose text
     and any App Store privacy answer it changes. Design first: mocks of the
     setup and of a class row on Today, from the mock kit
@@ -115,10 +132,13 @@ with completed classes.
 
 ## Next step
 
-**Now (@agent):** P0's booking check (needs one real booking in each app,
-or the owner's help with one). Mocks of the calendar setup, a class on
-Today and the morning-after Went or Missed are in
-`design/mock-kit/screens/class-*.html`, waiting on the owner's review.
+**Now (@agent):** P0's booking check (one real booking in each app, or
+the owner's help with one) to tune the default matching, then classes in
+Today's day list and the week view. Owner approved the mocks in
+`design/mock-kit/screens/class-*.html` and chose to build P0 for
+TestFlight on 2026-12-13. **Owner:** go-ahead for migration 0083 and a
+Worker deploy, then a TestFlight build, and a device test of the setup
+with a real booking.
 **Owner:** send the outreach notes drafted in the 2026-12-13 thread to
 Mindbody API Support (Consumer API: may Tres Fort store visits and show
 them with other sources, and what does it cost) and to Momence (is there a

@@ -65,6 +65,10 @@
   <string>Très Fort connects to your Bluetooth heart rate monitor to record your heart rate while you run.</string>
   <key>NSMotionUsageDescription</key>
   <string>Très Fort reads your iPhone’s barometer while you run to measure how much you climbed.</string>
+  <!-- Classes from the calendar (docs/plans/classes-on-the-plan P0). The
+       App Store build removes this key until the feature ships there. -->
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Très Fort finds the studio classes you book, such as yoga or pilates, in your calendar and adds only those classes to your plan.</string>
   <key>UIBackgroundModes</key>
   <array>
     <string>location</string>
