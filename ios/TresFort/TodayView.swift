@@ -204,6 +204,9 @@ struct TodayView: View {
     var onPartnerOpenChange: ((Bool) -> Void)? = nil
     /// Shows the Activity tab, from this week's fort.
     var onOpenActivity: (() -> Void)? = nil
+    /// Studio classes from the calendar (classes-on-the-plan P0); nil where
+    /// they don't ship.
+    var classes: ClassesModel? = nil
     @State private var isLocallyMinimized = false
     /// The member chose Finish workout before every exercise was done. Shows
     /// the finish screen without changing the runner's own progress.
@@ -738,6 +741,9 @@ struct TodayView: View {
                         }
                         .todayCardShell()
                     }
+                    if let classes {
+                        TodayClassesSection(model: classes, today: sync.todayString)
+                    }
                     weekSection
                 }
                 .readableColumn()
@@ -751,6 +757,10 @@ struct TodayView: View {
         } else if sync.plan == nil && !sync.canCreateRoutine {
             PlanLoadRecoveryView(sync: sync)
         } else if sync.canChooseStarterWorkout && sync.canOfferWeekPlanning && !sync.todayIsCompleted {
+            // Scrolls once classes (or larger text) outgrow the screen, and
+            // stays centered while it fits.
+            GeometryReader { proxy in
+            ScrollView {
             VStack(spacing: 14) {
                 Text("Plan your week")
                     .font(.title2.weight(.bold)).foregroundStyle(Theme.text)
@@ -765,8 +775,17 @@ struct TodayView: View {
                 Button("Set up my coach") { auth.requestEntry(.coach) }
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("today.setUpCoach")
+                // A member who only books classes still sees them here.
+                if let classes {
+                    TodayClassesSection(model: classes, today: sync.todayString)
+                        .padding(.top, 10)
+                }
             }
             .padding(24)
+            .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .refreshable { await sync.load(); await classes?.sync() }
+            }
         } else if let other = otherDate {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -804,6 +823,9 @@ struct TodayView: View {
                         }
                         RecoveryCard(auth: auth)
                     }
+                    if let classes {
+                        TodayClassesSection(model: classes, today: sync.todayString)
+                    }
                     weekSection
                     if let error = sync.loadError {
                         Text(error).font(.footnote).foregroundStyle(Theme.danger)
@@ -812,7 +834,7 @@ struct TodayView: View {
                 .readableColumn()
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
-            .refreshable { await sync.load() }
+            .refreshable { await sync.load(); await classes?.sync() }
         } else if sync.todayIsCompleted {
             // Today's session is already COMPLETED. Show a done/recap
             // state with NO start and NO override: one session per
@@ -824,7 +846,8 @@ struct TodayView: View {
                             extras: todayExtras, isLogged: plannedActivityLogged,
                             onLogActivity: onLogPlannedActivity,
                             done: todayDone, onOpenDone: { doneEntry = $0 },
-                            daySwipe: TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay)) { somethingElse }
+                            daySwipe: TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay),
+                            classes: classes) { somethingElse }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -837,6 +860,9 @@ struct TodayView: View {
                         }
                         RecoveryCard(auth: auth)
                     }
+                    if let classes {
+                        TodayClassesSection(model: classes, today: sync.todayString)
+                    }
                     weekSection
                     if let error = sync.loadError {
                         Text(error).font(.footnote).foregroundStyle(Theme.danger)
@@ -845,7 +871,7 @@ struct TodayView: View {
                 .readableColumn()
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
-            .refreshable { await sync.load() }
+            .refreshable { await sync.load(); await classes?.sync() }
         }
     }
 
@@ -1587,6 +1613,9 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
     var onOpenDone: (ActivityHistory.Entry) -> Void = { _ in }
     /// Swiping the done card moves to other days, as on today's own card.
     let daySwipe: TodayDaySwipe
+    /// Today's studio classes stay on a finished day: an evening class
+    /// after a morning lift, and Went/Missed for one already over.
+    var classes: ClassesModel? = nil
     /// A run or an activity can still follow a finished workout, at the
     /// foot of the done card.
     @ViewBuilder let quickStarts: QuickStarts
@@ -1740,6 +1769,10 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
                     DayWorkoutsView(sync: sync, onLogPlannedActivity: onLogActivity)
                 }
 
+                if let classes {
+                    TodayClassesSection(model: classes, today: sync.todayString)
+                }
+
                 TodayWeekSection(sync: sync, onOpenCalendar: onOpenCalendar, onOpenActivity: onOpenActivity)
 
                 if let err = sync.loadError {
@@ -1749,7 +1782,7 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
             .readableColumn()
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
-        .refreshable { await sync.load() }
+        .refreshable { await sync.load(); await classes?.sync() }
         .sheet(item: $recordDate) { date in
             NavigationStack {
                 DayAgendaView(sync: sync, dateString: date.id)

@@ -169,6 +169,15 @@ provisioning profile (none, as in TestFlight and the App Store, means
 production). See
 `docs/plans/accountability-buddies/plan.md`.
 
+**Studio classes** (migration 0083, `src/services/plannedClasses.ts`,
+`src/routes/plannedClasses.ts`): yoga, pilates and other classes on a date
+at a time of day, outside the versioned plan tree. The iPhone matches them
+in its own calendar and sends one window at a time
+(`PUT /api/classes/calendar`); only matched events leave the phone, keyed
+by a digest of the calendar event. They ride `/api/state` on their own
+`classes_since` cursor with tombstones, and stay private to the member. See
+`docs/plans/classes-on-the-plan/plan.md`.
+
 **Two data classes, two consistency strategies** — this split is the core
 design and dictates how you mutate things:
 

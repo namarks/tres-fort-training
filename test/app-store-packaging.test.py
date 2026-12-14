@@ -115,6 +115,11 @@ class AppStorePackagingTests(unittest.TestCase):
         self.assertIn('barometer', info['NSMotionUsageDescription'])
         self.assertIn('NSMotionUsageDescription', text)
         self.assertIn('Remove run recorder location keys', text)
+        # Classes from the calendar stay in TestFlight: the App Store build
+        # removes the Calendar purpose string from the processed copy.
+        self.assertIn('studio classes you book', info['NSCalendarsFullAccessUsageDescription'])
+        self.assertIn('Remove calendar class key', text)
+        self.assertIn('Delete :NSCalendarsFullAccessUsageDescription', text)
         self.assertIn('Delete :${key}', text)
         self.assertIn('DEBUG APP_STORE_BUILD', text)
         self.assertNotIn('APP_STORE_IPHONE_ONLY', text)

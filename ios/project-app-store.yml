@@ -44,6 +44,15 @@ targets:
           for key in UIBackgroundModes NSLocationWhenInUseUsageDescription NSBluetoothAlwaysUsageDescription NSMotionUsageDescription; do
             /usr/libexec/PlistBuddy -c "Delete :${key}" "$plist" 2>/dev/null || true
           done
+      # Classes from the calendar (docs/plans/classes-on-the-plan P0) stay in
+      # TestFlight until the owner ships them, so the Calendar key does too.
+      - name: Remove calendar class key
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          plist="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+          /usr/libexec/PlistBuddy -c "Delete :NSCalendarsFullAccessUsageDescription" "$plist" 2>/dev/null || true
   TresFortWidgets:
     settings:
       base:
