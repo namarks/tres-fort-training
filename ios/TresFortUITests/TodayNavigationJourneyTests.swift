@@ -26,7 +26,7 @@ final class TodayNavigationJourneyTests: XCTestCase {
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
         XCTAssertTrue(element.isHittable); element.tap()
     }
-    /// The calendar link heads Today's Coming up list.
+    /// The calendar link closes Today's week card, under Coming up.
     private func openCalendar(in app: XCUIApplication) {
         tap(app.tabBars.buttons["Today"], in: app)
         tap(app.buttons["today.calendar"], in: app)
@@ -68,6 +68,7 @@ final class TodayNavigationJourneyTests: XCTestCase {
         let relative = app.staticTexts["today.otherDay.relative"]
         XCTAssertTrue(relative.waitForExistence(timeout: UITestWait.screen))
         XCTAssertEqual(relative.label, "Tomorrow")
+        XCTAssertFalse(app.navigationBars["Today"].exists, "The title names the day swiped to (P34)")
         XCTAssertFalse(app.buttons["dayChange.cancel"].exists,
                        "Swiping across Swap must not also activate that button")
         swipeDay(at: relative, later: false, in: app)
@@ -82,6 +83,7 @@ final class TodayNavigationJourneyTests: XCTestCase {
         tap(app.buttons["today.backToToday"], in: app)
         XCTAssertTrue(app.todayUpNext.waitForExistence(timeout: UITestWait.screen))
         XCTAssertFalse(relative.exists)
+        XCTAssertTrue(app.navigationBars["Today"].exists)
     }
 
     /// This week's fort opens the Activity tab, and the calendar sits with

@@ -118,8 +118,12 @@ private extension String {
 /// letter and date. Trained days are the only orange; planned days stand in
 /// a quiet blue, rest days stay low, and today's date is ringed. The count
 /// ("2 of 5 done") is in the section's heading. Tapping a day opens it.
+/// Since app-design-pass P34 it sits in the week's card, and the day Today's
+/// card is swiped to has its date filled in navy, as the title names it.
 struct WeekFortView: View {
     let days: [WeekFort.Day]
+    /// The day Today's card shows when it isn't today.
+    var viewedDate: String? = nil
     var onSelect: ((String) -> Void)? = nil
 
     private static let towerHeight: CGFloat = 28
@@ -138,19 +142,24 @@ struct WeekFortView: View {
 
     @ViewBuilder
     private func dayColumn(_ day: WeekFort.Day) -> some View {
+        let isViewed = !day.isToday && day.ymd == viewedDate
         let column = VStack(spacing: 4) {
             tower(day)
                 .frame(height: Self.towerHeight, alignment: .bottom)
             Text(WeekFort.weekdayLetter(day.ymd))
                 .font(Theme.mono(10, .bold))
-                .foregroundStyle(day.isToday ? Theme.signal : Theme.muted)
+                .foregroundStyle(day.isToday ? Theme.signal : isViewed ? Theme.accent : Theme.muted)
                 .lineLimit(1)
                 .padding(.top, 2)
             Text(WeekFort.dayNumber(day.ymd))
-                .font(.subheadline.weight(day.isToday ? .bold : .semibold).monospacedDigit())
-                .foregroundStyle(day.isToday ? Theme.signal : Theme.text)
+                .font(.subheadline.weight(day.isToday || isViewed ? .bold : .semibold).monospacedDigit())
+                .foregroundStyle(day.isToday ? Theme.signal : isViewed ? Theme.onAccent : Theme.text)
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(minWidth: Self.dateSize, minHeight: Self.dateSize)
+                .background {
+                    // The day the card is showing.
+                    if isViewed { Capsule().fill(Theme.accent) }
+                }
                 .overlay {
                     // Where you are in the week.
                     if day.isToday { Capsule().strokeBorder(Theme.signal, lineWidth: 2) }
@@ -168,11 +177,13 @@ struct WeekFortView: View {
                 .accessibilityShowsLargeContentViewer {
                     Label(WeekFort.dayAccessibilityLabel(day), systemImage: "calendar")
                 }
+                .accessibilityAddTraits(isViewed ? .isSelected : [])
                 .accessibilityIdentifier("today.week.\(day.ymd)")
         } else {
             column
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(WeekFort.dayAccessibilityLabel(day))
+                .accessibilityAddTraits(isViewed ? .isSelected : [])
         }
     }
 
