@@ -1443,6 +1443,7 @@ export async function deleteUserAccount(
 
   // Explicit cleanup also covers the owner's retained tombstone account.
   statements.push(
+    db.prepare('DELETE FROM buddy_pairs WHERE member_id=?1 OR buddy_id=?1').bind(userId),
     db.prepare('DELETE FROM route_record_participation WHERE user_id=?1').bind(userId),
     db.prepare('DELETE FROM route_record_groups WHERE shared_by=?1').bind(userId),
     db.prepare('DELETE FROM route_record_attempts WHERE user_id=?1').bind(userId),
@@ -2909,6 +2910,16 @@ export async function exportUserData(
     db.prepare('SELECT * FROM route_record_participation WHERE user_id=?1 ORDER BY course_id,group_id').bind(userId),
     db.prepare('SELECT * FROM route_record_checks WHERE user_id=?1 ORDER BY course_id').bind(userId),
     db.prepare('SELECT * FROM planned_classes WHERE user_id=?1 ORDER BY date,start_time,id').bind(userId),
+    // Include only the caller's decisions and outgoing messages. Never
+    // export a counterpart's contact details, schedule or notification log.
+    db.prepare(`SELECT id, CASE WHEN member_id=?1 THEN 'member' ELSE 'buddy' END AS role,
+      status, created_at, accepted_at, updated_at,
+      CASE WHEN member_id=?1 THEN missed END AS missed, CASE WHEN member_id=?1 THEN upcoming END AS upcoming,
+      CASE WHEN member_id=?1 THEN finished END AS finished, CASE WHEN member_id=?1 THEN names END AS names,
+      CASE WHEN member_id=?1 THEN hour END AS hour
+      FROM buddy_pairs WHERE member_id=?1 OR buddy_id=?1 ORDER BY created_at,id`).bind(userId),
+    db.prepare(`SELECT id,pair_id,day,kind,message,created_at FROM buddy_nudges
+      WHERE sender_id=?1 ORDER BY created_at,id`).bind(userId),
   ]);
   const rowsAt = (index: number): Record<string, unknown>[] =>
     projection[index]?.results ?? [];
@@ -3022,6 +3033,7 @@ export async function exportUserData(
       })),
     },
     group_memberships: memberships,
+    buddies: { pairs: rowsAt(39), sent: rowsAt(40) },
     group_safety: {
       blocks: rowsAt(16),
       sharing_restriction: rowsAt(17)[0] ?? null,
@@ -3175,8 +3187,10 @@ export async function setGroupMemberBlock(db: D1Database, userId: string, target
   const result = await db.prepare(`
     INSERT INTO group_member_blocks (blocker_id, blocked_id, created_at, active)
     SELECT ?1, ?2, ?3, 1
-     WHERE EXISTS (SELECT 1 FROM group_members a JOIN group_members b ON a.group_id = b.group_id
+     WHERE (EXISTS (SELECT 1 FROM group_members a JOIN group_members b ON a.group_id = b.group_id
                     WHERE a.user_id = ?1 AND b.user_id = ?2)
+       OR EXISTS (SELECT 1 FROM buddy_pairs WHERE status='active' AND
+          ((member_id=?1 AND buddy_id=?2) OR (member_id=?2 AND buddy_id=?1))))
        AND NOT EXISTS (SELECT 1 FROM account_deletion_intents WHERE user_id IN (?1, ?2))
     ON CONFLICT (blocker_id, blocked_id) DO UPDATE SET active = 1
   `).bind(userId, targetId, now()).run();
@@ -10675,6 +10689,8 @@ export {
   PLANNED_CLASS_LIMITS,
 } from './services/plannedClasses';
 export type { PlannedClassRow, CalendarClassSync, CalendarClassInput } from './services/plannedClasses';
+export { readBuddies, writeBuddy } from './services/buddies';
+export { deliverBuddyUpdates, runBuddyCron } from './services/buddyNotifications';
 export {
   countPushTokens,
   registerPushToken,

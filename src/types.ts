@@ -41,6 +41,8 @@ export interface Env {
    */
   APNS_KEY_ID?: string;
   APNS_PRIVATE_KEY?: string;
+  /** Separate opt-in for buddy pushes. In-app updates work without APNs. */
+  BUDDY_PUSH_ENABLED?: string;
   APP_JWT_SECRET: string;
   /** Base64-encoded 32-byte AES-GCM key; stored only as a Worker secret. */
   CREDENTIAL_ENCRYPTION_KEY?: string;

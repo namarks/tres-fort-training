@@ -71,6 +71,7 @@ const SEGMENT = '[^/]+';
  * Connecting intervals.icu or WHOOP goes through `/connect/*` below.
  */
 const WRITE_ROUTES: { method: string; path: RegExp }[] = [
+  { method: 'POST', path: /^\/api\/buddies$/ },
   // Activity → Routes: immutable courses, the member's own history checks,
   // and explicit group publication/participation. Group membership stays blocked.
   { method: 'POST', path: /^\/api\/route-records$/ },
@@ -586,6 +587,11 @@ async function forwardToApi(request: Request, env: GatewayEnv, url: URL, upstrea
   for (const name of FORWARDED_HEADERS) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
+  }
+  if (url.pathname === '/api/buddies') {
+    if (!headers.get('x-tresfort-account')) return json({ error: 'account_required' }, 400);
+    const zone = request.headers.get('x-device-tz');
+    if (zone) headers.set('x-device-tz', zone);
   }
   headers.set('authorization', `Bearer ${jwt}`);
   // Ask for the plan's superset and circuit groups, as the current app does.

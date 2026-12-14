@@ -1,3 +1,4 @@
+import type { BuddyAction, BuddyState } from '../../src/buddies';
 import type {
   ActivityRow,
   EnrichedTemplateExercise,
@@ -114,7 +115,8 @@ export function isVersionConflict(error: unknown): boolean {
 const WEB_HEADERS = { 'x-tres-fort-web': '1', accept: 'application/json' };
 
 export async function request<T>(method: string, path: string, body?: unknown, expectedAccountId?: string, signal?: AbortSignal): Promise<T> {
-  const headers = { ...WEB_HEADERS, ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+  const timezone = path === '/api/buddies' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+  const headers = { ...WEB_HEADERS, ...(timezone ? { 'x-device-tz': timezone } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     ...(expectedAccountId === undefined ? {} : { 'x-tresfort-account': expectedAccountId }) };
   const response = await fetch(path, {
     method,
@@ -140,6 +142,19 @@ export async function fetchMe(expectedAccountId?: string): Promise<Me> {
 }
 export const fetchState = (expectedAccountId?: string) => request<StateResponse>('GET', '/api/state', undefined, expectedAccountId);
 export const fetchExercises = () => getJson<CatalogExercise[]>('/api/exercises');
+
+/** An older Worker may return a missing route or an unrelated successful page. */
+export async function fetchBuddies(accountId: string, signal?: AbortSignal): Promise<BuddyState> {
+  const data = await request<BuddyState>('GET', '/api/buddies', undefined, accountId, signal);
+  if (!Array.isArray(data?.pairs) || !Array.isArray(data.candidates) || !Array.isArray(data.updates))
+    throw new Error('unreadable_buddies');
+  return data;
+}
+
+export async function saveBuddyAction(accountId: string, action: BuddyAction) {
+  const response = await request<{ ok: boolean }>('POST', '/api/buddies', action, accountId);
+  if (response?.ok !== true) throw new Error('unconfirmed_buddy_action');
+}
 
 export interface SessionFeedback {
   notes: string | null;

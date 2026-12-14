@@ -14,6 +14,9 @@ import { PROBLEM_REPORT_LIMITS, parseProblemReport, screenshotType } from '../pr
 import { submitProblemReport } from '../db';
 import { countPushTokens, registerPushToken, sendPushNotification, unregisterPushToken } from '../db';
 import { apnsConfig, isDeviceToken } from '../apns';
+import { isBuddyAction } from '../buddies';
+import { deliverBuddyUpdates, readBuddies, writeBuddy } from '../db';
+import { logUnexpectedError } from '../errors';
 import { garminStartAvailable } from '../garmin';
 import { planForCapabilities, readCapabilities } from '../exerciseGroupViews';
 import { isEffort, type Sample } from '../trainingLoad';
@@ -183,7 +186,7 @@ import { deriveStationLinkKey, STATION_LINK_KEY_VERSION } from '../stationLink';
 
 export const apiRoutes = new Hono<HonoEnv>();
 apiRoutes.use('*', requireAppJwt);
-for (const path of ['/groups', '/groups/*', '/me/group-safety', '/me/group-blocks/*', '/group-safety/*']) {
+for (const path of ['/buddies', '/groups', '/groups/*', '/me/group-safety', '/me/group-blocks/*', '/group-safety/*']) {
   apiRoutes.use(path, async (c, next) => {
     c.header('Cache-Control', 'no-store');
     await next();
@@ -906,7 +909,7 @@ async function assignCalendarSession(c: Context<HonoEnv>) {
     c.env.DB,
     userId,
     isRest ? 'skip_planned_session' : 'set_planned_session',
-    { date, slot, workout_id: b.workout_id },
+    { date, slot, workout_id: b.workout_id, attempt: result.session.attempt },
     result.session.id,
     c.get('appClient'),
   );
@@ -2339,6 +2342,24 @@ apiRoutes.post('/me/push/test', async (c) => {
     respectQuietHours: false,
     message: { alert: { title: 'Notifications are on', body: 'Tres Fort can reach this device.' } },
   });
+  return c.json(result);
+});
+
+apiRoutes.get('/buddies', async c => c.json(await readBuddies(c.env.DB, c.get('userId'))));
+
+apiRoutes.post('/buddies', async c => {
+  const parsed = await readMutationBody(c);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  if (!isBuddyAction(parsed.body)) return c.json({ error: 'invalid_buddy_action' }, 400);
+  const config = c.env.BUDDY_PUSH_ENABLED === 'true' ? apnsConfig(c.env) : null;
+  const result = await writeBuddy(c.env.DB, c.get('userId'), parsed.body, Date.now(), !!config);
+  if ('error' in result) return c.json({ error: result.error }, result.status);
+  // Delivery is separate from the committed request. A quiet device or a
+  // transient push failure must never turn an acknowledgement into a retry.
+  if (config) {
+    c.executionCtx.waitUntil(deliverBuddyUpdates(c.env.DB, { config }, parsed.body.id)
+      .catch(error => logUnexpectedError('http', error)));
+  }
   return c.json(result);
 });
 

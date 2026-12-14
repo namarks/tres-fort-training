@@ -361,9 +361,15 @@ partner training are not web features.
     and calculations expand on demand. Strength, Training load
     (`#analysis/load`) and Event share horizontal navigation. Older links
     still work. This replaces the original layouts described below.
-    Calendar encouragement, requests and replies are a separate follow-up
-    once [accountability buddies](../accountability-buddies/plan.md) P1–P3
-    provide pairing, alerts and replies.
+  - Desktop [accountability buddies](../accountability-buddies/plan.md)
+    (2026-12-14, repository only). The header places Buddies beside the
+    account menu and counts requests and messages that need an answer.
+    On the current date in Plan a member can ask for encouragement and reply.
+    Buddies (`#buddies`) handles invitations from shared groups, alerts,
+    weekly progress through today, encouragement and per-person sharing.
+    The two-account browser journey uses separate sessions and retries a
+    lost acknowledgement. Release requires migration 0084, the API Worker
+    and then the web Worker. External push delivery remains off by default.
   - Built first (owner, 2026-11-08: a scrollable Activity page beside the
     calendar): an Activity page (`#activity`, `web/src/ActivityPage.tsx`)
     that follows the iPhone Activity tab's one-page redesign

@@ -101,12 +101,26 @@ are merged, migration 0082 is applied, the API was deployed from main on
 TestFlight 89 (uploaded 2026-12-13) carries the Push Notifications
 entitlement. P0 closes once that test push arrives.
 
-**Then (@agent):** P1 (buddy requests), which is where the app first asks a
-member for notification permission, then P2 and P3. The owner picked this
-as a next focus in the December plan audit (2026-12-14). No production
-notification goes to anyone but the member who taps it until P1 ships.
+**Then (@agent):** Use the shared buddy endpoints for native pairing and
+permission recovery (P1), Today and Group cards (P2) and notification actions
+and replies (P3). Check the native experience with two accounts. Keep live
+buddy pushes off until the owner separately approves them.
 
 ## Notes / open questions
+
+- Desktop and shared API work for P1–P3 (2026-12-14, repository only) is
+  covered by local D1, stubbed APNs and two-account browser tests. The phases
+  stay open for native work. The desktop calendar shows today's ask, reply
+  and next alert time. Buddies handles requests, support and sharing.
+  A repeat request to one person has a 24-hour cooldown. A reply can be
+  sent through the following member day. The in-app feed works without
+  notification permission. There is no browser push subscription.
+- After separate release approval, apply `0084_buddies.sql` before the API
+  Worker (including its export, deletion and hourly paths), then release the
+  web Worker. Keep `BUDDY_PUSH_ENABLED` unset. Setting it to `true` with
+  configured APNs credentials enables external sends and requires explicit
+  production notification approval. Events created while off stay in-app.
+  Remove the flag to stop new sends. Keep the additive tables on rollback.
 
 - The mocks are in `design/mock-kit/screens/buddy-*.html` with fictional
   members. Options A and C were not chosen; A's phases are P0 to P2 here.
