@@ -13,7 +13,7 @@ reads is run-recorder P5(e) (historical maintainer record).
 | Door | Who | Auth |
 |---|---|---|
 | `GET /diagnostics/<lookup>` on the API Worker | the owner's Claude threads | `Authorization: Bearer $DIAGNOSTICS_TOKEN` |
-| **Diagnostics** tab of the web app (`#diagnostics`), reading `GET /api/me/diagnostics/<lookup>` | the owner, signed in | the owner's own app session |
+| **Account menu → Diagnostics** in the web app (`#diagnostics`), reading `GET /api/me/diagnostics/<lookup>` | the owner, signed in | the owner's own app session |
 
 - `DIAGNOSTICS_TOKEN` is a Worker secret of at least 32 characters
   (`openssl rand -base64 33`, then `wrangler secret put DIAGNOSTICS_TOKEN`).
@@ -88,13 +88,13 @@ that activity. `POST /api/me/problem-reports` (multipart; fields in
 The client id makes a retry the same report. A member can send 20 a day.
 Reports are exported with the member's account and deleted with it. Every
 read of a report writes an `audit_log` row naming the report and the member.
-There is no alert yet: check the reports lookup, or the Diagnostics tab.
+Check the reports lookup or open Diagnostics from the account menu. There is no alert yet.
 
 ## Members
 
-The owner's **Members** tab of the web app (`#members`), added 2026-11-13
-when the owner asked which version beta testers run and how they use the
-app. It reads `GET /api/me/diagnostics/members?days=1..365` (30) with the
+The owner can open **Account menu → Members** (`#members`) to see which
+version beta testers run and how they use the app. The page reads
+`GET /api/me/diagnostics/members?days=1..365` (30) with the
 owner's own app session only: the diagnostics token gets a 404, so other
 members' usage never reaches the owner's Claude threads. Every read writes a
 `diagnostics_read` audit row (`lookup: members`).

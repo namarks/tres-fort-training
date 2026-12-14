@@ -16,7 +16,7 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
     await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, `${what} fits the ${width}px viewport.`);
 
   await page.goto(`${origin}/#plan`);
-  await page.getByRole('heading', { name: 'Your plan', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
   // Next week's dates, as the page names them.
   const days = await page.evaluate(() => {
     const now = new Date();
@@ -59,7 +59,8 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   ]);
   assert.equal((await onDate('sat'))?.workout_id, tempo.id, 'It is on the date chosen.');
   assert.equal(state.plan.schedule.week.sat ?? null, null, 'One date does not change the repeating week.');
-  assert.match(await cell('sat').innerText(), /Tempo run/);
+  assert.match(await cell('sat').getAttribute('aria-label'), /Tempo run/);
+  await cell('sat').locator('[data-activity-icon="run"]').waitFor();
 
   // The same run on another date uses the saved workout instead of a copy.
   await cell('fri').click();
@@ -84,7 +85,10 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   await box.getByRole('radio', { name: /^Every Monday/ }).check();
   await box.getByLabel('Time · optional').fill('19:00');
   await box.getByRole('button', { name: 'Add to every Monday', exact: true }).click();
-  await page.getByRole('row', { name: 'Every week', exact: true }).getByText('Soccer', { exact: true }).waitFor();
+  const monday = page.getByRole('row', { name: 'Every week', exact: true })
+    .getByRole('gridcell', { name: 'Edit Monday', exact: true });
+  await monday.locator('[data-activity-icon="soccer"]').waitFor();
+  assert.match(await monday.getAttribute('title'), /Soccer/);
   state = await apiCall('GET', '/api/state');
   const soccer = state.plan.workouts.find(workout => workout.name === 'Soccer');
   assert(soccer && soccer.exercises.length === 0, 'An activity is a workout with no exercises.');
@@ -148,7 +152,7 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   await makeOnMonday();
   assert.equal(await box.getByRole('textbox', { name: 'What is it?', exact: true }).inputValue(), 'Yoga');
   await addToMonday.click();
-  await routine.getByText('Yoga', { exact: true }).waitFor();
+  await monday.locator('.calendar-icon-chip[title="Yoga"]').waitFor();
   state = await apiCall('GET', '/api/state');
   const yoga = await named(/^Yoga/);
   assert.equal(yoga.length, 1, 'Add again places the activity already saved.');
@@ -172,7 +176,7 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   await box.getByText(/“Lifting workout” is saved to Workouts and not placed yet/).waitFor();
   assert.equal(await box.locator('.add-exercises li').count(), 1, 'The exercises chosen are still there.');
   await addToMonday.click();
-  await routine.getByText('Lifting workout', { exact: true }).waitFor();
+  await monday.locator('.calendar-icon-chip[title="Lifting workout"]').waitFor();
   state = await apiCall('GET', '/api/state');
   const lifting = await named(/^Lifting workout/);
   assert.equal(lifting.length, 1, 'Add again places the lift already saved instead of making a numbered copy.');
@@ -182,7 +186,7 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
 
   // An event is the first step of a block, and nothing leaves the Block tab.
   await page.goto(`${origin}/#block`);
-  await page.getByRole('button', { name: 'Start a block', exact: true }).click();
+  await page.getByRole('button', { name: 'Build a program', exact: true }).click();
   const setup = page.locator('.block-setup');
   await setup.getByRole('radio', { name: /^An event or a date/ }).check();
   await setup.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -198,7 +202,7 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   await setup.getByLabel('When', { exact: true }).fill(eventDay);
   await setup.getByText(/^That is 5 weeks from /).waitFor();
   await setup.getByRole('button', { name: 'Continue', exact: true }).click();
-  await setup.getByRole('heading', { name: 'What does one week of it look like?', exact: true }).waitFor();
+  await setup.getByRole('heading', { name: 'Which workouts will change?', exact: true }).waitFor();
   assert.match(await setup.locator('.setup-lane.own').innerText(), /Strength A/);
   assert.match(await setup.locator('.setup-lane.beside').innerText(), /Soccer/);
   await setup.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -210,7 +214,7 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
     if (request.method() !== 'GET' && pathname.startsWith('/api/plan/')) writes.push(`${request.method()} ${pathname}`);
   });
   const before = (await apiCall('GET', '/api/state')).plan.version;
-  await setup.getByRole('button', { name: 'Start block', exact: true }).click();
+  await setup.getByRole('button', { name: 'Start program', exact: true }).click();
   await page.getByRole('heading', { name: 'Week by week', exact: true }).waitFor();
   assert.equal(new URL(page.url()).hash, '#block', 'Starting for an event stays on the Block tab.');
   assert.deepEqual(writes, ['PUT /api/plan/race', 'PUT /api/plan/program'], 'The event, then the block.');
@@ -230,10 +234,10 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
 
   // A rule changed on the running block fills the weeks from this one on, and waits for Save changes.
   await page.getByRole('textbox', { name: /^Strength A: reps added each week/ }).fill('2');
-  await page.getByText('Unsaved changes to your block.', { exact: true }).waitFor();
+  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor();
   assert.equal((await apiCall('GET', '/api/state')).plan.version, state.plan.version);
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
-  await page.getByText('Unsaved changes to your block.', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
   const changed = meta(await apiCall('GET', '/api/state')).program;
   assert.equal(changed.weeks[1].targets[bench.id].target_reps, bench.target_reps + 2);
   assert.equal(changed.weeks[4].targets[bench.id].target_reps, bench.target_reps + 6);
@@ -256,17 +260,17 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   assert.equal(await buildsBy.inputValue(), 'add:load');
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
-  await page.getByText('Unsaved changes to your block.', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
 
   // The block places its own workouts, so a date's "every week" choice can't take one.
   await page.goto(`${origin}/#plan`);
-  await page.getByRole('heading', { name: 'Your plan', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
   await cell('tue').dblclick();
   await box.getByRole('button', { name: 'My workouts', exact: true }).click();
   assert.equal(await box.getByRole('button', { name: /^Add to Tue, .*: Strength A$/ }).isDisabled(), false, 'One date can take a block workout.');
   await box.getByRole('radio', { name: /^Every Tuesday/ }).check();
   const blockOwned = box.getByRole('button', { name: 'Add to every Tuesday: Strength A', exact: true });
   assert.equal(await blockOwned.isDisabled(), true);
-  assert.match(await box.locator('li').filter({ hasText: 'Strength A' }).innerText(), /In your block/);
+  assert.match(await box.locator('li').filter({ hasText: 'Strength A' }).innerText(), /In your program/);
   assert.equal(await box.getByRole('button', { name: 'Add to every Tuesday: Soccer', exact: true }).isDisabled(), false);
 }

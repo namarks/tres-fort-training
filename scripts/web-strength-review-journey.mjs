@@ -39,15 +39,14 @@ async function seed(page, apiCall) {
   await finish(additional);
   const active = await makeSession(dates[2]);
   await log(active, { weight: 2000, reps: 100 });
-  // A narrow record is below a long history list: a DOM-visible target alone
-  // does not prove a source link actually brought its detail into view.
+  // Include older months so the history and source links cover different dates.
   for (const date of dates.slice(3)) {
     const older = await makeSession(date);
     await log(older, { exercise_id: 'ex_incline_db_curl', weight: 15, reps: 8 });
     await finish(older);
   }
   const me = await apiCall('GET', '/api/me');
-  return { primary, primarySet, additional, sourceSet, active, accountId: me.id, before: await apiCall('GET', '/api/state') };
+  return { previous, primary, primarySet, additional, sourceSet, active, accountId: me.id, before: await apiCall('GET', '/api/state') };
 }
 
 /** Real gateway/D1. Browsing and handoff links never mutate the logged sets. */
@@ -57,17 +56,17 @@ export async function strengthReviewJourney({ page, origin, apiCall, width }) {
   page.on('request', request => {
     if (!['GET', 'HEAD'].includes(request.method()) && new URL(request.url()).pathname.startsWith('/api/')) writes.push(request.url());
   });
-  await page.goto(`${origin}/#analysis`);
-  await page.getByRole('link', { name: 'Explore strength progress', exact: true }).waitFor();
-  assert.equal(await page.getByRole('heading', { name: 'Fitness, fatigue and form', exact: true }).count(), 0,
-    'Lifting-only overview leads to Strength without an empty endurance card.');
   let catalogAttempts = 0;
   await page.route('**/api/exercises', async route => {
     if (++catalogAttempts === 1) await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"synthetic_catalog_failure"}' });
     else await route.continue();
   });
   try {
-    await page.getByRole('link', { name: 'Explore strength progress', exact: true }).click();
+    await page.goto(`${origin}/#analysis`);
+    await page.getByRole('heading', { name: 'Progress', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Fitness, fatigue and form', exact: true }).count(), 0,
+      'Lifting-only overview leads to Strength without an empty endurance card.');
+    await page.getByRole('link', { name: 'Strength', exact: true }).click();
     await page.getByRole('heading', { name: 'Exercises could not load', exact: true }).waitFor();
     assert.equal(await page.locator('.strength-progress').count(), 0, 'An unavailable catalog never invents metric metadata.');
     await page.getByRole('button', { name: 'Retry exercises', exact: true }).click();
@@ -149,8 +148,65 @@ export async function strengthReviewJourney({ page, origin, apiCall, width }) {
   await page.goto(recordURL(origin, fixture.active.id));
   await record.getByText('In progress', { exact: true }).waitFor();
   assert.equal(await record.getByRole('link', { name: 'Correct sets in iPhone app', exact: true }).count(), 0);
-  assert.equal(writes.length, 0, 'Strength and correction handoff never send browser mutations.');
+  if (width >= 1000) await desktopReview(page, fixture);
+  assert.equal(writes.length, 0, 'Progress and record review never send browser mutations.');
   const { server_time: _beforeTime, ...before } = fixture.before;
   const { server_time: _afterTime, ...after } = await apiCall('GET', '/api/state');
   assert.deepEqual(after, before, 'Review leaves every saved set, session and plan unchanged.');
+}
+
+async function desktopReview(page, fixture) {
+  const training = page.getByRole('navigation', { name: 'Training', exact: true });
+  const shot = async name => {
+    if (!process.env.WEB_ONBOARDING_ARTIFACTS) return;
+    await page.screenshot({ path: path.join(process.env.WEB_ONBOARDING_ARTIFACTS, `${name}-${page.viewportSize().width}.png`) });
+  };
+  await training.getByRole('link', { name: 'Activity' }).click();
+  const row = page.locator(`[data-entry="workout:${fixture.additional.id}"]`);
+  await row.waitFor();
+  assert.equal(await page.locator('.activity-detail').count(), 0, 'History opens without selecting a session.');
+  const month = page.getByLabel('Month', { exact: true });
+  const current = await month.inputValue();
+  await month.selectOption({ index: 1 });
+  await row.waitFor({ state: 'detached' });
+  await month.selectOption(current);
+  await shot('activity');
+  await row.click();
+  const record = page.locator('.activity-detail');
+  await record.locator(`[data-record-set="${fixture.sourceSet}"]`).waitFor();
+  const index = page.getByRole('navigation', { name: 'Sessions in this view' });
+  const first = await index.getByRole('link').first().getAttribute('aria-current');
+  await page.keyboard.press(first ? 'ArrowDown' : 'ArrowUp');
+  await record.locator(`[data-record-set="${fixture.primarySet}"]`).waitFor();
+  await record.getByRole('button', { name: /Full record/ }).click();
+  await index.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await index.waitFor();
+  await page.keyboard.press('Escape');
+  await row.waitFor();
+  assert.equal(await month.inputValue(), current);
+  assert(await row.evaluate(element => element === document.activeElement), 'Return to the original history row.');
+
+  await training.getByRole('link', { name: 'Progress' }).click();
+  const bars = page.locator('.period-bars button');
+  await bars.last().waitFor();
+  for (const width of [1280, 1728]) {
+    await page.setViewportSize({ width, height: 960 });
+    const bounds = await page.locator('.progress-chart').boundingBox();
+    assert(Math.abs(bounds.x * 2 + bounds.width - width) < 2, 'Progress stays centered at desktop widths.');
+    await shot('progress');
+  }
+  await bars.last().press('ArrowLeft');
+  assert.equal(await bars.nth(-2).getAttribute('aria-pressed'), 'true');
+  const earlier = `#activity/${encodeURIComponent(`workout:${fixture.previous.id}`)}`;
+  await page.locator(`.progress-links a[href="${earlier}"]`).click();
+  await record.waitFor();
+  await page.goBack();
+  await bars.last().waitFor();
+  assert.equal(await bars.nth(-2).getAttribute('aria-pressed'), 'true', 'Back restores the reviewed week.');
+  await bars.nth(-2).press('ArrowRight');
+  const target = `#activity/${encodeURIComponent(`workout:${fixture.additional.id}`)}`;
+  assert.match(await page.locator(`.progress-links a[href="${target}"]`).innerText(), /Workout 2/);
+  await page.locator(`.progress-links a[href="${target}"]`).click();
+  await record.locator(`[data-record-set="${fixture.sourceSet}"]`).waitFor();
 }

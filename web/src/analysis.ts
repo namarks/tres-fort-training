@@ -19,13 +19,13 @@ import { FAMILIES, loggedLabel, mondayOf, totalSeconds, type Entry, type Family,
 
 // ---- ranges ---------------------------------------------------------------
 
-export type RangeKey = '4w' | '12w' | '6m' | '1y' | 'all';
-export const RANGE_KEYS: RangeKey[] = ['4w', '12w', '6m', '1y', 'all'];
-export const RANGE_LABELS: Record<RangeKey, string> = { '4w': '4W', '12w': '12W', '6m': '6M', '1y': '1Y', all: 'All' };
+export type RangeKey = '4w' | '8w' | '12w' | '6m' | '1y' | 'all';
+export const RANGE_KEYS: RangeKey[] = ['4w', '8w', '12w', '6m', '1y', 'all'];
+export const RANGE_LABELS: Record<RangeKey, string> = { '4w': '4W', '8w': '8W', '12w': '12W', '6m': '6M', '1y': '1Y', all: 'All' };
 export const RANGE_NAMES: Record<RangeKey, string> = {
-  '4w': '4 weeks', '12w': '12 weeks', '6m': '26 weeks', '1y': '52 weeks', all: 'all time',
+  '4w': '4 weeks', '8w': '8 weeks', '12w': '12 weeks', '6m': '26 weeks', '1y': '52 weeks', all: 'all time',
 };
-const RANGE_WEEKS: Record<Exclude<RangeKey, 'all'>, number> = { '4w': 4, '12w': 12, '6m': 26, '1y': 52 };
+const RANGE_WEEKS: Record<Exclude<RangeKey, 'all'>, number> = { '4w': 4, '8w': 8, '12w': 12, '6m': 26, '1y': 52 };
 
 export interface Range {
   key: RangeKey;
@@ -156,6 +156,10 @@ export interface Bucket {
   seconds: FamilySeconds;
   sessions: number;
   current: boolean;
+  entries: Entry[];
+  /** Missing scores remain unknown, even in a week with logged sessions. */
+  load: number | null;
+  estimated: number;
 }
 
 /** Longer ranges than this show months instead of weeks. */
@@ -185,9 +189,37 @@ export function buckets(entries: Entry[], range: Range): { unit: 'week' | 'month
       const inside = items.filter((e) => e.date >= start && e.date <= end);
       const seconds: FamilySeconds = {};
       for (const e of inside) if (e.seconds > 0) seconds[e.family] = (seconds[e.family] ?? 0) + e.seconds;
-      return { start, end, seconds, sessions: inside.length, current: end === range.to };
+      const scored = inside.filter(e => e.load !== null);
+      return {
+        start, end, seconds, sessions: inside.length, current: end === range.to, entries: inside,
+        load: scored.length ? scored.reduce((sum, e) => sum + e.load!, 0) : null,
+        estimated: scored.filter(e => e.loadEstimated).length,
+      };
     }),
   };
+}
+
+/** Use only the visible period. An unfinished empty week doesn't break a streak. */
+export function consistency(series: ReturnType<typeof buckets>): string {
+  const { unit, buckets } = series;
+  const active = buckets.filter(b => b.sessions > 0);
+  if (!active.length) return 'No sessions logged in this period.';
+  if (buckets.length === 1) return 'Your training this week';
+  if (unit === 'week' && buckets.length === active.length) {
+    const runs = buckets.map(b => b.entries.filter(e => e.category === 'runs').length);
+    if (runs[0] && runs.every(n => n === runs[0])) {
+      const times = runs[0] === 1 ? 'once' : runs[0] === 2 ? 'twice' : `${runs[0]} times`;
+      return `You ran ${times} a week for ${buckets.length} weeks.`;
+    }
+  }
+  const currentEmpty = buckets.at(-1)?.sessions === 0;
+  let consecutive = 0;
+  for (let i = buckets.length - (currentEmpty ? 2 : 1); i >= 0 && buckets[i]!.sessions > 0; i--) consecutive++;
+  if (consecutive >= 2) {
+    const ending = currentEmpty ? `, through last ${unit}` : '';
+    return `You trained ${consecutive} ${unit}s in a row${ending}.`;
+  }
+  return `You trained in ${active.length} of the last ${buckets.length} ${unit}s.`;
 }
 
 // ---- where the time went --------------------------------------------------

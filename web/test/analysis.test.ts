@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AnalysisPage, type AnalysisPageKey } from '../src/AnalysisPage';
+import { hashFor, viewFromHash } from '../src/App';
+import { localToday } from '../src/model';
 import type { StateResponse } from '../src/api';
 import type { Entry } from '../src/activity';
 import type { SetLogRow } from '../../src/types';
 import {
   buckets,
+  consistency,
   distanceKind,
   earliestDate,
   fitnessSeries,
@@ -226,5 +232,81 @@ describe('fitnessSeries', () => {
 
   it('labels form', () => {
     expect([12, 0, -20, -40].map(formLabel)).toEqual(['Fresh', 'Steady', 'Building', 'Heavy load']);
+  });
+});
+
+describe('Progress', () => {
+  it('reports runs only for a pattern repeated each week and distinguishes a gap from the unfinished week', () => {
+    const range = rangeFor('4w', TODAY, null);
+    const runs = ['2026-10-13', '2026-10-20', '2026-10-27', '2026-11-03'].flatMap(date =>
+      [entry('activity:am' + date, date), entry('activity:pm' + date, date)]);
+    expect(consistency(buckets(runs, range))).toBe('You ran twice a week for 4 weeks.');
+    expect(consistency(buckets(runs.slice(2), range))).toBe('You trained 3 weeks in a row.');
+    expect(consistency(buckets(runs.slice(0, -2), range))).toBe('You trained 3 weeks in a row, through last week.');
+    expect(consistency(buckets([runs[0]!, runs[6]!], range))).toBe('You trained in 2 of the last 4 weeks.');
+    expect(consistency(buckets([], range))).toBe('No sessions logged in this period.');
+    expect(rangeFor('8w', TODAY, null).from).toBe('2026-09-14');
+  });
+
+  it('keeps each session and distinguishes missing scores, a known zero and effort estimates', () => {
+    const entries = [
+      entry('activity:one', '2026-10-22', { load: null }),
+      entry('activity:two', '2026-10-30', { load: 0 }),
+      entry('activity:three', TODAY, { load: 20, loadEstimated: true }),
+      entry('activity:four', TODAY, { load: 30 }),
+    ];
+    const series = buckets(entries, rangeFor('4w', TODAY, null));
+    expect(series.buckets.map(b => b.load)).toEqual([null, null, 0, 50]);
+    expect(series.buckets.at(-1)?.entries).toEqual(entries.slice(2));
+    expect(series.buckets.at(-1)?.estimated).toBe(1);
+  });
+
+  const state = emptyState({ external_activities: [
+    { id: 'first/1', date: localToday(), kind: 'run', name: 'Morning', distance_m: 5000, moving_time_sec: 1800,
+      source_attribution: 'Garmin Test', deleted_at: null, effective_load: 24, load_method: 'effort', effort: 4 },
+    { id: 'second', date: localToday(), kind: 'ride', name: 'Evening', distance_m: 12000, moving_time_sec: 2100,
+      deleted_at: null, effective_load: null },
+  ] as StateResponse['external_activities'] });
+  const render = (page: AnalysisPageKey, input = state) => renderToStaticMarkup(createElement(AnalysisPage, {
+    state: input, page, section: null, busy: false, write: async () => false,
+    catalog: { kind: 'ready', exercises: [] }, retryCatalog: () => {},
+  }));
+
+  it('leads with consistency and one weekly chart, with exact links, sources and collapsed detail', () => {
+    const html = render('overview');
+    expect(html).toContain('<h1>Progress</h1>');
+    expect(html).toContain('You logged 1h 5m across 2 sessions');
+    expect(html).toContain('Training time by week');
+    expect(html).toContain('href="#activity/activity%3Afirst%2F1"');
+    expect(html).toContain('href="#activity/activity%3Asecond"');
+    expect(html).toContain('Includes sessions from Garmin Test');
+    expect(html).toContain('<details><summary>Highlights from the last 30 days</summary>');
+    expect(html).toContain('1 session was estimated from effort ratings.');
+    expect(html).not.toContain('Fitness, fatigue and form');
+    expect(html).not.toContain('analysis-side');
+    expect(render('overview', emptyState())).toContain('No sessions logged yet');
+  });
+
+  it('plots sessions when durations are missing and avoids an empty load chart', () => {
+    const untimed = emptyState({ external_activities: [
+      { id: 'walk', date: localToday(), kind: 'walk', name: 'Morning', deleted_at: null, effective_load: null },
+    ] as StateResponse['external_activities'] });
+    const overview = render('overview', untimed);
+    expect(overview).toContain('Sessions by week');
+    expect(overview).toContain('href="#activity/activity%3Awalk"');
+    expect(overview).not.toContain('Training time by week');
+    expect(render('load', untimed)).not.toContain('Training load by week');
+  });
+
+  it('keeps load explanations, estimates and fitness in the load tab', () => {
+    expect(hashFor(viewFromHash('#analysis/load'))).toBe('#analysis/load');
+    const html = render('load');
+    expect(html).toContain('Training load is available for 1 of 2 sessions.');
+    expect(html).toContain('Training load by week');
+    expect(html).toContain('24 (1 estimated)');
+    expect(html).toContain('Fitness, fatigue and form');
+    expect(html).toContain('Load from Garmin Test');
+    expect(html).toContain('#analysis/methodology/fitness');
+    expect(html).not.toContain('Compare periods');
   });
 });

@@ -178,7 +178,7 @@ describe('retained block programming', () => {
   it('permits version review, but blocks changed block/slot identities and unavailable workouts', () => {
     expect(blockDraftProblem(value(), program.id, workouts(slot({ target_weight: 145 })))).toBeNull();
     expect(blockDraftProblem(value(), null, workouts())).toMatch(/ended or replaced/);
-    expect(blockDraftProblem(value(), 'other-block', workouts())).toMatch(/different block/);
+    expect(blockDraftProblem(value(), 'other-block', workouts())).toMatch(/different program/);
     expect(blockDraftProblem(value(), program.id, workouts(slot({ exercise_id: 'db' })))).toMatch(/removed, replaced, regrouped/);
     expect(blockDraftProblem(value(), program.id, workouts(slot({ target_weight_unit: 'kg' })))).toMatch(/changed how its targets are measured/);
     expect(blockDraftProblem(value(), program.id, [])).toMatch(/workout.*no longer available/);
@@ -262,7 +262,7 @@ describe('retained block programming', () => {
   it('shows changed current/proposed values with workout and exercise labels', () => {
     const proposed = { ...programBody(program), name: 'Build', weeks: [{ ...program.weeks[0]!, targets: { s1: { target_weight: 145 } } }] };
     expect(blockComparison(programBody(program), proposed, workouts())).toEqual([
-      { key: 'Name', label: 'Name', current: 'Your block', proposed: 'Build' },
+      { key: 'Name', label: 'Name', current: 'Your program', proposed: 'Build' },
       { key: '[0,"s1","target_weight"]', label: 'Week 1 · Upper · Bench Press (exercise 1) · Load', current: '140 lb', proposed: '145 lb' },
     ]);
   });

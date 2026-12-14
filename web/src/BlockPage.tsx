@@ -36,7 +36,7 @@ import { WeekAdjustment } from './WeekAdjustmentPanel';
 import type { Catalog, Write } from './WorkoutEditor';
 
 /**
- * The Block tab of Plan: the one place a training block is started, shaped
+ * The Training program tab of Plan: the one place a training block is started, shaped
  * and ended (owner, 2026-11-16). A block holds its own workouts; what the
  * member does every week stays in the Schedule tab's top row and carries on
  * beside it. Starting one is three questions (owner, 2026-11-17).
@@ -62,16 +62,16 @@ export function BlockPage({ state, write, busy, accountId, catalog, miles, onEdi
 
   if (!plan) {
     return (
-      <main className="block-page">
+      <main className="training-frame block-page">
         <NoBlock onCreate={() => onEditWorkout(null)} />
       </main>
     );
   }
   return (
-    <main className="block-page">
+    <main className="training-frame block-page">
       {block.kind === 'unreadable' && (
         <div className="panel" role="alert">
-          <p>This browser's saved block draft could not be read. No change has been sent.</p>
+          <p>This browser's saved program draft could not be read. No change has been sent.</p>
           <button type="button" onClick={block.clear}>Discard unreadable draft</button>
         </div>
       )}
@@ -83,21 +83,42 @@ export function BlockPage({ state, write, busy, accountId, catalog, miles, onEdi
   );
 }
 
-/** No block yet: one way in. A member with no plan makes a workout first. */
+/** An example, never a suggested prescription or a draft in the member’s plan. */
 function NoBlock({ onStart, onCreate }: { onStart?: () => void; onCreate?: () => void }) {
+  const minutes = [20, 25, 30, 24];
+  const longest = Math.max(...minutes);
   return (
-    <section className="panel block-none" aria-labelledby="block-none-title">
-      <h1 id="block-none-title">No training block</h1>
-      <p>A block is a few weeks of training that build toward something: an event, or just a stretch of getting fitter. What you do every week carries on beside it.</p>
-      <ol className="block-none-steps">
-        <li>Say what it is for: an event date, or a number of weeks.</li>
-        <li>Lay out one week of it.</li>
-        <li>Pick how each workout builds, and the weeks fill in.</li>
-      </ol>
+    <section className="program-intro" aria-labelledby="block-none-title">
+      <header>
+        <h2 id="block-none-title">Plan how your workouts change each week.</h2>
+        <p className="muted">Train for an event or pick a number of weeks. Choose which workouts build up and which stay in your usual routine.</p>
+      </header>
+      <section className="panel program-example" aria-labelledby="program-example-title">
+        <div className="example-head">
+          <div>
+            <p className="kicker">Example · Four weeks</p>
+            <h3 id="program-example-title">Thursday run</h3>
+          </div>
+          <span className="muted">Add 5 minutes each week · Easier week 4</span>
+        </div>
+        <ol className="example-weeks">
+          {minutes.map((duration, index) => (
+            <li key={index}>
+              <span className="muted">Week {index + 1}</span>
+              <strong>{duration} min</strong>
+              <span className="example-track" aria-hidden="true">
+                <span style={{ width: `${100 * duration / longest}%` }} />
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="muted example-repeat">Tuesday core stays at 10 minutes every week.</p>
+      </section>
       <div className="form-actions">
         {onStart
-          ? <button type="button" className="primary" onClick={onStart}>Start a block</button>
+          ? <button type="button" className="primary" onClick={onStart}>Build a program</button>
           : <button type="button" className="primary" onClick={onCreate}>Create a workout first</button>}
+        <a href="#plan">Back to schedule</a>
       </div>
     </section>
   );
@@ -218,7 +239,7 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
       <header className="block-head">
         <div>
           <p className="kicker">{blockPosition(block, today)}</p>
-          <h1 id="block-title">{draft.name?.trim() || 'Your block'}</h1>
+          <h2 id="block-title">{draft.name?.trim() || 'Your program'}</h2>
           <p className="muted">
             {shortDate(draft.start)} to {shortDate(lastDay)} · {rows.length} {rows.length === 1 ? 'workout' : 'workouts'} a week
             {event ? ` · for ${event.name} on ${shortDate(event.date)}` : ''}
@@ -229,7 +250,7 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
           {block.dirty && <button type="button" className="primary" disabled={!block.canSave} onClick={block.save}>Save changes</button>}
           {block.dirty && <button type="button" className="ghost" disabled={busy} onClick={block.discard}>Discard</button>}
           <button type="button" className="ghost" aria-expanded={setup} onClick={() => setSetup(!setup)}>Change the setup</button>
-          <button type="button" className="ghost danger" aria-expanded={ending} disabled={busy || !!block.problem} onClick={() => setEnding(!ending)}>End block</button>
+          <button type="button" className="ghost danger" aria-expanded={ending} disabled={busy || !!block.problem} onClick={() => setEnding(!ending)}>End program</button>
         </div>
       </header>
       <BlockReview block={block} busy={busy} />
@@ -250,10 +271,10 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
           </label>
           <p className="muted fine">
             {draft.repeat
-              ? `After week ${draft.weeks.length} the block starts over, until you end it.`
+              ? `After week ${draft.weeks.length} the program starts over, until you end it.`
               : block.layered
-                ? `After ${shortDate(lastDay)}, what you do every week carries on by itself. To keep one of its weeks going instead, choose End block when you get there.`
-                : `After ${shortDate(lastDay)}, your every-week row takes over again.`}
+                ? `After ${shortDate(lastDay)}, your repeating week continues. To keep a week from the program, choose End program and select the week.`
+                : `After ${shortDate(lastDay)}, your repeating week resumes.`}
           </p>
           <div className="form-actions">
             <button type="button" className="ghost" onClick={() => setSetup(false)}>Done</button>
@@ -303,7 +324,7 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
                   rule={ruleOf(workout)} onRule={(rule) => setRule(workout, rule)} />
               ))}
               {rows.length === 0 && (
-                <tr><td colSpan={draft.weeks.length + 3} className="muted">This block has no workouts of its own yet. Choose Change the setup to add one.</td></tr>
+                <tr><td colSpan={draft.weeks.length + 3} className="muted">This program has no workouts yet. Choose Change the setup to add one.</td></tr>
               )}
             </tbody>
           </table>
@@ -311,8 +332,8 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
         {block.layered && (
           <p className="fine muted block-beside-line">
             {beside.length > 0
-              ? <>Beside this block every week: {listed(beside.map(({ workout, days }) => `${workout.name} (${daysLabel(days)})`))}. </>
-              : <>Nothing repeats every week beside this block yet. </>}
+              ? <>Also in your repeating week · {listed(beside.map(({ workout, days }) => `${workout.name} (${daysLabel(days)})`))}. </>
+              : <>No other workouts repeat each week. </>}
             <a href="#plan">Change in Schedule</a>
           </p>
         )}
@@ -332,7 +353,7 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
       )}
       {block.dirty && (
         <div className="block-savebar" role="status">
-          <span>Unsaved changes to your block.</span>
+          <span>Unsaved changes to your program.</span>
           <button type="button" className="primary" disabled={!block.canSave} onClick={block.save}>Save changes</button>
         </div>
       )}
@@ -420,7 +441,7 @@ function BlockRow({ block, workout, miles, busy, onTargets, rule, onRule }: {
         <tr className="block-days-row">
           <td colSpan={draft.weeks.length + 3}>
             <fieldset className="block-days" disabled={busy}>
-              <legend>{workout.name}: days in every week of the block</legend>
+              <legend>{workout.name}: days in every week of the program</legend>
               <div className="block-day-toggles">
                 {WEEKDAYS.map((day) => {
                   const on = days.includes(day);
@@ -436,12 +457,12 @@ function BlockRow({ block, workout, miles, busy, onTargets, rule, onRule }: {
                   );
                 })}
                 <button type="button" className="ghost small" onClick={() => setDaysOpen(false)}>Done</button>
-                <button type="button" className="ghost small danger" disabled={busy} aria-label={`Remove ${workout.name} from the block`}
-                  onClick={() => block.setDraft(removingFromBlock(draft, workout))}>Remove from block</button>
+                <button type="button" className="ghost small danger" disabled={busy} aria-label={`Remove ${workout.name} from the program`}
+                  onClick={() => block.setDraft(removingFromBlock(draft, workout))}>Remove from program</button>
               </div>
               {varies && <p className="fine muted">The weeks differ now. A change here puts it on the same days in all of them.</p>}
               {crowded.length > 0 && <p role="status" className="fine muted">{crowded.map((day) => WEEKDAY_LABELS[day]).join(', ')} already {crowded.length === 1 ? 'has' : 'have'} five workouts in some weeks, so this can’t go there in every week. Untick {crowded.length === 1 ? 'it' : 'them'} to change the other days.</p>}
-              {days.length === 1 && <p className="fine muted">To take it out of the block, choose Remove from block.</p>}
+              {days.length === 1 && <p className="fine muted">To take it out of the program, choose Remove from program.</p>}
             </fieldset>
           </td>
         </tr>
@@ -483,9 +504,9 @@ function AddToBlock({ block, state, busy }: { block: ActiveBlock; state: StateRe
   if (choices.length === 0) return null;
   return (
     <div className="block-add-row">
-      <label className="visually-hidden" htmlFor="block-add-workout">Add a workout to the block</label>
+      <label className="visually-hidden" htmlFor="block-add-workout">Add a workout to the program</label>
       <select id="block-add-workout" value={workoutId} disabled={busy} onChange={(e) => setWorkoutId(e.target.value)}>
-        <option value="">+ Add a workout to the block</option>
+        <option value="">+ Add a workout to the program</option>
         {choices.map((workout) => <option key={workout.id} value={workout.id}>{workout.name}</option>)}
       </select>
       {workoutId && everyWeek.length === 0 && (
@@ -498,10 +519,10 @@ function AddToBlock({ block, state, busy }: { block: ActiveBlock; state: StateRe
       )}
       {workoutId && (
         <button type="button" className="ghost small" disabled={busy || full}
-          onClick={() => { block.setDraft(addingToBlock(draft, workoutId, days)); setWorkoutId(''); }}>Add to block</button>
+          onClick={() => { block.setDraft(addingToBlock(draft, workoutId, days)); setWorkoutId(''); }}>Add to program</button>
       )}
       {workoutId && everyWeek.length > 0 && (
-        <p className="fine muted">It is in your every-week row on {daysLabel(everyWeek)}. It moves into the block on the same days when you save.</p>
+        <p className="fine muted">Saving moves this workout from your repeating week to the program on the same days ({daysLabel(everyWeek)}).</p>
       )}
       {full && <p className="fine problem">That day already has five workouts in one of the weeks.</p>}
     </div>
@@ -516,10 +537,10 @@ function SortBlock({ block, state, busy }: { block: ActiveBlock; state: StateRes
   const [picked, setPicked] = useState<string[]>(() => suggestedSorting(block.draft, plan.schedule, plan.workouts));
   return (
     <section className="panel block-sort" aria-labelledby="block-sort-title">
-      <h2 id="block-sort-title">Which workouts does this block train?</h2>
-      <p>Right now this block has its own copy of every day, so a change to your every-week row doesn’t reach its weeks. Tick the workouts the block trains. They become the block’s own and leave your every-week row; everything else carries on beside the block and follows your every-week row from then on.</p>
+      <h2 id="block-sort-title">Which workouts belong to this program?</h2>
+      <p>This program has its own schedule. Select the workouts you want to keep in the program. These leave your repeating week when you save. The other workouts follow your repeating week.</p>
       <fieldset className="block-picks" disabled={busy}>
-        <legend className="visually-hidden">Workouts in this block</legend>
+        <legend className="visually-hidden">Workouts in this program</legend>
         {inBlock.map((workout) => {
           const ticked = picked.includes(workout.id);
           return (
@@ -533,10 +554,10 @@ function SortBlock({ block, state, busy }: { block: ActiveBlock; state: StateRes
         })}
       </fieldset>
       <button type="button" disabled={busy || picked.length === 0 || !!block.problem || block.needsReview}
-        onClick={() => block.setDraft(sortingBlock(block.draft, picked, plan.workouts))}>Keep these as the block’s own</button>
+        onClick={() => block.setDraft(sortingBlock(block.draft, picked, plan.workouts))}>Keep selected workouts in the program</button>
       {inBlock.some((workout) => !picked.includes(workout.id)
         && block.draft.weeks.some((week) => workout.exercises.some((slot) => week.targets?.[slot.id] !== undefined))) && (
-        <p role="status" className="muted fine">An unticked workout goes back to its own targets every week; the week-by-week targets this block gave it are removed.</p>
+        <p role="status" className="muted fine">Unselected workouts lose their weekly program targets and return to their saved targets.</p>
       )}
       <p className="muted fine">Nothing is saved until you choose Save changes.</p>
     </section>
@@ -549,33 +570,33 @@ function EndBlock({ block, busy, onClose }: { block: ActiveBlock; busy: boolean;
   const weeks = block.saved.weeks.length;
   const [keep, setKeep] = useState(true);
   const [week, setWeek] = useState(block.thisWeek != null && block.thisWeek < weeks ? block.thisWeek : weeks - 1);
-  const name = block.saved.name?.trim() || 'this block';
+  const name = block.saved.name?.trim() || 'this program';
   return (
     <section className="panel block-ending" aria-labelledby="block-ending-title">
       <h2 id="block-ending-title">End {name}?</h2>
       <fieldset disabled={busy}>
-        <legend className="visually-hidden">What happens to the block’s workouts</legend>
+        <legend className="visually-hidden">What happens to the program’s workouts</legend>
         <label className="check">
           <input type="radio" name="block-ending" checked={keep} onChange={() => setKeep(true)} />
           <span>Keep week{' '}
             <select aria-label="Week to keep going" value={week} onChange={(e) => { setWeek(Number(e.target.value)); setKeep(true); }}>
               {block.saved.weeks.map((_, index) => <option key={index} value={index}>{index + 1}</option>)}
             </select>{' '}going every week
-            <small className="muted">Its workouts go into your every-week row on their days, with that week’s targets saved to each workout.</small></span>
+            <small className="muted">Its workouts join your repeating week on the same days. Each workout saves the targets from that week.</small></span>
         </label>
         <label className="check">
           <input type="radio" name="block-ending" checked={!keep} onChange={() => setKeep(false)} />
           <span>Just end it
             <small className="muted">{block.layered || Array.isArray(block.saved.workout_ids)
-              ? 'Only what you do every week is left. The block’s workouts stay in Workouts.'
-              : 'Your every-week row takes over again.'}</small></span>
+              ? 'Your repeating week continues. The program’s workouts stay in Workouts.'
+              : 'Your repeating week resumes.'}</small></span>
         </label>
       </fieldset>
       <p className="muted fine">Past workouts stay in your history either way.</p>
-      {block.dirty && <p role="alert" className="problem">Save or discard your block changes first.</p>}
+      {block.dirty && <p role="alert" className="problem">Save or discard your program changes first.</p>}
       <div className="form-actions">
         <button type="button" className="danger-fill" disabled={busy || block.dirty}
-          onClick={() => { void block.end(keep ? week : null).then((ok) => { if (ok) onClose(); }); }}>End block</button>
+          onClick={() => { void block.end(keep ? week : null).then((ok) => { if (ok) onClose(); }); }}>End program</button>
         <button type="button" className="ghost" onClick={onClose}>Cancel</button>
       </div>
     </section>

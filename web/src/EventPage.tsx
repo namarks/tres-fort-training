@@ -62,7 +62,7 @@ export function EventPage({ state, entries, today, miles, write, busy }: {
     <>
       <div className="analysis-head">
         <div>
-          <h1>Event</h1>
+          <h2>Event</h2>
           <p className="muted analysis-sub">Your goal event, and how your training is heading toward it</p>
         </div>
         {race && mode === 'view' && (
@@ -147,7 +147,7 @@ function EventAnalysis({ state, race, entries, today, miles }: {
           {goalPace && <div><dd>{goalPace}</dd><dt>Goal {kind === 'ride' ? 'speed' : 'pace'}</dt></div>}
           {estimate && <div><dd>{goalTimeText(estimate.seconds)}</dd><dt>Estimate from recent {KIND_SESSIONS[kind!]}s</dt></div>}
           {block && block.weekToday !== null && (
-            <div><dd>Week {block.weekToday + 1} of {block.weeks}</dd><dt>{block.name ?? 'Your block'}{block.label ? ` · ${block.label}` : ''}</dt></div>
+            <div><dd>Week {block.weekToday + 1} of {block.weeks}</dd><dt>{block.name ?? 'Your program'}{block.label ? ` · ${block.label}` : ''}</dt></div>
           )}
           {phase && <div><dd>{PHASE_LABELS[phase.phase]}</dd><dt>Training phase</dt></div>}
           {race.location && <div><dd>{race.location}</dd><dt>Where</dt></div>}
@@ -228,7 +228,7 @@ function EventAnalysis({ state, race, entries, today, miles }: {
         )}
       </section>
       <p className="muted analysis-caption">
-        Fitness and form are the same lines as on Overview, from each session’s training load. Form rises when you train less than usual, as you do in the last week or two before an event.{' '}
+        Fitness and form come from the <a href="#analysis/load">Training load</a> chart. Form rises when you train less than usual, as you do in the last week or two before an event.{' '}
         <a href={methodologyHref('fitness')}>How this is calculated</a>
       </p>
     </>
@@ -243,21 +243,22 @@ function PlanCard({ race, block, days }: {
   if (days < 0) return null;
   const lines: string[] = [];
   if (!block) {
-    lines.push('Your plan has no block of weeks, so the same week repeats until the event. A block (a build of weeks that each differ) can be laid out on the Plan tab in the iPhone app.');
+    lines.push('Your usual week repeats until the event. Create a training program to change targets week by week.');
   } else if (block.repeat) {
-    lines.push(`${block.name ?? 'Your block'} is a ${block.weeks}-week cycle that repeats${block.weekOnEvent !== null ? `; the event falls in its week ${block.weekOnEvent + 1}` : ''}.`);
+    lines.push(`${block.name ?? 'Your program'} is a ${block.weeks}-week cycle that repeats${block.weekOnEvent !== null ? `. The event falls in week ${block.weekOnEvent + 1}` : ''}.`);
   } else if (block.weekOnEvent !== null) {
-    lines.push(`${block.name ?? 'Your block'} runs ${shortDate(block.start)} to ${shortDate(block.end!)}; the event falls in its week ${block.weekOnEvent + 1} of ${block.weeks}.`);
+    lines.push(`${block.name ?? 'Your program'} runs ${shortDate(block.start)} to ${shortDate(block.end!)}. The event falls in week ${block.weekOnEvent + 1} of ${block.weeks}.`);
   } else if (block.end && block.end < race.date) {
     const gap = daysUntil(block.end, race.date);
-    lines.push(`${block.name ?? 'Your block'} ends ${shortDate(block.end)}, ${weeksText(gap)} before the event; after that your repeating week applies.`);
+    lines.push(`${block.name ?? 'Your program'} ends ${shortDate(block.end)}, ${weeksText(gap)} before the event. Your usual week resumes then.`);
   } else {
-    lines.push(`${block.name ?? 'Your block'} starts ${shortDate(block.start)}, after the event.`);
+    lines.push(`${block.name ?? 'Your program'} starts ${shortDate(block.start)}, after the event.`);
   }
   return (
     <section className="analysis-card" aria-labelledby="event-plan-title">
       <h2 id="event-plan-title">Your plan</h2>
       {lines.map((line) => <p key={line} className="event-line">{line}</p>)}
+      <a href="#block">{block ? 'Open training program' : 'Plan for this event'}</a>
     </section>
   );
 }

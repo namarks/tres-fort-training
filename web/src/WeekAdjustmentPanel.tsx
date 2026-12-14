@@ -35,8 +35,8 @@ export function WeekAdjustment({ block, index, workouts, onClose }: {
       <tbody>{preview.rows.map(row => <tr key={row.key}><th scope="row">{row.workout} · {row.exercise}</th>
         <td>{row.field}</td><td>{row.before} {row.unit}</td><td>{row.after} {row.unit}</td></tr>)}</tbody>
     </table></div> : valid ? <p>No lifting targets would change.</p> : null}
-    <div className="form-actions"><button type="button" className="primary" disabled={blocked} onClick={() => { block.setDraft(preview.program); onClose(); }}>Apply to block draft</button>
+    <div className="form-actions"><button type="button" className="primary" disabled={blocked} onClick={() => { block.setDraft(preview.program); onClose(); }}>Apply to program draft</button>
       <button type="button" className="ghost" onClick={onClose}>Cancel</button></div>
-    <p className="muted fine">Review the block, then save its changes.</p>
+    <p className="muted fine">Review the program, then save your changes.</p>
   </section>;
 }

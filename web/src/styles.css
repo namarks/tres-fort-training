@@ -239,15 +239,50 @@ p { margin: 0 0 0.75rem; }
 .no-account .google-button { border-color: var(--accent); }
 
 /* ---- shell ------------------------------------------------------------ */
-.topbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: 0.75rem 24px; border-bottom: 1px solid var(--line);
-}
-.brand { display: inline-flex; align-items: center; gap: 0.6rem; }
-.brand img { border-radius: 8px; border: 1px solid var(--line); }
+/* A single centered column aligns the main navigation with the training pages. */
+.shell .training-frame { width: 100%; max-width: 1280px; margin-inline: auto; padding-inline: clamp(16px, 4.4vw, 50px); }
+.topbar { background: var(--hero); color: var(--fort-text); border-bottom: 1px solid var(--hero-edge); }
+.topbar-inner { display: flex; align-items: center; min-height: 66px; gap: clamp(24px, 5vw, 60px); }
+.brand { display: inline-flex; align-items: center; gap: 0.6rem; white-space: nowrap; }
+.brand img { border-radius: 8px; }
 .brand .wordmark { font-size: 1.6rem; }
-.account { display: flex; align-items: center; gap: 1rem; min-width: 0; }
-.account .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views { display: flex; align-self: stretch; gap: clamp(18px, 3.6vw, 42px); }
+.views a {
+  display: inline-flex; align-items: center; padding: 3px 2px 0; min-height: 44px;
+  color: var(--fort-text); text-decoration: none; font-weight: 550; border-bottom: 3px solid transparent;
+}
+.views a:hover, .views a[aria-current] { color: white; }
+.views a[aria-current] { border-bottom-color: var(--signal-fill); }
+.views a:focus-visible, .account-toggle:focus-visible { outline-color: var(--fort-text); outline-offset: -2px; }
+
+.account { margin-left: auto; position: relative; }
+.account-toggle {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 10px;
+  border: 0; border-radius: 10px; background: transparent;
+}
+.account-toggle span {
+  display: grid; place-items: center; height: 34px; min-width: 34px; padding-inline: 4px;
+  border-radius: 24px; background: var(--hero-raised); font-size: 0.8125rem; font-weight: 650;
+}
+.account-toggle::after {
+  content: ""; display: block; width: 7px; height: 7px; margin-top: -3px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.account-toggle:is(:hover, [aria-expanded="true"], [aria-current]) { background: var(--hero-raised); }
+.account-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 3px; }
+.account-links {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: min(248px, 90vw);
+  padding: 8px; color: var(--text); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: 0 12px 32px rgb(0 0 0 / 18%); overflow-wrap: anywhere;
+}
+.account-links strong, .account-group { display: block; padding: 8px 12px; }
+.account-group { border-top: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
+.account-links a, .account-links button {
+  display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px; background: transparent;
+  color: var(--text); font-weight: 500; text-decoration: none; border: 0; border-radius: 8px;
+}
+.account-links a:hover, .account-links a[aria-current], .account-links button:hover { background: var(--surface-2); }
+.account-links button { color: var(--accent); }
 .ghost { background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.8rem; }
 .ghost:hover { border-color: var(--muted); }
 
@@ -390,24 +425,15 @@ p { margin: 0 0 0.75rem; }
 .group-head strong { color: var(--accent); font-weight: 650; }
 .group-block > .slots { border-left: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); padding-left: 0.75rem; }
 
-/* ---- Plan's own tabs -------------------------------------------------- */
-.plan-tabs { display: flex; gap: 1.5rem; padding: 0 max(24px, calc((100% - 1392px) / 2)); border-bottom: 1px solid var(--line); }
+/* ---- Local navigation and notices -------------------------------------- */
+.plan-tabs { display: flex; flex-wrap: wrap; gap: 0 1.5rem; border-bottom: 1px solid var(--line); }
 .plan-tabs a {
-  padding: 0.7rem 0.15rem 0.55rem; color: var(--muted); font-weight: 600; text-decoration: none;
+  display: inline-flex; align-items: center; min-height: 44px; padding: 3px 2px 0;
+  color: var(--muted); font-size: 0.875rem; font-weight: 600; text-decoration: none;
   border-bottom: 3px solid transparent; margin-bottom: -1px;
 }
-.plan-tabs a:hover { color: var(--text); }
-/* Orange marks where you are (DESIGN-SYSTEM.md), as the app's tab bar does. */
-.plan-tabs a[aria-current='page'] { color: var(--text); border-bottom-color: var(--signal-fill); }
-
-/* ---- views and notices ------------------------------------------------ */
-.views { display: flex; gap: 0.25rem; }
-.views a {
-  color: var(--muted); text-decoration: none; padding: 0.4rem 0.8rem; border-radius: 8px;
-  font-family: JetBrains, monospace; font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em;
-}
-.views a:hover { color: var(--text); }
-.views a[aria-current='page'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.plan-tabs a:hover, .plan-tabs a[aria-current='page'] { color: var(--text); }
+.plan-tabs a[aria-current='page'] { border-bottom-color: var(--signal-fill); }
 .notice {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   margin: 16px max(24px, calc((100% - 1392px) / 2)) 0; padding: 0.75rem 1rem; border-radius: 10px;
@@ -456,7 +482,6 @@ ul.problem { margin: 0.5rem 0; padding-left: 1.1rem; }
   display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px;
   padding: 24px; max-width: 1440px; margin: 0 auto;
 }
-.workout-list h1 { margin-bottom: 1rem; }
 .workout-list ul { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: 0.25rem; }
 .workout-list li { display: flex; align-items: center; gap: 0.35rem; }
 .workout-list li .workout-link { flex: 1; min-width: 0; }
@@ -532,26 +557,6 @@ input.short { width: 5.5rem; }
 .preview .steps { color: var(--text); }
 
 /* ---- activity --------------------------------------------------------- */
-.activity-page {
-  display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px;
-  padding: 24px; max-width: 1240px; margin: 0 auto;
-}
-.activity-main { min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-.activity-overview { min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-/* A wide window: this week and trends | history | the chosen record, so the
-   page uses the width instead of leaving it empty (owner, 2026-11-15). */
-@media (min-width: 1500px) {
-  .activity-page { max-width: 1880px; grid-template-columns: 400px minmax(0, 1fr) 440px; }
-  .activity-main { display: contents; }
-  .activity-overview {
-    position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow: auto;
-    scrollbar-width: thin; padding-bottom: 4px;
-  }
-  .activity-overview .highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .activity-overview .weeks-label { font-size: 0.6rem; }
-  .activity-main > .activity-section { min-width: 0; }
-}
-.activity-section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 0.6rem; }
 /* Family colors, as the app's Activity tab: strength navy, endurance orange,
    sports teal; on the hero card, the fort's colors. */
 .fam-strength { background: var(--accent); }
@@ -575,93 +580,10 @@ input.short { width: 5.5rem; }
 .week-stats div { display: flex; flex-direction: column-reverse; }
 .week-stats dd { margin: 0; font-family: JetBrains, monospace; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .week-stats dt { font-size: 0.72rem; font-weight: 500; color: var(--fort-label); }
-.week-bars { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
-.week-bars li { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
-.week-bar-track { height: 64px; display: flex; flex-direction: column; justify-content: flex-end; }
-.week-bar { display: flex; flex-direction: column; border-radius: 5px 5px 2px 2px; overflow: hidden; }
-.week-bar span { display: block; min-height: 3px; }
-.week-card .fam-strength { background: var(--fort-label); }
-.week-card .fam-endurance { background: var(--fort-orange); }
-.week-card .fam-sport { background: var(--fort-teal); }
-.week-bar.unknown { height: 8px; background: var(--fort-label); border-radius: 2px; }
-.week-bar.idle { height: 4px; background: var(--fort-idle); border-radius: 2px; }
-.week-bar.idle.today { background: var(--fort-orange-text); }
-.week-letter { text-align: center; font-size: 0.7rem; font-weight: 600; color: var(--fort-label); }
-.week-letter.today { color: var(--fort-orange-text); }
-.week-change { margin: 0; font-size: 0.875rem; font-weight: 500; color: #d6e2f0; }
-
-.highlights { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-.highlight {
-  text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
-  padding: 0.85rem 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; min-height: 112px;
-}
-.highlight:hover { border-color: var(--muted); }
-.highlight-title { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.highlight-value { font-family: JetBrains, monospace; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
-.highlight-detail { font-size: 0.8125rem; }
-
-.weeks-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1.1rem; }
-.weeks-caption { font-size: 0.8125rem; margin-bottom: 0.75rem; }
-.weeks-chart { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem; }
-.weeks-ticks {
-  height: 160px; display: flex; flex-direction: column; justify-content: space-between;
-  font-size: 0.7rem; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums;
-  transform: translateY(0.4em);
-}
-.weeks-bars {
-  list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px;
-}
-.weeks-bars li { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.weeks-track {
-  height: 160px; display: flex; flex-direction: column; justify-content: flex-end;
-  border-bottom: 1px solid var(--line);
-  background: repeating-linear-gradient(to top, transparent 0, transparent calc(50% - 1px), color-mix(in srgb, var(--line) 60%, transparent) calc(50% - 1px), color-mix(in srgb, var(--line) 60%, transparent) 50%);
-}
-.weeks-bar { display: flex; flex-direction: column; border-radius: 5px 5px 0 0; overflow: hidden; }
-.weeks-bar span { display: block; min-height: 2px; }
-.weeks-label { font-size: 0.7rem; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.weeks-label.current { color: var(--text); font-weight: 600; }
 .legend { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; gap: 1rem; font-size: 0.8125rem; color: var(--muted); }
 .legend li { display: inline-flex; align-items: center; gap: 0.35rem; }
 .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
-.filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.75rem; }
-.filters button {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0.25rem 0.8rem; font-size: 0.8125rem;
-}
-.filters button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-/* History: a sticky bar with the filters and a month jump, month headers
-   that stick under it with the month's totals, and a divider per week. */
-.history-toolbar {
-  position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 0.5rem 1rem; padding: 0.6rem 0; background: var(--bg); border-bottom: 1px solid var(--line);
-}
-.history-toolbar .filters { margin: 0; }
-.month-jump select { font-size: 0.8125rem; padding: 0.3rem 0.5rem; background: var(--surface); }
-.history-month { scroll-margin-top: var(--history-toolbar, 56px); }
-.month-head {
-  position: sticky; top: var(--history-toolbar, 56px); z-index: 2; margin: 0; padding: 0.7rem 0 0.5rem;
-  background: var(--bg); display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap;
-  font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text);
-}
-.month-totals { font-size: 0.75rem; font-weight: 500; letter-spacing: 0.02em; text-transform: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-.history-week + .history-week { margin-top: 0.9rem; }
-.week-divider {
-  display: flex; justify-content: space-between; gap: 1rem; margin: 0.35rem 0 0.45rem; padding-bottom: 0.25rem;
-  font-size: 0.75rem; color: var(--muted); border-bottom: 1px dashed var(--line); font-variant-numeric: tabular-nums;
-}
-.history-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.history-card {
-  width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
-  padding: 0.8rem 0.9rem; display: flex; align-items: stretch; gap: 1rem; min-height: 56px;
-}
-.history-card:hover { border-color: var(--muted); }
-.history-card[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-.history-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.3rem; }
-.history-card-kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; font-size: 0.75rem; color: var(--muted); }
-.history-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kind-mark { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
-.history-title { font-weight: 650; font-size: 1.02rem; overflow-wrap: anywhere; }
 .badges { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .badge {
   display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; font-weight: 600;
@@ -672,19 +594,6 @@ input.short { width: 5.5rem; }
 .badge.tier-all { background: var(--accent); color: var(--on-accent); }
 .badge.tier-recent { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .record-badges { list-style: none; margin: 0.6rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.card-stats { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin-top: 0.1rem; }
-.card-stat { display: flex; flex-direction: column; }
-.card-stat-value { font-family: JetBrains, monospace; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
-.card-stat-label { font-size: 0.7rem; color: var(--muted); }
-.card-exercises { display: grid; gap: 0.15rem; margin-top: 0.1rem; }
-.card-exercise { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.8125rem; }
-.card-exercise-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-exercise-sets { font-family: JetBrains, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
-.card-more, .card-note { font-size: 0.8125rem; }
-.card-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.route-thumb {
-  position: relative; flex: none; width: 168px; height: 112px; border-radius: 10px; background: var(--surface-2); overflow: hidden; align-self: center;
-}
 .route-thumb.loading { opacity: 0.6; }
 .route-thumb svg { display: block; width: 100%; height: 100%; }
 /* The map's route color is read from --signal (mapkit.ts accentColor). */
@@ -694,16 +603,9 @@ input.short { width: 5.5rem; }
 /* A still picture: clicks reach the card, which opens the full map. */
 .thumb-map { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 160ms ease-out; }
 .thumb-map.drawn { opacity: 1; }
-.back-to-top {
-  position: fixed; right: 24px; bottom: 24px; z-index: 4; background: var(--surface); color: var(--accent);
-  border: 1px solid var(--line); border-radius: 999px; padding: 0.5rem 0.95rem; font-weight: 600; font-size: 0.875rem;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
-}
-.back-to-top:hover { border-color: var(--accent); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .in-progress { color: var(--accent); font-weight: 600; font-family: inherit; font-size: 0.8125rem; }
 
-.activity-detail h2 { overflow-wrap: anywhere; }
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem 1rem; margin: 1rem 0; }
 .facts div { display: flex; flex-direction: column-reverse; }
 .facts dd { margin: 0; font-family: JetBrains, monospace; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
@@ -713,17 +615,9 @@ input.short { width: 5.5rem; }
 .set-lines li { display: flex; gap: 0.5rem; align-items: center; }
 .set-lines li.warmup { color: var(--muted); }
 
-@media (max-width: 1000px) {
-  .activity-page { grid-template-columns: 1fr; padding: 16px; }
-}
 @media (max-width: 640px) {
   .week-card { padding: 1rem; }
   .week-total-value { font-size: 3.2rem; }
-  .weeks-bars { gap: 4px; }
-  .weeks-label { font-size: 0.6rem; }
-  .history-card { flex-direction: column; }
-  .route-thumb { width: 100%; height: 140px; }
-  .back-to-top { right: 16px; bottom: 16px; }
 }
 
 @media (max-width: 1000px) {
@@ -732,11 +626,9 @@ input.short { width: 5.5rem; }
   .detail { position: static; max-height: none; }
 }
 @media (max-width: 640px) {
-  .topbar { padding: 0.75rem 16px; flex-wrap: wrap; }
-  .plan-tabs { padding: 0 16px; }
-  /* Wrap additional views instead of widening the phone's whole page. */
-  .views { order: 3; flex: 1 0 100%; flex-wrap: wrap; justify-content: space-between; }
-  .views a { padding: 0.4rem 0.5rem; letter-spacing: 0.02em; }
+  .topbar-inner { flex-wrap: wrap; gap: 0; padding-top: 6px; }
+  .views { order: 3; flex: 1 0 100%; flex-wrap: wrap; justify-content: space-around; }
+  .plan-tabs { column-gap: 0.875rem; }
   .slot-row { flex-direction: column; }
   .slot-row:has(> .choose) { flex-direction: row; justify-content: flex-start; }
   .group-head { flex-direction: column; }
@@ -749,22 +641,9 @@ input.short { width: 5.5rem; }
 }
 
 /* ---- analysis ---------------------------------------------------------- */
-.analysis-page {
-  display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 32px;
-  padding: 24px; max-width: 1440px; margin: 0 auto;
-}
-.analysis-side { position: sticky; top: 24px; align-self: start; display: flex; flex-direction: column; gap: 2px; }
-.analysis-side-label {
-  font-family: JetBrains, monospace; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
-  color: var(--muted); margin: 0.6rem 0 0.5rem 0.75rem;
-}
-.analysis-side a { color: var(--text); text-decoration: none; padding: 0.45rem 0.75rem; border-radius: 8px; }
-.analysis-side a:hover { background: var(--surface); }
-.analysis-side a[aria-current='page'] { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
 .analysis-main { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .analysis-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
 .analysis-sub { margin: 0.25rem 0 0; }
-.analysis-range { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
 .an-pills { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 2px; }
 .an-pills button { border: 0; background: transparent; border-radius: 999px; padding: 0.25rem 0.85rem; font-size: 0.8125rem; }
 .an-pills button:hover { color: var(--accent); }
@@ -920,11 +799,6 @@ input.short { width: 5.5rem; }
 .event-amount input { width: 6rem; }
 @media (max-width: 640px) { .event-card .event-countdown { font-size: 2.2rem; } .event-card .event-name { font-size: 1.6rem; } }
 
-@media (max-width: 1000px) {
-  .analysis-page { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
-  .analysis-side { position: static; flex-direction: row; flex-wrap: wrap; }
-  .analysis-side-label { display: none; }
-}
 @media (max-width: 640px) {
   .an-groups li { grid-template-columns: 96px minmax(0, 1fr) 110px; gap: 0.5rem; }
 }
@@ -943,7 +817,6 @@ input.short { width: 5.5rem; }
 /* ---- block designer (progressive-plans P4) ------------------------------ */
 .block-page { padding: 24px; max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 .block-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
-.block-head h1 { margin-bottom: 0.25rem; }
 .block-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .block-settings { align-items: center; }
 /* Positioned, so a visually hidden label inside scrolls with the table
@@ -981,8 +854,6 @@ input.short { width: 5.5rem; }
 .block-head .kicker { color: var(--signal); margin-bottom: 0.2rem; }
 /* The week table scrolls inside its own box, never the page. */
 .block-page > * { min-width: 0; max-width: 100%; }
-.block-none { max-width: 640px; }
-.block-none h1 { margin-bottom: 0.5rem; }
 .block-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 0.8125rem; }
 .block-table th, .block-table td { border-bottom: 1px solid var(--line); padding: 0.5rem 0.6rem; text-align: left; vertical-align: middle; }
 .block-table tbody tr:last-child > * { border-bottom: 0; }
@@ -1105,8 +976,6 @@ a.ghost { text-decoration: none; display: inline-block; }
 
 /* ---- plan page: one calendar of week rows ------------------------------ */
 .plan-page { max-width: 1840px; grid-template-columns: minmax(0, 1fr) 400px; }
-.plan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.plan-head h1 { margin-bottom: 0.25rem; }
 .kicker {
   font-family: JetBrains, monospace; font-size: 0.6875rem; text-transform: uppercase;
   letter-spacing: 0.08em; color: var(--muted); margin: 0;

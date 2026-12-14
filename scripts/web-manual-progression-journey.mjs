@@ -24,7 +24,7 @@ export async function manualProgressionJourney({ page, origin, apiCall, width = 
   await firstWeek.getByRole('button', { name: 'Make week lighter', exact: true }).click();
   const preview = page.getByRole('region', { name: 'Make week lighter', exact: true });
   await preview.waitFor();
-  assert.match(await preview.innerText(), /each time the block repeats/);
+  assert.match(await preview.innerText(), /each time the program repeats/);
   await preview.getByRole('spinbutton', { name: 'Fewer sets or rounds (%)', exact: true }).fill('50');
   await preview.getByRole('spinbutton', { name: 'Lighter load (%)', exact: true }).fill('10');
   assert.match(await preview.innerText(), /90 lb/);
@@ -32,12 +32,12 @@ export async function manualProgressionJourney({ page, origin, apiCall, width = 
   await preview.getByRole('button', { name: 'Cancel', exact: true }).click();
   await firstWeek.getByRole('button', { name: 'Make week lighter', exact: true }).click();
   await preview.getByRole('spinbutton', { name: 'Fewer sets or rounds (%)', exact: true }).fill('50');
-  await preview.getByRole('button', { name: 'Apply to block draft', exact: true }).click();
+  await preview.getByRole('button', { name: 'Apply to program draft', exact: true }).click();
   assert.equal((await apiCall('GET', '/api/state')).plan.version, state.plan.version, 'Applying preview only changes retained draft.');
   page.once('dialog', dialog => dialog.accept());
   await page.reload();
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
-  await page.getByText('Unsaved changes to your block.', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
   const after = await apiCall('GET', '/api/state');
   const afterProgram = JSON.parse(after.plan.meta).program;
   assert.equal(afterProgram.weeks[0].targets[slot.id].target_sets, 2);
@@ -54,10 +54,10 @@ export async function manualProgressionJourney({ page, origin, apiCall, width = 
   assert.equal(active?.status, 'in_progress', 'The refusal check requires a genuinely active session.');
   await firstWeek.locator('summary').click();
   await firstWeek.getByRole('button', { name: 'Make week lighter', exact: true }).click();
-  await preview.getByRole('button', { name: 'Apply to block draft', exact: true }).click();
+  await preview.getByRole('button', { name: 'Apply to program draft', exact: true }).click();
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
   await page.getByText('Finish or discard the in-progress workout before changing its week targets. Other weeks remain editable. Your unfinished changes are kept.', { exact: true }).waitFor();
-  assert(await page.getByText('Unsaved changes to your block.', { exact: true }).isVisible(), 'A refused write retains the reviewed draft.');
+  assert(await page.getByText('Unsaved changes to your program.', { exact: true }).isVisible(), 'A refused write retains the reviewed draft.');
   const refused = await apiCall('GET', '/api/state');
   assert.equal(refused.plan.version, after.plan.version, 'Refused target change creates no new plan version.');
   assert.deepEqual(JSON.parse(refused.plan.meta).program, afterProgram, 'Active targets remain unchanged.');

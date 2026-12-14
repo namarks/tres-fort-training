@@ -32,13 +32,13 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
   // With no block, the repeating week says only what it does.
   await page.goto(`${origin}/#plan`);
   await page.getByText('Fills every week below', { exact: true }).waitFor();
-  assert.equal(await page.getByText('Carries on beside your block', { exact: true }).count(), 0);
-  await page.getByRole('link', { name: 'Training block', exact: true }).click();
-  await page.getByRole('heading', { name: 'No training block', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Start a block', exact: true }).click();
+  assert.equal(await page.getByText('Alongside your program', { exact: true }).count(), 0);
+  await page.getByRole('link', { name: 'Explore training programs', exact: true }).click();
+  await page.getByRole('heading', { name: 'Plan how your workouts change each week.', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Build a program', exact: true }).click();
   const creation = page.locator('.block-setup');
   // Step 1: what it is for. With no event it is a number of weeks, and nothing leaves the Block tab.
-  await creation.getByRole('heading', { name: 'What is this block for?', exact: true }).waitFor();
+  await creation.getByRole('heading', { name: 'What are you training for?', exact: true }).waitFor();
   assert(await creation.getByRole('radio', { name: /^A set number of weeks/ }).isChecked());
   assert.equal(await page.getByRole('link', { name: 'Start one for an event', exact: true }).count(), 0, 'There is one way to start a block.');
   await creation.getByRole('textbox', { name: 'Name (optional)', exact: true }).fill('Spring build');
@@ -46,15 +46,15 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
   await fits('Step 1 of the block setup');
   await creation.getByRole('button', { name: 'Continue', exact: true }).click();
   // Step 2: one week. Main workouts start in the block; what sits beside them stays every week.
-  await creation.getByRole('heading', { name: 'What does one week of it look like?', exact: true }).waitFor();
+  await creation.getByRole('heading', { name: 'Which workouts will change?', exact: true }).waitFor();
   const own = creation.locator('.setup-lane.own'), besideLane = creation.locator('.setup-lane.beside');
   assert.match(await own.innerText(), /Strength A/);
   assert.match(await own.innerText(), /Tempo run/);
   assert.doesNotMatch(await own.innerText(), /Evening core/);
   assert.match(await besideLane.innerText(), /Evening core/);
   // A workout is added to a block day by type, without leaving the setup.
-  await creation.getByRole('button', { name: 'Add to the block on Saturday', exact: true }).click();
-  const adding = creation.getByRole('region', { name: 'Add to the block on Saturdays', exact: true });
+  await creation.getByRole('button', { name: 'Add to the program on Saturday', exact: true }).click();
+  const adding = creation.getByRole('region', { name: 'Add to the program on Saturdays', exact: true });
   await adding.getByRole('button', { name: 'Other', exact: true }).click();
   await adding.getByRole('textbox', { name: 'What is it?', exact: true }).fill('Hill walk');
   await adding.getByRole('button', { name: 'Add to Saturday', exact: true }).click();
@@ -75,7 +75,7 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
     const pathname = new URL(request.url()).pathname;
     if (request.method() !== 'GET' && pathname.startsWith('/api/plan/')) writes.push(`${request.method()} ${pathname}`);
   });
-  await creation.getByRole('button', { name: 'Start block', exact: true }).click();
+  await creation.getByRole('button', { name: 'Start program', exact: true }).click();
   await page.getByRole('heading', { name: 'Week by week', exact: true }).waitFor();
   assert.deepEqual(writes, ['PUT /api/plan/program'], 'The block and the week it leaves are one write.');
   let after = await apiCall('GET', '/api/state');
@@ -108,7 +108,7 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
 
   // Moving a block workout changes every week of the block and nothing else.
   await page.getByRole('button', { name: /^Strength A: days, Mon\./ }).click();
-  const days = page.getByRole('group', { name: 'Strength A: days in every week of the block', exact: true });
+  const days = page.getByRole('group', { name: 'Strength A: days in every week of the program', exact: true });
   await days.getByRole('checkbox', { name: 'Thursday', exact: true }).check();
   assert(await days.getByRole('checkbox', { name: 'Thursday', exact: true }).isChecked());
   // One week of the planned run asks for more.
@@ -121,7 +121,7 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
   await page.getByRole('button', { name: /^Tempo run, week 2: 25 min\./ }).waitFor();
   assert.equal((await apiCall('GET', '/api/state')).plan.version, after.plan.version, 'Nothing is saved until Save changes.');
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
-  await page.getByText('Unsaved changes to your block.', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
   after = await apiCall('GET', '/api/state');
   program = meta(after).program;
   for (const week of program.weeks) {
@@ -148,25 +148,25 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
 
   // The Schedule tab draws the two apart and sends block changes to the Block tab.
   await sections.getByRole('link', { name: 'Schedule', exact: true }).click();
-  await page.getByText('Carries on beside your block', { exact: true }).waitFor();
+  await page.getByText('Alongside your program', { exact: true }).waitFor();
   const strip = page.locator('.block-strip');
   assert.match(await strip.innerText(), /Spring build/);
   assert.match(await strip.innerText(), /Week 1 of 3/);
-  const blockDay = page.locator('.week-row.in-block').getByRole('gridcell', { name: /from your block: Strength A/ }).first();
+  const blockDay = page.locator('.week-row.in-block').getByRole('gridcell', { name: /from your program: Strength A/ }).first();
   await blockDay.waitFor();
   if (width > 640) assert((await page.locator('.week-row.in-block .chip.own').count()) > 0, 'Block workouts are marked on their dates.');
   await fits('The Schedule tab with a block');
-  await strip.getByRole('link', { name: 'Open the block', exact: true }).click();
+  await strip.getByRole('link', { name: 'Open the program', exact: true }).click();
   await page.getByRole('heading', { name: 'Week by week', exact: true }).waitFor();
 
   // Ending the block can keep one of its weeks going every week.
-  await page.getByRole('button', { name: 'End block', exact: true }).first().click();
+  await page.getByRole('button', { name: 'End program', exact: true }).first().click();
   const ending = page.getByRole('region', { name: 'End Spring build?', exact: true });
   await ending.getByRole('combobox', { name: 'Week to keep going', exact: true }).selectOption({ label: '2' });
   assert(await ending.getByRole('radio', { name: /^Keep week/ }).isChecked());
   await fits('The end-block choice');
-  await ending.getByRole('button', { name: 'End block', exact: true }).click();
-  await page.getByRole('heading', { name: 'No training block', exact: true }).waitFor();
+  await ending.getByRole('button', { name: 'End program', exact: true }).click();
+  await page.getByRole('heading', { name: 'Plan how your workouts change each week.', exact: true }).waitFor();
   const ended = await apiCall('GET', '/api/state');
   assert.equal(meta(ended).program, undefined);
   assert.equal(ended.plan.version, after.plan.version + 1, 'Ending is one plan version.');

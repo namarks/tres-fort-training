@@ -117,7 +117,7 @@ export function resolveBlockInputs(draft: ProgramBody, inputs: Record<string, st
 
 /** A retained week target may not silently change meaning after a slot swap. */
 export function blockDraftProblem(value: BlockDraft, programId: string | null, workouts: Workout[]): string | null {
-  if (value.programId !== programId) return 'This block was ended or replaced. Your draft is kept below, but cannot overwrite a different block.';
+  if (value.programId !== programId) return 'This program was ended or replaced. Your draft is kept below, but cannot overwrite a different program.';
   const live = new Set(workouts.filter(w => !w.archived_at && !w.one_time_date).map(w => w.id));
   const slots = blockSlotIdentities(workouts);
   for (const key of Object.keys(value.inputs ?? {})) {
@@ -126,7 +126,7 @@ export function blockDraftProblem(value: BlockDraft, programId: string | null, w
   }
   for (const week of value.draft.weeks) {
     if ([...Object.values(week.week), ...Object.values(week.extras ?? {}).flat()].some(id => id != null && !live.has(id))) {
-      return 'A workout in this draft is no longer available. Remove it from the draft before reviewing the latest block.';
+      return 'A workout in this draft is no longer available. Remove it from the draft before reviewing the latest program.';
     }
     if (Object.keys(week.targets ?? {}).some(id => !slots[id] || slots[id] !== value.identities[id])) {
       return 'An exercise with week-specific targets was removed, replaced, regrouped, or changed how its targets are measured. Discard this draft and review that exercise before programming it again.';
@@ -141,7 +141,7 @@ export function blockComparison(current: ProgramBody, proposed: ProgramBody, wor
   const slots = new Map(workouts.flatMap(w => w.exercises.map(s => [s.id, s] as const)));
   const describe = (body: ProgramBody) => {
     const rows = new Map<string, { label: string; value: string }>();
-    for (const [label, value] of [['Name', body.name || 'Your block'], ['Starts', body.start], ['Repeats', body.repeat ? 'Yes' : 'No'], ['Weeks', String(body.weeks.length)]]) rows.set(label!, { label: label!, value: value! });
+    for (const [label, value] of [['Name', body.name || 'Your program'], ['Starts', body.start], ['Repeats', body.repeat ? 'Yes' : 'No'], ['Weeks', String(body.weeks.length)]]) rows.set(label!, { label: label!, value: value! });
     body.weeks.forEach((week, i) => {
       const prefix = `Week ${i + 1}`;
       rows.set(`${prefix} label`, { label: `${prefix} label`, value: week.label || 'No label' });

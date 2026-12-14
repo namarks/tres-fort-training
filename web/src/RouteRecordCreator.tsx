@@ -28,7 +28,7 @@ export function RouteRecordCreator({ activityId, accountId, miles, onSignedOut, 
     });
     return () => { live = false; };
   }, [activityId, accountId, onSignedOut, suggestion]);
-  if (!evidence) return <main className="route-records-page"><a href="#routes">← Routes</a><h1>New segment</h1><p role={error ? 'alert' : 'status'}>{error ?? 'Loading your activity’s route…'}</p></main>;
+  if (!evidence) return <main className="route-records-page training-frame"><a href="#routes">← Routes</a><h1>New segment</h1><p role={error ? 'alert' : 'status'}>{error ?? 'Loading your activity’s route…'}</p></main>;
   return <Creator key={`${accountId}:${activityId}`} evidence={evidence} accountId={accountId} miles={miles} onSignedOut={onSignedOut} suggestion={suggestion} />;
 }
 
@@ -117,7 +117,7 @@ function Creator({ evidence, accountId, miles, onSignedOut, suggestion }: Omit<P
       } else setError('The save has not been confirmed. Retry to save this same segment safely. Your name and line are held until the save is confirmed.');
     } finally { if (alive.current) setBusy(false); }
   }
-  return <main className="route-records-page">
+  return <main className="route-records-page training-frame">
     <a href="#routes" ref={back}>← Routes</a>
     <div className="course-heading"><div><p className="lede">{evidence.sport === 'run' ? 'Running' : 'Cycling'}</p><h1>New segment</h1></div><span className="muted">From your recorded activity</span></div>
     <div className="course-editor">

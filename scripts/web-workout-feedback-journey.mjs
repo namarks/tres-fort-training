@@ -212,7 +212,10 @@ export async function workoutFeedbackJourney({ page, origin, apiCall, width, swi
   assert.deepEqual(ordered(state.sessions), ordered(beforeSwitch.sessions));
   await page.getByRole('button', { name: 'Load current account', exact: true }).click();
   await page.getByRole('heading', { name: 'Your account changed in another tab', exact: true }).waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  const accountLinks = page.getByRole('navigation', { name: 'Account', exact: true });
+  assert.deepEqual(await accountLinks.getByRole('link').allTextContents(), ['Settings', 'Members', 'Diagnostics']);
+  await accountLinks.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
   assert.equal(await page.getByText('Original account draft.', { exact: true }).count(), 0);
   await switchAccount('original'); await page.goto(recordURL(origin, primary)); await page.reload();
   await open(); assert.equal(await note.inputValue(), 'Latest saved reflection.');

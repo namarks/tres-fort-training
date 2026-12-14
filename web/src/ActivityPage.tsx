@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { fetchActivityRoute, fetchActivitySwim } from './api';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { addDays } from '../../src/calendarProjection';
+import { fetchActivityRoute, fetchActivitySwim, type StateActivity, type StateResponse } from './api';
 import { isEmptySwimView, swimView, type ActivitySwimResponse } from './swimDetail';
-import type { StateActivity, StateResponse } from './api';
 import type { CatalogExercise } from './editing';
+import { ActivityIcon } from './ActivityIcon';
 import { RouteMap } from './RouteMapView';
 import { drawRoute, loadMapKit, onMapKitFailure } from './mapkit';
 import { ActivityCharts } from './ActivityChartsView';
@@ -10,239 +11,283 @@ import { WorkoutFeedback, type WorkoutFeedbackActions } from './WorkoutFeedbackE
 import { selectedRecord, workoutCorrectionHref } from './workoutRecord';
 import { IPHONE_APP_URL } from './phonePlanning';
 import { methodologyHref } from './MethodologyPage';
+import { activityHref, shortDate } from './chartHelpers';
 import { chartableActivities } from './activityCharts';
 import { drawableSegments, routableActivityIds, routeOutline, type LatLon } from './routeMap';
-import { formatLongDate, LOAD_METHOD_LABELS, activityLoad, localToday, prefersMiles } from './model';
 import {
-  averageWeekSeconds,
-  buildHistory,
-  byMonth,
-  CATEGORY_LABELS,
-  changeText,
-  dayTitle,
-  FAMILIES,
-  FAMILY_LABELS,
-  findHighlights,
-  formatActivityDistance,
-  formatDuration,
-  formatPace,
-  HIGHLIGHT_WINDOW_DAYS,
-  loggedFacts,
-  loggedLabel,
-  presentCategories,
-  runPace,
-  sessionSets,
-  summarize,
-  totalSeconds,
-  weekRange,
-  whenText,
-  activitySeconds,
-  activityCardStats,
-  byWeek,
-  exerciseLines,
-  findRecords,
-  kindLabel,
-  mayHaveRoute,
-  totalsOf,
-  totalsText,
-  type Badge,
-  type CardStat,
-  type Category,
-  type Entry,
-  type Family,
-  type Summary,
+  formatClock, formatLongDate, formatMonth, LOAD_METHOD_LABELS, activityLoad, localToday, monthOf, prefersMiles, shiftMonth,
+} from './model';
+import {
+  activityCardStats, activitySeconds, buildHistory, byMonth, byWeek, CATEGORY_LABELS, dayTitle,
+  findRecords, formatActivityDistance, formatDuration, formatPace, kindLabel, loggedFacts, loggedLabel,
+  mayHaveRoute, mondayOf, presentCategories, sessionSets, summarize, totalsOf, totalsText, weekRange,
+  type Badge, type CardStat, type Category, type Entry,
 } from './activity';
+import './activityPage.css';
 
-const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-/**
- * Everything the member has done, on one scrolling page, as the iPhone app's
- * Activity tab shows it: this week, highlights, the last eight weeks and the
- * whole history, with the chosen session's record beside it.
- */
-export function ActivityPage({ state, catalog, initialKey = null, ...feedbackActions }: WorkoutFeedbackActions & {
+type ActivityProps = WorkoutFeedbackActions & {
   state: StateResponse;
   catalog: CatalogExercise[] | null;
-  /** A session to open first (from `#activity/<key>`, as the Analysis page links). */
+  /** The exact record from #activity/<key>. Plain #activity is always the history list. */
   initialKey?: string | null;
-}) {
+};
+
+export function ActivityPage({ state, catalog, initialKey = null, ...feedbackActions }: ActivityProps) {
   const today = useMemo(() => localToday(), []);
   const miles = useMemo(() => prefersMiles(), []);
   const entries = useMemo(() => buildHistory(state, today, miles), [state, today, miles]);
-  const summary = useMemo(() => summarize(entries, today), [entries, today]);
-  const loaded = useMemo(() => {
-    const modality = new Map((catalog ?? []).map((e) => [e.id, e.modality]));
-    return (id: string) => modality.get(id) !== 'timed';
-  }, [catalog]);
-  const highlights = useMemo(() => findHighlights(
-    entries, state.sets ?? [], new Map(state.sessions.map((s) => [s.id, s.date])), today, loaded,
-  ), [entries, state.sets, state.sessions, today, loaded]);
-  const names = useMemo(() => exerciseNames(state, catalog), [state, catalog]);
-  const records = useMemo(() => findRecords(
-    entries, state.sets, new Map(state.sessions.map((s) => [s.id, s.date])), loaded,
-    (id) => names.get(id) ?? 'Exercise',
-  ), [entries, state.sets, state.sessions, loaded, names]);
-  const [category, setCategory] = useState<Category | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string | null>(initialKey);
-  const detailRef = useRef<HTMLElement>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  useStickyOffset(toolbarRef);
+  const selected = selectedRecord(entries, initialKey);
+  const months = useMemo(() => byMonth(entries), [entries]);
   const categories = useMemo(() => presentCategories(entries), [entries]);
-  const months = useMemo(() => byMonth(entries, category), [entries, category]);
-  const selected = selectedRecord(entries, selectedKey);
+  const [month, setMonth] = useState(() => selected ? monthOf(selected.date) : months[0]?.id);
+  const [category, setCategory] = useState<Category | null>(null);
+  const index = Math.max(0, months.findIndex(m => m.id === month));
+  const current = months[index];
+  const visible = current?.entries.filter(e => !category || e.category === category) ?? [];
+  const names = useMemo(() => exerciseNames(state, catalog), [state, catalog]);
+  const records = useMemo(() => {
+    const modality = new Map((catalog ?? []).map(e => [e.id, e.modality]));
+    return findRecords(entries, state.sets, new Map(state.sessions.map(s => [s.id, s.date])),
+      id => modality.get(id) !== 'timed', id => names.get(id) ?? 'Exercise');
+  }, [entries, state.sets, state.sessions, catalog, names]);
+  const { streak } = useMemo(() => summarize(entries, today), [entries, today]);
+  const routeCache = useMemo<RouteCache>(() => new Map(), [feedbackActions.accountId]);
+  const list = useRef<HTMLElement>(null);
+  const returnTo = useRef<{ key: string; scroll: number } | null>(null);
 
-  // An exact record link opens its detail on one-column screens, even when
-  // the record is unavailable. A desktop keeps the chosen history card nearby.
+  // The hash owns selection, including browser Back. Keep the original place in the
+  // list even if the member reviews other sessions before returning.
   useEffect(() => {
-    if (!initialKey) return;
-    if (window.matchMedia('(max-width: 1000px)').matches) {
-      detailRef.current?.scrollIntoView({ block: 'start' });
-      return;
-    }
-    const card = [...document.querySelectorAll<HTMLElement>('[data-entry]')].find((node) => node.dataset.entry === initialKey);
-    card?.scrollIntoView({ block: 'center' });
+    const previous = returnTo.current;
+    if (initialKey !== null || !previous) return;
+    const row = list.current?.querySelectorAll<HTMLElement>('[data-entry]');
+    Array.from(row ?? []).find(el => el.dataset.entry === previous.key)?.focus({ preventScroll: true });
+    window.scrollTo(0, previous.scroll);
+    returnTo.current = null;
   }, [initialKey]);
 
-  function jumpTo(month: string) {
-    document.getElementById(`month-${month}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (initialKey !== null) {
+    // A direct link can open another month while this page is already mounted.
+    // Keep its review list in that month without disturbing the saved filter.
+    const siblings = selected && !visible.includes(selected)
+      ? months.find(m => m.id === monthOf(selected.date))?.entries ?? []
+      : selected ? visible : [];
+    return <RecordView selected={selected} siblings={siblings} state={state} miles={miles}
+      badges={records.get(initialKey) ?? []} names={names} feedbackActions={feedbackActions} />;
   }
 
-  function select(key: string) {
-    setSelectedKey(key);
-    // One column on narrow screens: bring the record into view.
-    if (window.matchMedia('(max-width: 1000px)').matches) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const monday = mondayOf(today);
+  function chooseMonth(id: string) {
+    setMonth(id);
+    list.current?.querySelector('select')?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }
-
   return (
-    <main className="activity-page">
-      <div className="activity-main">
-        {/* This week, highlights and the last eight weeks: the left column of
-            three on a wide window, above History otherwise. */}
-        <div className="activity-overview">
+    <main className="training-frame activity-page" ref={list}>
+      <div className="activity-spread">
         <h1>Activity</h1>
-        <WeekCard summary={summary} miles={miles} />
-
-        {(highlights.fastestRun || highlights.newBest || highlights.longestRun) && (
-          <section className="activity-section" aria-labelledby="highlights-title">
-            <div className="activity-section-head">
-              <h2 id="highlights-title">Highlights</h2>
-              <span className="muted">Last {HIGHLIGHT_WINDOW_DAYS} days · <a href={methodologyHref('records')}>How these are chosen</a></span>
+        <a className="activity-link activity-routes" href="#routes">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <circle cx="6" cy="5" r="2.5" /><circle cx="18" cy="19" r="2.5" />
+            <path d="M8.5 5H17a3.5 3.5 0 0 1 0 7H7a3.5 3.5 0 0 0 0 7h8.5" />
+          </svg>
+          Routes <Chevron />
+        </a>
+      </div>
+      {!current ? <p className="muted">Nothing here yet. Workouts you finish, runs you record and activities you log show up here.</p> : <>
+        <div className="activity-spread activity-controls">
+          {categories.length > 1 && (
+            <div className="activity-filters" role="group" aria-label="Activity type">
+              {[null, ...categories].map(c => <button type="button" key={c ?? 'all'} aria-pressed={category === c}
+                onClick={() => { setCategory(c); window.scrollTo(0, 0); }}>{c ? CATEGORY_LABELS[c] : 'All'}</button>)}
             </div>
-            <div className="highlights">
-              {highlights.fastestRun && (
-                <HighlightCard title="Fastest pace" value={runPace(highlights.fastestRun, miles)}
-                  detail={`${highlights.fastestRun.entry.title} · ${dayTitle(highlights.fastestRun.entry.date)}`}
-                  onOpen={() => select(highlights.fastestRun!.entry.key)} />
-              )}
-              {highlights.newBest && (
-                <HighlightCard title="New best"
-                  value={`${trim(highlights.newBest.weight)} ${highlights.newBest.unit} × ${highlights.newBest.reps}`}
-                  detail={`${names.get(highlights.newBest.exerciseId) ?? 'Exercise'} · up from ${trim(highlights.newBest.previousWeight)} ${highlights.newBest.previousUnit}`}
-                  onOpen={() => {
-                    const key = `workout:${highlights.newBest!.sessionId}`;
-                    if (entries.some((e) => e.key === key)) select(key);
-                  }} />
-              )}
-              {highlights.longestRun && (
-                <HighlightCard title="Longest run"
-                  value={formatActivityDistance(highlights.longestRun.meters, 'run', miles) ?? ''}
-                  detail={`${highlights.longestRun.entry.title} · ${dayTitle(highlights.longestRun.entry.date)}`}
-                  onOpen={() => select(highlights.longestRun!.entry.key)} />
-              )}
-            </div>
-          </section>
-        )}
-
-        {summary.weeks.some((w) => totalSeconds(w.seconds) > 0) && (
-          <section className="activity-section" aria-labelledby="weeks-title">
-            <div className="activity-section-head">
-              <h2 id="weeks-title">Last {summary.weeks.length} weeks</h2>
-            </div>
-            <WeeksChart summary={summary} />
-          </section>
-        )}
-
+          )}
+          <select aria-label="Month" value={current.id} onChange={event => chooseMonth(event.target.value)}>
+            {months.map(m => <option key={m.id} value={m.id}>{formatMonth(m.id)}</option>)}
+          </select>
         </div>
-
-        <section className="activity-section" aria-labelledby="history-title">
-          <div className="activity-section-head">
-            <h2 id="history-title">History</h2>
-            <span className="muted">{entries.length} {entries.length === 1 ? 'session' : 'sessions'}</span>
-          </div>
-          {entries.length === 0 ? (
-            <p className="muted">Nothing here yet. Workouts you finish, runs you record and activities you log show up here.</p>
-          ) : (
-            <>
-              <div className="history-toolbar" ref={toolbarRef}>
-                {categories.length > 1 && (
-                  <div className="filters" role="group" aria-label="Show">
-                    <button type="button" aria-pressed={category === null} onClick={() => setCategory(null)}>All</button>
-                    {categories.map((c) => (
-                      <button type="button" key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>{CATEGORY_LABELS[c]}</button>
-                    ))}
-                  </div>
-                )}
-                {months.length > 1 && (
-                  <label className="month-jump">
-                    <span className="visually-hidden">Jump to month</span>
-                    <select value="" onChange={(event) => jumpTo(event.target.value)} aria-label="Jump to month">
-                      <option value="" disabled>Jump to month</option>
-                      {months.map((m) => <option key={m.id} value={m.id}>{monthTitle(m.id)} ({m.entries.length})</option>)}
-                    </select>
-                  </label>
+        <div className="activity-log" aria-label="History" role="region">
+          {byWeek(visible).map(week => (
+            <section key={week.start}>
+              <div className="activity-spread activity-week">
+                <h2>{weekHeading(week.start, current.id, monday)}</h2>
+                <span className="muted">{weekSummary(week.entries, miles)}</span>
+                {week.start === monday && streak > 0 && !category && (
+                  <a href="#analysis" className="activity-link">{streak}-week streak <span aria-hidden="true">↗</span></a>
                 )}
               </div>
-              {months.map((month) => (
-                <section key={month.id} className="history-month" id={`month-${month.id}`} aria-label={monthTitle(month.id)}>
-                  <h3 className="month-head">
-                    <span>{monthTitle(month.id)}</span>
-                    <span className="month-totals">{totalsText(totalsOf(month.entries), miles)}</span>
-                  </h3>
-                  {byWeek(month.entries).map((week) => (
-                    <div key={week.start} className="history-week">
-                      <p className="week-divider">
-                        <span>Week of {shortDate(week.start)}</span>
-                        <span>{totalsText(totalsOf(week.entries), miles)}</span>
-                      </p>
-                      <ul className="history-cards">
-                        {week.entries.map((entry) => (
-                          <li key={entry.key} data-entry={entry.key}>
-                            <HistoryCard entry={entry} state={state} today={today} miles={miles} names={names}
-                              badges={records.get(entry.key) ?? []}
-                              selected={entry.key === selected?.key} onSelect={() => select(entry.key)} />
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </section>
-              ))}
-              <BackToTop />
-            </>
-          )}
-        </section>
-      </div>
-
-      <aside className="detail activity-detail" ref={detailRef} aria-labelledby="record-title">
-        {selected
-          ? <EntryRecord key={selected.key} entry={selected} state={state} today={today} miles={miles} names={names}
-              badges={records.get(selected.key) ?? []} feedbackActions={feedbackActions} />
-          : selectedKey !== null ? <><h2 id="record-title">Record unavailable</h2>
-            <p>This record is no longer available. Choose a session from History to open its exact record.</p></>
-          : <p className="muted" id="record-title">Choose a session to see its record.</p>}
-      </aside>
+              <ul className="activity-rows">
+                {week.entries.map(entry => (
+                  <li key={entry.key}>
+                    <a className="activity-row" href={activityHref(entry)} data-entry={entry.key}
+                      onClick={event => {
+                        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                          returnTo.current = { key: entry.key, scroll: window.scrollY };
+                      }}>
+                      <HistoryRow entry={entry} state={state} miles={miles} badges={records.get(entry.key) ?? []} routeCache={routeCache} />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {!visible.length && category && <div className="activity-spread activity-empty">
+            <span>No {category === 'other' ? 'other activities' : CATEGORY_LABELS[category].toLowerCase()} in {formatMonth(current.id)}.</span>
+            <button type="button" className="activity-link" onClick={() => setCategory(null)}>Show all activities</button>
+          </div>}
+        </div>
+        <div className="activity-spread activity-footer">
+          {months[index + 1] && <button type="button" className="activity-link" onClick={() => chooseMonth(months[index + 1]!.id)}>
+            ← {formatMonth(months[index + 1]!.id)}
+          </button>}
+          {visible.length > 0 && <small className="muted">{formatMonth(current.id)} · {totalsText(totalsOf(visible), miles)}</small>}
+          {index > 0 ? <button type="button" className="activity-link" onClick={() => chooseMonth(months[index - 1]!.id)}>
+            {formatMonth(months[index - 1]!.id)} →
+          </button> : <a className="activity-link" href="#analysis">View trends →</a>}
+        </div>
+      </>}
     </main>
   );
 }
 
-function trim(value: number): string {
-  return String(Math.round(value * 100) / 100);
+function Chevron() {
+  return <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true">
+    <path d="M6 3l5 5-5 5" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
 }
 
-function monthTitle(id: string): string {
-  const [y, m] = id.split('-').map(Number) as [number, number];
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+/** A week split across two months only totals the dates shown on this page. */
+function weekHeading(start: string, month: string, monday: string) {
+  const end = addDays(start, 6);
+  if (monthOf(start) !== month) return weekRange(`${month}-01`, end);
+  if (monthOf(end) !== month) return weekRange(start, addDays(`${shiftMonth(month, 1)}-01`, -1));
+  if (start === monday) return 'This week';
+  if (start === addDays(monday, -7)) return 'Last week';
+  return `Week of ${shortDate(start)}`;
+}
+
+function weekSummary(entries: Entry[], miles: boolean) {
+  const totals = totalsOf(entries);
+  if (!entries.every(e => e.category === 'runs')) return totalsText(totals, miles);
+  return [`${entries.length} ${entries.length === 1 ? 'run' : 'runs'}`,
+    formatActivityDistance(totals.runMeters, 'run', miles),
+    totals.seconds > 0 && formatDuration(totals.seconds)].filter(Boolean).join(' · ');
+}
+
+function HistoryRow({ entry, state, miles, badges, routeCache }: {
+  entry: Entry; state: StateResponse; miles: boolean; badges: Badge[]; routeCache: RouteCache;
+}) {
+  const activity = entry.kind === 'activity' ? state.external_activities.find(a => a.id === entry.id) : undefined;
+  const logged = entry.kind === 'logged' ? state.activities?.find(a => a.id === entry.id) : undefined;
+  const kind = kindLabel(entry);
+  const stats = activity ? activityCardStats(activity, miles) : logged ? loggedFacts(logged) : workoutStats(entry, state);
+  const icon = entry.category === 'rides' ? 'ride' : entry.category === 'runs' ? 'run'
+    : entry.family === 'strength' ? 'strength' : 'other';
+  return <>
+    <span className="activity-preview">
+      <ActivityIcon kind={icon} />
+      {activity && mayHaveRoute(activity) && <RouteThumb activityId={activity.id} family={entry.family} routeCache={routeCache} />}
+    </span>
+    <span className="activity-label">
+      <strong>{entry.title}</strong>
+      <span className="muted">{dayTitle(entry.date)}{entry.title !== kind && ` · ${kind}`}
+        {entry.attribution && ` · ${entry.attribution}`}</span>
+      {entry.inProgress && <span className="in-progress">In progress</span>}
+      <Badges badges={badges} />
+    </span>
+    <span className="activity-stats">
+      {stats.slice(0, 3).map(stat => <span key={stat.label}>
+        <b>{stat.value}</b><small>{stat.label}</small>
+      </span>)}
+    </span>
+    <Chevron />
+  </>;
+}
+
+function workoutStats(entry: Entry, state: StateResponse): CardStat[] {
+  const working = state.sets?.filter(set => set.session_id === entry.id && set.deleted_at === null && !set.is_warmup) ?? [];
+  const stats: CardStat[] = [];
+  if (entry.seconds > 0) stats.push({ label: 'Time', value: formatClock(entry.seconds) });
+  stats.push({ label: 'Working sets', value: String(working.length) });
+  if (working.length) stats.push({ label: 'Exercises', value: String(new Set(working.map(set => set.exercise_id)).size) });
+  return stats;
+}
+
+function RecordView({ selected, siblings, ...props }: {
+  selected: Entry | null; siblings: Entry[]; state: StateResponse; miles: boolean; badges: Badge[];
+  names: Map<string, string>; feedbackActions: WorkoutFeedbackActions;
+}) {
+  const [full, setFull] = useState(false);
+  const showList = siblings.length > 1 && !full;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const active = useRef<HTMLAnchorElement>(null);
+  const back = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const current = active.current;
+    const rail = current?.parentElement;
+    if (current && rail) {
+      if (current.offsetTop < rail.scrollTop) rail.scrollTop = current.offsetTop;
+      else if (current.offsetTop + current.offsetHeight > rail.scrollTop + rail.clientHeight)
+        rail.scrollTop = current.offsetTop + current.offsetHeight - rail.clientHeight;
+    }
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [selected?.key, full]);
+
+  function review(event: KeyboardEvent<HTMLElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+    const target = event.target as Element;
+    if (target.closest('input,select,textarea,form,[contenteditable],.route-map') || event.currentTarget.querySelector('.workout-feedback form')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (full) setFull(false);
+      else back.current?.click();
+    } else if (showList && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      const index = siblings.findIndex(e => e.key === selected?.key);
+      const next = siblings[index + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (next) window.location.replace(activityHref(next));
+    }
+  }
+
+  return <main className="training-frame activity-page" onKeyDown={review}>
+    <div className="activity-spread activity-return">
+      <a href="#activity" ref={back} className="activity-link">← Activity</a>
+      {selected && siblings.length > 1 && <small className="muted">{formatMonth(monthOf(selected.date))} · {siblings.length} sessions</small>}
+    </div>
+    <div className={showList ? 'activity-review' : 'activity-expanded'}>
+      {showList && <aside>
+        <nav aria-label="Sessions in this view" className="activity-index">
+          {siblings.map(entry => {
+            const chosen = entry.key === selected?.key;
+            return <a key={entry.key} href={activityHref(entry)} ref={chosen ? active : undefined}
+              aria-current={chosen ? 'page' : undefined} onClick={event => {
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                event.preventDefault();
+                window.location.replace(activityHref(entry));
+              }}>
+              <span><b>{entry.title}</b><small>{dayTitle(entry.date)}{!!entry.slot && ` · ${kindLabel(entry)}`}{entry.attribution && ` · ${entry.attribution}`}</small></span>
+              {entry.seconds > 0 && <span>{formatClock(entry.seconds)}</span>}
+            </a>;
+          })}
+        </nav>
+        <small className="muted">↑ ↓ Switch sessions · Esc Back</small>
+      </aside>}
+      <article className="activity-detail" aria-labelledby="record-title">
+        <div className="activity-spread">
+          <div>
+            <h1 id="record-title" tabIndex={-1} ref={heading}>{selected?.title ?? 'Record unavailable'}</h1>
+            {selected && <span className="muted">{formatLongDate(selected.date)}{!!selected.slot && ` · ${kindLabel(selected)}`}{selected.attribution && ` · ${selected.attribution}`}</span>}
+          </div>
+          {siblings.length > 1 && <button className="activity-link" type="button" onClick={() => setFull(!full)}>
+            {full ? '← Session list' : 'Full record ↗'}
+          </button>}
+        </div>
+        {selected ? <EntryRecord key={selected.key} entry={selected} {...props} /> :
+          <p>This record is no longer available. Choose a session from Activity to open its exact record.</p>}
+      </article>
+    </div>
+  </main>;
 }
 
 /** Exercise names from the catalog, else from the plan's own slots. */
@@ -253,204 +298,7 @@ function exerciseNames(state: StateResponse, catalog: CatalogExercise[] | null):
   return names;
 }
 
-// ---- this week -------------------------------------------------------------
-
-function WeekCard({ summary, miles }: { summary: Summary; miles: boolean }) {
-  const week = summary.weeks[summary.weeks.length - 1];
-  const total = week ? totalSeconds(week.seconds) : 0;
-  const first = summary.days[0]?.date;
-  const last = summary.days[summary.days.length - 1]?.date;
-  const strength = week?.seconds.strength ?? 0;
-  const sessions = week?.sessions ?? 0;
-  const distance = summary.distance
-    ? formatActivityDistance(summary.distance.meters, summary.distance.kind, miles)
-    : null;
-  const stats: { value: string; caption: string }[] = [
-    { value: String(sessions), caption: sessions === 1 ? 'session' : 'sessions' },
-  ];
-  if (distance && summary.distance) stats.push({ value: distance, caption: loggedLabel(summary.distance.kind).toLowerCase() });
-  if (strength > 0) stats.push({ value: formatDuration(strength), caption: 'strength' });
-  if (summary.load !== null) stats.push({ value: String(summary.load), caption: 'load' });
-  const most = Math.max(1, ...summary.days.map((d) => totalSeconds(d.seconds)));
-  const arrow = summary.changeSeconds >= 60 ? '↑' : summary.changeSeconds <= -60 ? '↓' : '=';
-
-  return (
-    <section className="week-card" aria-label="This week">
-      <div className="week-card-head">
-        <span className="week-card-title">This week{first && last ? ` · ${weekRange(first, last)}` : ''}</span>
-        {summary.streak > 0 && <span className="streak">{summary.streak}-week streak</span>}
-      </div>
-      <p className="week-total" aria-label={`${formatDuration(total)} trained this week`}>
-        <span className="week-total-value">{formatDuration(total)}</span> <span className="week-total-label">trained</span>
-      </p>
-      <dl className="week-stats">
-        {stats.map((s) => (
-          <div key={s.caption}><dt>{s.caption}</dt><dd>{s.value}</dd></div>
-        ))}
-      </dl>
-      <ol className="week-bars" aria-label="Each day this week">
-        {summary.days.map((day, i) => {
-          const seconds = totalSeconds(day.seconds);
-          const name = `${DAY_NAMES[i]}${day.isToday ? ', today' : ''}`;
-          const spoken = day.isFuture ? `${name}: still to come`
-            : day.sessions === 0 ? `${name}: rest`
-            : `${name}: ${seconds > 0 ? `${formatDuration(seconds)}, ` : ''}${day.sessions} ${day.sessions === 1 ? 'session' : 'sessions'}`;
-          return (
-            <li key={day.date} aria-label={spoken} title={spoken}>
-              <div className="week-bar-track">
-                {seconds > 0 ? (
-                  <div className="week-bar" style={{ height: `${Math.max(6, (seconds / most) * 100)}%` }}>
-                    {[...FAMILIES].reverse().map((family) => (day.seconds[family] ?? 0) > 0 ? (
-                      <span key={family} className={`fam-${family}`} style={{ flexGrow: day.seconds[family] }} />
-                    ) : null)}
-                  </div>
-                ) : day.sessions > 0 ? (
-                  <div className="week-bar unknown" />
-                ) : (
-                  <div className={`week-bar idle${day.isToday ? ' today' : ''}`} />
-                )}
-              </div>
-              <span className={`week-letter${day.isToday ? ' today' : ''}`} aria-hidden="true">{DAY_LETTERS[i]}</span>
-            </li>
-          );
-        })}
-      </ol>
-      {week && (week.sessions > 0 || summary.changeSeconds !== 0) && (
-        <p className="week-change"><span aria-hidden="true">{arrow}</span> {changeText(summary.changeSeconds)}</p>
-      )}
-    </section>
-  );
-}
-
-function HighlightCard({ title, value, detail, onOpen }: { title: string; value: string; detail: string; onOpen: () => void }) {
-  return (
-    <button type="button" className="highlight" onClick={onOpen}>
-      <span className="highlight-title">{title}</span>
-      <span className="highlight-value">{value}</span>
-      <span className="muted highlight-detail">{detail}</span>
-    </button>
-  );
-}
-
-// ---- weeks -----------------------------------------------------------------
-
-function WeeksChart({ summary }: { summary: Summary }) {
-  const most = Math.max(...summary.weeks.map((w) => totalSeconds(w.seconds)), 1);
-  // Whole hours on the scale, at least one.
-  const topHours = Math.max(1, Math.ceil(most / 3600));
-  const ticks = topHours <= 4 ? Array.from({ length: topHours + 1 }, (_, i) => i)
-    : [0, Math.round(topHours / 2), topHours];
-  const present = FAMILIES.filter((f) => summary.weeks.some((w) => (w.seconds[f] ?? 0) > 0));
-  return (
-    <div className="weeks-card">
-      <p className="muted weeks-caption">Training time per week · average {formatDuration(averageWeekSeconds(summary))}</p>
-      <div className="weeks-chart">
-        <div className="weeks-ticks" aria-hidden="true">
-          {[...ticks].reverse().map((h) => <span key={h}>{h}h</span>)}
-        </div>
-        <ol className="weeks-bars">
-          {summary.weeks.map((week) => {
-            const seconds = totalSeconds(week.seconds);
-            const label = week.isCurrent ? 'This week' : dayTitle(week.start);
-            const parts = FAMILIES.filter((f) => (week.seconds[f] ?? 0) > 0)
-              .map((f) => `${FAMILY_LABELS[f]} ${formatDuration(week.seconds[f]!)}`);
-            const spoken = `Week of ${label}: ${formatDuration(seconds)}${parts.length ? ` (${parts.join(', ')})` : ''}`;
-            return (
-              <li key={week.start} aria-label={spoken} title={spoken}>
-                <div className="weeks-track">
-                  <div className="weeks-bar" style={{ height: `${(seconds / (topHours * 3600)) * 100}%` }}>
-                    {[...FAMILIES].reverse().map((family) => (week.seconds[family] ?? 0) > 0 ? (
-                      <span key={family} className={`fam-${family}`} style={{ flexGrow: week.seconds[family] }} />
-                    ) : null)}
-                  </div>
-                </div>
-                <span className={`weeks-label${week.isCurrent ? ' current' : ''}`} aria-hidden="true">
-                  {week.isCurrent ? 'This week' : shortDate(week.start)}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-      <ul className="legend" aria-label="Kinds">
-        {present.map((f: Family) => <li key={f}><span className={`swatch fam-${f}`} aria-hidden="true" />{FAMILY_LABELS[f]}</li>)}
-      </ul>
-    </div>
-  );
-}
-
-function shortDate(date: string): string {
-  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-}
-
-// ---- history ---------------------------------------------------------------
-
-/**
- * One session as a card: what it was, when, its headline numbers and, for a
- * run, ride or walk with a GPS track, its route; for a workout, each
- * exercise with its best set.
- */
-function HistoryCard({ entry, state, today, miles, names, badges, selected, onSelect }: {
-  entry: Entry;
-  badges: Badge[];
-  state: StateResponse;
-  today: string;
-  miles: boolean;
-  names: Map<string, string>;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const activity = entry.kind === 'activity' ? state.external_activities.find((a) => a.id === entry.id) : undefined;
-  const logged = entry.kind === 'logged' ? (state.activities ?? []).find((a) => a.id === entry.id) : undefined;
-  const stats: CardStat[] = activity ? activityCardStats(activity, miles)
-    : logged ? loggedFacts(logged).map((f) => ({ ...f, label: f.label === 'Avg heart rate' ? 'Avg HR' : f.label }))
-    : workoutStats(entry);
-  const lines = entry.kind === 'workout' ? exerciseLines(state.sets, entry.id) : [];
-  const shown = lines.slice(0, MAX_EXERCISE_LINES);
-  return (
-    <button type="button" className="history-card" aria-pressed={selected} onClick={onSelect}>
-      <span className="history-card-main">
-        <span className="history-card-kicker">
-          <span className={`kind-mark fam-${entry.family}`} aria-hidden="true" />
-          <span>{kindLabel(entry)}</span>
-          <span aria-hidden="true">·</span>
-          <span>{whenText(entry.date, today)}</span>
-          {entry.attribution ? <span className="history-source">· {entry.attribution}</span> : null}
-          {entry.inProgress ? <span className="in-progress">In progress</span> : null}
-        </span>
-        <span className="history-title">{entry.title}</span>
-        <Badges badges={badges} />
-        {stats.length > 0 && (
-          <span className="card-stats">
-            {stats.map((stat) => (
-              <span key={stat.label} className="card-stat">
-                <span className="card-stat-value">{stat.value}</span>
-                <span className="card-stat-label">{stat.label}</span>
-              </span>
-            ))}
-          </span>
-        )}
-        {shown.length > 0 && (
-          <span className="card-exercises">
-            {shown.map((line) => (
-              <span key={line.exerciseId} className="card-exercise">
-                <span className="card-exercise-name">{names.get(line.exerciseId) ?? 'Exercise'}</span>
-                <span className="card-exercise-sets">{line.text}</span>
-              </span>
-            ))}
-            {lines.length > shown.length ? <span className="muted card-more">+{lines.length - shown.length} more</span> : null}
-          </span>
-        )}
-        {logged?.notes ? <span className="muted card-note">{logged.notes}</span> : null}
-      </span>
-      {activity && mayHaveRoute(activity) ? <RouteThumb activityId={activity.id} family={entry.family} /> : null}
-    </button>
-  );
-}
-
-const MAX_EXERCISE_LINES = 4;
-const MAX_BADGES = 3;
+const MAX_BADGES = 1;
 
 /** Records the session set when it happened. */
 function Badges({ badges }: { badges: Badge[] }) {
@@ -466,19 +314,10 @@ function Badges({ badges }: { badges: Badge[] }) {
   );
 }
 
-/** A workout's sets and time: its details are "6 sets" and, once finished, "35m". */
-function workoutStats(entry: Entry): CardStat[] {
-  const [sets, time] = entry.details;
-  const stats: CardStat[] = [];
-  if (sets) stats.push({ label: 'Logged', value: sets });
-  if (time) stats.push({ label: 'Time', value: time });
-  return stats;
-}
-
 /** Routes already fetched for cards, so scrolling back or filtering never refetches. */
-const routeCache = new Map<string, Promise<LatLon[][]>>();
+type RouteCache = Map<string, Promise<LatLon[][]>>;
 
-function cardRoute(activityId: string): Promise<LatLon[][]> {
+function cardRoute(activityId: string, routeCache: RouteCache): Promise<LatLon[][]> {
   let found = routeCache.get(activityId);
   if (!found) {
     // A missing route (404) is kept as empty; a failed request is dropped so
@@ -493,7 +332,7 @@ function cardRoute(activityId: string): Promise<LatLon[][]> {
 }
 
 const THUMB_WIDTH = 168;
-const THUMB_HEIGHT = 112;
+const THUMB_HEIGHT = 84;
 
 /**
  * The route on the card: fetched once the card scrolls near the screen,
@@ -502,7 +341,7 @@ const THUMB_HEIGHT = 112;
  * so a long history never holds hundreds of maps; the shape stays when maps
  * can't load. Nothing shows for an activity without a route.
  */
-function RouteThumb({ activityId, family }: { activityId: string; family: string }) {
+function RouteThumb({ activityId, family, routeCache }: { activityId: string; family: string; routeCache: RouteCache }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [segments, setSegments] = useState<LatLon[][] | null>(null);
   const [near, setNear] = useState(false);
@@ -520,9 +359,9 @@ function RouteThumb({ activityId, family }: { activityId: string; family: string
   useEffect(() => {
     if (!near || segments !== null) return;
     let live = true;
-    void cardRoute(activityId).then((found) => { if (live) setSegments(found); });
+    void cardRoute(activityId, routeCache).then((found) => { if (live) setSegments(found); });
     return () => { live = false; };
-  }, [activityId, near, segments]);
+  }, [activityId, near, segments, routeCache]);
   if (segments !== null && segments.length === 0) return null;
   const paths = segments ? routeOutline(segments, THUMB_WIDTH, THUMB_HEIGHT, 14) : [];
   return (
@@ -566,36 +405,6 @@ function ThumbMap({ segments }: { segments: LatLon[][] }) {
   return <span ref={element} className={`thumb-map${drawn ? ' drawn' : ''}`} aria-hidden="true" />;
 }
 
-/** Keeps month headers just under the sticky filter bar, however tall it wraps. */
-function useStickyOffset(ref: React.RefObject<HTMLElement>) {
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
-    const set = () => document.documentElement.style.setProperty('--history-toolbar', `${element.offsetHeight}px`);
-    set();
-    const observer = new ResizeObserver(set);
-    observer.observe(element);
-    return () => observer.disconnect();
-  });
-}
-
-/** A way back up once the summary has scrolled away. */
-function BackToTop() {
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    const onScroll = () => setShown(window.scrollY > 900);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-  if (!shown) return null;
-  return (
-    <button type="button" className="back-to-top" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-      <span aria-hidden="true">↑</span> This week
-    </button>
-  );
-}
-
 // ---- a swim's detail ---------------------------------------------------------
 
 /** A swim's pool, lengths, strokes, SWOLF and sets (sport-activities P4),
@@ -634,19 +443,16 @@ function SwimRecord({ activityId, miles }: { activityId: string; miles: boolean 
 
 // ---- one session's record -------------------------------------------------
 
-function EntryRecord({ entry, state, today, miles, names, badges, feedbackActions }: {
+function EntryRecord({ entry, state, miles, names, badges, feedbackActions }: {
   entry: Entry;
   badges: Badge[];
   state: StateResponse;
-  today: string;
   miles: boolean;
   names: Map<string, string>;
   feedbackActions: WorkoutFeedbackActions;
 }) {
   return (
     <>
-      <h2 id="record-title">{entry.title}</h2>
-      <p className="status-line">{entry.date === today ? 'Today' : formatLongDate(entry.date)}</p>
       {badges.length ? (
         <ul className="record-badges">
           {badges.map((b) => <li key={b.label} className={`badge tier-${b.tier}`}><span aria-hidden="true">★</span> {b.label}</li>)}
@@ -673,13 +479,14 @@ function ActivityRecord({ entry, state, miles }: { entry: Entry; state: StateRes
   const routable = useMemo(() => routableActivityIds(state), [state]);
   const chartable = useMemo(() => chartableActivities(state), [state]);
   if (!activity) return null;
+  const facts = activityFacts(activity, miles);
   return (
     <>
-      <Facts facts={activityFacts(activity, miles)} />
-      {activityLoad(activity) ? <p className="muted method-link"><a href={methodologyHref('load')}>How load is worked out</a></p> : null}
-      {activity.source_attribution ? <p className="muted attribution">{activity.source_attribution}</p> : null}
-      {activity.kind === 'swim' ? <SwimRecord activityId={activity.id} miles={miles} /> : null}
+      <Facts facts={facts.slice(0, 3)} />
       {routable.has(activity.id) ? <RouteMap activityId={activity.id} label={`Route of ${entry.title}`} miles={miles} canCreateSegment={activity.kind === 'run' || activity.kind === 'ride'} /> : null}
+      <Facts facts={facts.slice(3)} />
+      {activityLoad(activity) ? <p className="muted method-link"><a href={methodologyHref('load')}>How load is worked out</a></p> : null}
+      {activity.kind === 'swim' ? <SwimRecord activityId={activity.id} miles={miles} /> : null}
       {chartable.has(activity.id) ? <ActivityCharts activityId={activity.id} kind={chartable.get(activity.id)!} miles={miles} /> : null}
     </>
   );
@@ -690,7 +497,7 @@ export function activityFacts(activity: StateActivity, miles: boolean): { label:
   const seconds = activitySeconds(activity);
   const distance = formatActivityDistance(activity.distance_m, activity.kind, miles);
   if (distance) facts.push({ label: 'Distance', value: distance });
-  if (seconds > 0) facts.push({ label: 'Time', value: formatDuration(seconds) });
+  if (seconds > 0) facts.push({ label: 'Time', value: formatClock(seconds) });
   const pace = formatPace({ ...activity, seconds }, miles);
   if (pace) facts.push({ label: activity.kind === 'ride' ? 'Speed' : 'Pace', value: pace });
   if (activity.average_hr) facts.push({ label: 'Avg heart rate', value: `${Math.round(activity.average_hr)} bpm` });
@@ -716,7 +523,7 @@ function WorkoutRecord({ entry, state, names, feedbackActions }: { entry: Entry;
   const correction = session ? workoutCorrectionHref(feedbackActions.accountId, session) : null;
   return (
     <>
-      <Facts facts={entry.details.map((value, i) => ({ label: i === 0 ? 'Logged' : 'Time', value }))} />
+      <Facts facts={entry.details.map((value, i) => ({ label: i === 0 ? 'Logged' : 'Time', value: i === 1 && entry.seconds ? formatClock(entry.seconds) : value }))} />
       {entry.inProgress ? <p className="in-progress">In progress</p> : null}
       {session?.status === 'completed' ? <WorkoutFeedback session={session} {...feedbackActions} />
         : session?.notes ? <p className="note">{session.notes}</p> : null}

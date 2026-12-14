@@ -23,10 +23,9 @@ interface Props {
 }
 export function RouteRecordsPage(props: Props) {
   const miles = prefersMiles();
-  return <><nav className="plan-tabs" aria-label="Activity pages"><a href="#activity">History</a><a href="#routes" aria-current="page">Routes</a></nav>
-    {props.courseId ? <RouteDetail key={`${props.accountId}:${props.courseId}`} courseId={props.courseId} accountId={props.accountId} miles={miles} onSignedOut={props.onSignedOut} />
-      : <RouteBrowser key={props.accountId} accountId={props.accountId} activityId={props.activityId} state={props.state} miles={miles} onSignedOut={props.onSignedOut} />}
-  </>;
+  return props.courseId
+    ? <RouteDetail key={`${props.accountId}:${props.courseId}`} courseId={props.courseId} accountId={props.accountId} miles={miles} onSignedOut={props.onSignedOut} />
+    : <RouteBrowser key={props.accountId} accountId={props.accountId} activityId={props.activityId} state={props.state} miles={miles} onSignedOut={props.onSignedOut} />;
 }
 
 function RouteBrowser({ accountId, activityId, state, miles, onSignedOut }: Omit<Props, 'courseId'> & { miles: boolean }) {
@@ -80,7 +79,8 @@ function RouteList({ accountId, state, miles, onSignedOut, result, setResult, op
       && a.deleted_at === null && (routable.has(a.id) || a.source === 'fit') && (a.kind === 'run' || a.kind === 'ride'))
       .sort((a, b) => b.date.localeCompare(a.date) || (b.start_date_local_ms ?? 0) - (a.start_date_local_ms ?? 0));
   }, [state, accountId]);
-  return <main className="route-records-page">
+  return <main className="route-records-page training-frame">
+    <a className="activity-link" href="#activity">← Activity</a>
     <div className="course-heading"><div><h1>Routes</h1><p className="muted">Your best recorded times on familiar ground.</p></div></div>
     <section className="course-create-card"><div><h2>Create a segment</h2><p>Choose a recorded run or ride, then mark a section or a full loop.</p></div>
       <label className="course-field">Source activity<select value={source} onChange={event => setSource(event.target.value)}><option value="">Choose an activity</option>{activities.map(a => <option key={a.id} value={a.id}>{a.date} · {a.name || (a.kind === 'run' ? 'Run' : 'Ride')}</option>)}</select></label>
@@ -218,12 +218,12 @@ function RouteDetail({ accountId, courseId, miles, onSignedOut }: { accountId: s
     } finally { if (!cancelled()) { checkingRef.current = false; setChecking(false); } }
   }
   function stop() { scanEpoch.current++; checkingRef.current = false; setChecking(false); setScanMessage('Check stopped. Results already saved are kept.'); }
-  if (!detail) return <main className="route-records-page"><a href="#routes">← Routes</a><p role={error ? 'alert' : 'status'}>{error ?? 'Loading segment…'}</p></main>;
+  if (!detail) return <main className="route-records-page training-frame"><a href="#routes">← Routes</a><p role={error ? 'alert' : 'status'}>{error ?? 'Loading segment…'}</p></main>;
   const { course, attempts, best } = detail;
   const groupOptions = [...groups];
   for (const pub of detail.publications) if (!groupOptions.some(g => g.id === pub.group_id)) groupOptions.push({ id: pub.group_id, name: pub.group_name });
   const disabled = busy || checking;
-  return <main className="route-records-page">
+  return <main className="route-records-page training-frame">
     <a href="#routes">← Routes</a>
     <div className="course-heading"><div><h1>{course.name}</h1><p className="muted">{routeDistance(course.distance_m, miles)} · {course.sport === 'run' ? 'Run' : 'Ride'} · {course.kind === 'loop' ? 'Full loop' : 'Section'} · One direction</p></div></div>
     {error && <p className="problem" role="alert">{error}</p>}

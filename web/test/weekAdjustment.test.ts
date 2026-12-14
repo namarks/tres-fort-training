@@ -51,6 +51,6 @@ describe('reviewed lighter block week', () => {
     expect(liftingWorkoutsInWeek(p, 0, ws).map(w => w.id)).toEqual(['lift', 'core']);
     expect(lighterWeek(p, 0, ws, { workoutId: 'lift', setsPercent: 90, loadPercent: 0 }).rows).toEqual([]);
     expect(lighterWeek(p, 0, ws, { setsPercent: NaN, loadPercent: 20 }).program).toBe(p);
-    expect(weekScopeLabel(p, 1)).toBe('Week 2 of this block, each time the block repeats');
+    expect(weekScopeLabel(p, 1)).toBe('Week 2 of this program, each time the program repeats');
   });
 });

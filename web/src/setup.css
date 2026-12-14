@@ -67,7 +67,6 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 
 /* Starting a block: three questions, one at a time. */
 .block-setup { max-width: 1120px; }
-.block-setup h1 { font-size: 2.1rem; margin: 0.1rem 0 0.25rem; }
 .setup-lead { margin: 0 0 1rem; color: var(--muted); max-width: 46rem; }
 .setup-steps { list-style: none; margin: 0 0 1.1rem; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0; }
 .setup-steps li { display: flex; align-items: center; color: var(--muted); font-weight: 600; font-size: 0.9rem; }
@@ -146,7 +145,7 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .build-value { font-family: JetBrains, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .build-table .block-week { min-width: 7rem; }
 
-/* The Block tab once a block runs. */
+/* Training program after setup. */
 .block-weeks-head { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.6rem; }
 .block-weeks-head h2 { font-family: inherit; letter-spacing: 0; font-size: 1.2rem; font-weight: 650; margin: 0 0 0.25rem; }
 .block-weeks-head p { margin: 0; }
@@ -155,7 +154,6 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .block-setup-change { max-width: 720px; }
 .block-setup-change .check { margin: 0.75rem 0 0; min-height: 44px; }
 .block-setup-change .check input { min-height: 0 !important; width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
-.block-none-steps { margin: 0.75rem 0 1rem; padding-left: 1.25rem; color: var(--muted); display: grid; gap: 0.2rem; }
 .block-targets .section-head { align-items: center; }
 .block-targets .section-head h2 { font-family: inherit; letter-spacing: 0; font-size: 1.2rem; font-weight: 650; margin: 0; }
 .block-table thead th.block-col {
@@ -163,7 +161,6 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 }
 
 @media (max-width: 640px) {
-  .block-setup h1 { font-size: 1.6rem; }
   .setup-steps li + li::before { width: 1rem; margin: 0 0.35rem; }
   .setup-option .field-row, .setup-option .fine { margin-left: 0; }
   .add-row .small-field, .add-amount input { max-width: 100%; }

@@ -1,10 +1,16 @@
-import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import './progress.css';
 import { activityHref, dateTicks, listText, longDate, monthLabel, niceCeiling, rangeText, shortDate, useWidth } from './chartHelpers';
 import { addDays } from '../../src/calendarProjection';
 import type { StateResponse } from './api';
-import { localToday, prefersMiles } from './model';
+import { formatClock, localToday, prefersMiles } from './model';
 import {
   buildHistory,
+  findHighlights,
+  HIGHLIGHT_WINDOW_DAYS,
+  kindLabel,
+  mondayOf,
+  runPace,
   FAMILIES,
   FAMILY_LABELS,
   formatActivityDistance,
@@ -15,6 +21,7 @@ import {
 } from './activity';
 import {
   buckets as bucketsFor,
+  consistency,
   distanceKind,
   earliestDate,
   FATIGUE_DAYS,
@@ -26,7 +33,6 @@ import {
   loadSources,
   percentChange,
   RANGE_KEYS,
-  RANGE_LABELS,
   RANGE_NAMES,
   rangeFor,
   seriesIn,
@@ -34,6 +40,7 @@ import {
   type Bucket,
   type FitnessDay,
   type Group,
+  type Range,
   type RangeKey,
   type Totals,
 } from './analysis';
@@ -59,7 +66,7 @@ export { activityHref };
  * trained over a chosen range, beside the range before it. Event follows the
  * member's goal event; Methodology explains every figure.
  */
-export type AnalysisPageKey = 'overview' | 'strength' | 'event' | 'methodology';
+export type AnalysisPageKey = 'overview' | 'load' | 'strength' | 'event' | 'methodology';
 
 export function AnalysisPage({ state, page, section, write, busy, catalog, retryCatalog }: {
   state: StateResponse;
@@ -76,7 +83,7 @@ export function AnalysisPage({ state, page, section, write, busy, catalog, retry
   const [rangeKey, setRangeKey] = useState<RangeKey>(() => storedRange() ?? '12w');
   const [compare, setCompare] = useState(true);
   const range = useMemo(() => rangeFor(rangeKey, today, earliestDate(entries)), [rangeKey, today, entries]);
-  const comparing = compare && range.previous !== null;
+  const comparing = page === 'overview' && compare && range.previous !== null;
 
   function chooseRange(key: RangeKey) {
     setRangeKey(key);
@@ -84,60 +91,41 @@ export function AnalysisPage({ state, page, section, write, busy, catalog, retry
   }
 
   return (
-    <div className="analysis-page">
-      <nav className="analysis-side" aria-label="Analysis">
-        <p className="analysis-side-label">Analysis</p>
+    <main className="training-frame analysis-main progress-page">
+      <div className="progress-row">
+        <h1>Progress</h1>
+        {(page === 'overview' || page === 'load') && (
+          <select aria-label="Time period" value={rangeKey} onChange={e => chooseRange(e.target.value as RangeKey)}>
+            {RANGE_KEYS.map(key => <option key={key} value={key}>{key === 'all' ? 'All time' : RANGE_NAMES[key]}</option>)}
+          </select>
+        )}
+      </div>
+      <nav className="plan-tabs" aria-label="Progress">
         <a href="#analysis" aria-current={page === 'overview' ? 'page' : undefined}>Overview</a>
         <a href="#analysis/strength" aria-current={page === 'strength' ? 'page' : undefined}>Strength</a>
+        <a href="#analysis/load" aria-current={page === 'load' ? 'page' : undefined}>Training load</a>
         <a href="#analysis/event" aria-current={page === 'event' ? 'page' : undefined}>Event</a>
-        <p className="analysis-side-label">About</p>
-        <a href={methodologyHref()} aria-current={page === 'methodology' ? 'page' : undefined}>Methodology</a>
       </nav>
-      <main className="analysis-main">
-        {page === 'strength' ? <StrengthPage state={state} catalog={catalog} retryCatalog={retryCatalog} today={today} />
-        : page === 'methodology' ? <Methodology section={section} /> : page === 'event' ? (
-          <EventPage state={state} entries={entries} today={today} miles={miles} write={write} busy={busy} />
-        ) : <>
-        <div className="analysis-head">
-          <div>
-            <h1>Overview</h1>
-            <p className="muted analysis-sub">{rangeText(range.from, range.to)} · everything you trained</p>
-          </div>
-          <div className="analysis-range">
-            <div className="an-pills" role="group" aria-label="Range">
-              {RANGE_KEYS.map((key) => (
-                <button key={key} type="button" aria-pressed={key === rangeKey} onClick={() => chooseRange(key)}
-                  title={key === 'all' ? 'All time' : `The last ${RANGE_NAMES[key]}`}>
-                  {RANGE_LABELS[key]}
-                </button>
-              ))}
-            </div>
-            {range.previous && (
-              <label className="compare-toggle">
-                <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
-                Compare with the {RANGE_NAMES[rangeKey]} before
-              </label>
-            )}
-          </div>
-        </div>
-
-        {entries.length === 0 ? (
+      {page === 'strength' ? <StrengthPage state={state} catalog={catalog} retryCatalog={retryCatalog} today={today} />
+        : page === 'methodology' ? <Methodology section={section} />
+        : page === 'event' ? <EventPage state={state} entries={entries} today={today} miles={miles} write={write} busy={busy} />
+        : entries.length === 0 ? (
           <section className="analysis-card">
-            <h2>Nothing to look at yet</h2>
-            <p className="muted">Finish a workout in the iPhone app, record a run, or connect Apple Health or intervals.icu, and your training shows up here.</p>
+            <h2>No sessions logged yet</h2>
+            <p className="muted">Finish a workout in the iPhone app or <a href="#settings/connections">connect a source</a> to see your training here.</p>
           </section>
         ) : (
-          <Overview state={state} entries={entries} range={range} comparing={comparing} today={today} miles={miles} />
+          <Overview state={state} entries={entries} range={range} load={page === 'load'} catalog={catalog}
+            comparing={comparing} onCompare={setCompare} miles={miles} />
         )}
-        </>}
-      </main>
-    </div>
+    </main>
   );
 }
 
 const RANGE_STORAGE = 'tf.analysis.range';
 
 function storedRange(): RangeKey | null {
+  if (typeof window === 'undefined') return null;
   try {
     const value = localStorage.getItem(RANGE_STORAGE);
     return RANGE_KEYS.includes(value as RangeKey) ? (value as RangeKey) : null;
@@ -146,165 +134,196 @@ function storedRange(): RangeKey | null {
   }
 }
 
-function Overview({ state, entries, range, comparing, today, miles }: {
+function Overview({ state, entries, range, comparing, onCompare, miles, load, catalog }: {
   state: StateResponse;
   entries: Entry[];
-  range: ReturnType<typeof rangeFor>;
+  range: Range;
   comparing: boolean;
-  today: string;
+  onCompare: (value: boolean) => void;
   miles: boolean;
+  load: boolean;
+  catalog: Catalog;
 }) {
   const current = useMemo(() => totalsFor(entries, state.sets, range.from, range.to), [entries, state.sets, range]);
   const previous = useMemo(
     () => (comparing && range.previous ? totalsFor(entries, state.sets, range.previous.from, range.previous.to) : null),
     [entries, state.sets, range, comparing],
   );
-  const series = useMemo(() => fitnessSeries(entries, today), [entries, today]);
-  const shown = useMemo(() => seriesIn(series, range), [series, range]);
-  const sources = useMemo(() => loadSources(entries, range), [entries, range]);
   const counted = useMemo(() => dataSources(entries, range, comparing), [entries, range, comparing]);
   const weekly = useMemo(() => bucketsFor(entries, range), [entries, range]);
-  const groups = useMemo(() => groupsFor(entries, state, range), [entries, state, range]);
+  const duration = current.seconds ? formatDuration(current.seconds) : null;
+  const delta = previous && current.seconds && previous.seconds ? current.seconds - previous.seconds : null;
+  const sessions = sessionCount(current.sessions);
+  return <>
+    <div className="progress-row">
+      <div className="progress-intro" aria-live="polite">
+        {load ? <>
+          <h2>{current.sessions ? `Training load is available for ${current.scored} of ${sessions}.` : 'No sessions logged in this period.'}</h2>
+          <p>{current.load === null ? 'Only sessions with a score count toward training load.'
+            : <>Total training load was {current.load.toLocaleString('en-US')}. {estimatedNote(current)}</>} <a href={methodologyHref('load')}>How load works</a></p>
+        </> : <>
+          <h2>{consistency(weekly)}</h2>
+          <p>{current.sessions ? <>
+            You logged {duration ? `${duration} across ` : ''}{sessions}{range.key !== 'all' && ` in the last ${RANGE_NAMES[range.key]}`}.
+            {delta !== null && Math.abs(delta) >= 60 && ` That’s ${formatDuration(Math.abs(delta))} ${delta > 0 ? 'more' : 'less'} than the previous ${RANGE_NAMES[range.key]}.`}
+            {!duration && ' No durations were recorded.'}
+          </> : 'Choose a longer period to see older sessions.'}</p>
+        </>}
+      </div>
+      {!load && range.previous && <label className="compare-toggle">
+        <input type="checkbox" checked={comparing} onChange={e => onCompare(e.target.checked)} />
+        Compare periods
+      </label>}
+    </div>
+
+    {current.sessions > 0 && (!load || current.scored > 0) &&
+      <PeriodChart key={range.key} series={weekly} range={range} load={load} />}
+    {counted.length > 0 && <p className="analysis-attribution analysis-sources">Includes sessions from {listText(counted)}.</p>}
+    {load ? <Fitness entries={entries} range={range} miles={miles} /> :
+      <div className="progress-extras">
+        <TotalsTable current={current} previous={previous} miles={miles} range={range} groups={groupsFor(entries, state, range)} />
+        <Highlights entries={entries} state={state} catalog={catalog} today={range.to} miles={miles} />
+        <details>
+          <summary>How these numbers work</summary>
+          <p>Weeks start on Monday. Each week with a logged session counts toward a streak. Training time includes only recorded durations. Comparisons end on the same weekday in each period. <a href={methodologyHref()}>See all calculations</a></p>
+        </details>
+      </div>}
+  </>;
+}
+
+const sessionCount = (count: number) => `${count} ${count === 1 ? 'session' : 'sessions'}`;
+
+function Highlights({ entries, state, catalog, today, miles }: {
+  entries: Entry[]; state: StateResponse; catalog: Catalog; today: string; miles: boolean;
+}) {
+  const exercises = useMemo(() => {
+    const names = new Map<string, { name: string; modality: string }>();
+    for (const workout of state.plan?.workouts ?? []) {
+      for (const slot of workout.exercises) names.set(slot.exercise_id, { name: slot.exercise_name, modality: slot.exercise_modality });
+    }
+    if (catalog.kind === 'ready') for (const exercise of catalog.exercises) names.set(exercise.id, exercise);
+    return names;
+  }, [catalog, state.plan]);
+  const { fastestRun, longestRun, newBest } = useMemo(() => findHighlights(
+    entries, state.sets ?? [], new Map(entries.filter(e => e.kind === 'workout' && !e.inProgress).map(e => [e.id, e.date])),
+    today, id => exercises.has(id) && exercises.get(id)?.modality !== 'timed',
+  ), [entries, state.sets, today, exercises]);
+  const lift = newBest && entries.find(e => e.key === `workout:${newBest.sessionId}`);
+  if (!fastestRun && !longestRun && !lift) return null;
+  return <details>
+    <summary>Highlights from the last {HIGHLIGHT_WINDOW_DAYS} days</summary>
+    <div className="progress-links">
+      {fastestRun && <a href={activityHref(fastestRun.entry)}>Fastest run · {runPace(fastestRun, miles)} on {shortDate(fastestRun.entry.date)}
+        {fastestRun.entry.attribution && ` · ${fastestRun.entry.attribution}`}</a>}
+      {longestRun && <a href={activityHref(longestRun.entry)}>Longest run · {formatActivityDistance(longestRun.meters, 'run', miles)} on {shortDate(longestRun.entry.date)}
+        {longestRun.entry.attribution && ` · ${longestRun.entry.attribution}`}</a>}
+      {newBest && lift && <a href={activityHref(lift)}>New best · {exercises.get(newBest.exerciseId)?.name ?? lift.title} · {newBest.weight} {newBest.unit} × {newBest.reps} on {shortDate(lift.date)} (up from {newBest.previousWeight} {newBest.previousUnit})</a>}
+    </div>
+    <a href={methodologyHref('records')}>How highlights are chosen</a>
+  </details>;
+}
+
+function Fitness({ entries, range, miles }: { entries: Entry[]; range: Range; miles: boolean }) {
+  const series = useMemo(() => fitnessSeries(entries, range.to), [entries, range.to]);
+  const shown = useMemo(() => seriesIn(series, range), [series, range]);
+  const sources = useMemo(() => loadSources(entries, range), [entries, range]);
   const byDate = useMemo(() => {
     const out = new Map<string, Entry[]>();
     for (const e of entries) out.set(e.date, [...(out.get(e.date) ?? []), e]);
     return out;
   }, [entries]);
   const firstLoad = series[0]?.date ?? null;
-  const onlyStrength = current.workingSets > 0 && !entries.some(entry => entry.date >= range.from && entry.date <= range.to && entry.family !== 'strength');
-
   return (
-    <>
-      <Tiles current={current} previous={previous} miles={miles} />
-      {counted.length > 0 && <p className="analysis-attribution analysis-sources">Includes sessions from {listText(counted)}.</p>}
-
-      {current.workingSets > 0 && <section className="analysis-card" aria-labelledby="strength-overview-title">
-        <h2 id="strength-overview-title">Strength progress</h2>
-        <p>Review your lifts, reps and holds, with the exact logged set behind each result.</p>
-        <a href="#analysis/strength">Explore strength progress</a>
-      </section>}
-
-      {(shown.length > 0 || !onlyStrength) && <section className="analysis-card" aria-labelledby="fitness-title">
-        <div className="analysis-card-head">
-          <h2 id="fitness-title">Fitness, fatigue and form</h2>
-          {shown.length > 0 && (
-            <ul className="legend" aria-label="Lines">
-              <li><span className="line-swatch fitness" aria-hidden="true" />Fitness ({FITNESS_DAYS}-day)</li>
-              <li><span className="line-swatch fatigue" aria-hidden="true" />Fatigue ({FATIGUE_DAYS}-day)</li>
-              <li><span className="swatch load" aria-hidden="true" />Day’s load</li>
-            </ul>
-          )}
-        </div>
-        <p className="muted analysis-caption">
-          Built from each session’s training load. Fitness is your average daily load over about six weeks, fatigue over about one week, and form is the gap between them. Lifting workouts have no load yet, so they aren’t in these lines.{' '}
-<a href={methodologyHref('fitness')}>How this is calculated</a>
-        </p>
-        {shown.length === 0 ? (
-          <p className="analysis-empty">
-            Nothing in this range has a training load yet. Runs, rides and sports get one from heart rate, power or pace once your thresholds are set in the iPhone app (Profile, then Training thresholds), or from intervals.icu.
-          </p>
-        ) : (
-          <>
-            {firstLoad && firstLoad > addDays(range.from, -FITNESS_DAYS) && (
-              <p className="analysis-note">Your first load is from {shortDate(firstLoad)}, so fitness is still filling in: it takes about six weeks of history to settle.</p>
-            )}
-            <FitnessChart days={shown} byDate={byDate} miles={miles} />
-            {sources.length > 0 && (
-              <p className="analysis-attribution">Load from {listText(sources)}.</p>
-            )}
-          </>
-        )}
-      </section>}
-
-      <section className="analysis-card" aria-labelledby="time-title">
-        <div className="analysis-card-head">
-          <h2 id="time-title">Training time by {weekly.unit}</h2>
-          <ul className="legend" aria-label="Kinds">
-            {FAMILIES.filter((f) => weekly.buckets.some((b) => (b.seconds[f] ?? 0) > 0))
-              .map((f) => <li key={f}><span className={`swatch fam-${f}`} aria-hidden="true" />{FAMILY_LABELS[f]}</li>)}
+    <section className="analysis-card" aria-labelledby="fitness-title">
+      <div className="analysis-card-head">
+        <h2 id="fitness-title">Fitness, fatigue and form</h2>
+        {shown.length > 0 && (
+          <ul className="legend" aria-label="Lines">
+            <li><span className="line-swatch fitness" aria-hidden="true" />Fitness ({FITNESS_DAYS}-day)</li>
+            <li><span className="line-swatch fatigue" aria-hidden="true" />Fatigue ({FATIGUE_DAYS}-day)</li>
+            <li><span className="swatch load" aria-hidden="true" />Day’s load</li>
           </ul>
-        </div>
-        <TimeChart buckets={weekly.buckets} unit={weekly.unit} />
-      </section>
-
-      <section className="analysis-card" aria-labelledby="groups-title">
-        <div className="analysis-card-head">
-          <h2 id="groups-title">Where the time went</h2>
-          {comparing && <span className="muted analysis-key"><span className="prev-mark" aria-hidden="true" /> the {RANGE_NAMES[range.key]} before</span>}
-        </div>
-        <GroupBars groups={groups} comparing={comparing} />
-      </section>
-
-      <p className="analysis-footnote muted">
-        Every figure on this page is worked out as the <a href={methodologyHref()}>Methodology</a> page describes.
+        )}
+      </div>
+      <p className="muted analysis-caption">
+        Built from each session’s training load. Fitness is your average daily load over about six weeks, fatigue over about one week, and form is the gap between them. Lifting workouts have no load yet, so they aren’t in these lines.{' '}
+        <a href={methodologyHref('fitness')}>How this is calculated</a>
       </p>
-    </>
-  );
-}
-
-// ---- tiles ----------------------------------------------------------------
-
-function Tiles({ current, previous, miles }: { current: Totals; previous: Totals | null; miles: boolean }) {
-  const kind = distanceKind(current, previous);
-  const tiles: { title: string; value: string; change: ReactNode; note?: string }[] = [
-    {
-      title: 'Training time',
-      value: formatDuration(current.seconds),
-      change: previous && <Change text={signedDuration(current.seconds - previous.seconds)} pct={percentChange(current.seconds, previous.seconds)} />,
-    },
-    {
-      title: 'Sessions',
-      value: String(current.sessions),
-      change: previous && <Change text={signed(current.sessions - previous.sessions)} pct={null} />,
-    },
-  ];
-  if (kind) {
-    const now = current.meters.get(kind) ?? 0;
-    const before = previous?.meters.get(kind) ?? 0;
-    tiles.push({
-      title: KIND_DISTANCE[kind] ?? 'Distance',
-      value: formatActivityDistance(now, kind, miles) ?? noDistance(kind, miles),
-      change: previous && <Change text={signedDistance(now - before, kind, miles)} pct={percentChange(now, before)} />,
-    });
-  }
-  tiles.push({
-    title: 'Training load',
-    value: current.load === null ? '—' : Math.round(current.load).toLocaleString('en-US'),
-    // A period with no known load has no number to compare: unknown is
-    // never a drop to zero.
-    change: previous && current.load !== null && previous.load !== null
-      ? <Change text={signed(Math.round(current.load - previous.load))} pct={percentChange(current.load, previous.load)} />
-      : <span>{current.scored} {current.scored === 1 ? 'session' : 'sessions'} scored{previous ? `, ${previous.scored} before` : ''}</span>,
-    note: estimatedNote(current),
-  });
-  tiles.push({
-    title: 'Working sets',
-    value: current.workingSets.toLocaleString('en-US'),
-    change: previous && <Change text={signed(current.workingSets - previous.workingSets)} pct={percentChange(current.workingSets, previous.workingSets)} />,
-  });
-  return (
-    <section className="analysis-tiles" aria-label="Totals">
-      {tiles.map((t) => (
-        <div key={t.title} className="analysis-tile">
-          <span className="analysis-tile-title">{t.title}</span>
-          <span className="analysis-tile-value">{t.value}</span>
-          {t.change && <span className="analysis-tile-change">{t.change}</span>}
-          {t.note && <span className="analysis-tile-change">{t.note}</span>}
-        </div>
-      ))}
+      {shown.length === 0 ? (
+        <p className="analysis-empty">
+          Fitness estimates start with the first training load above zero. Runs, rides and sports can get a load from heart rate, power or pace once you set your thresholds in the iPhone app, or from intervals.icu.
+        </p>
+      ) : (
+        <>
+          {firstLoad && firstLoad > addDays(range.from, -FITNESS_DAYS) && (
+            <p className="analysis-note">Your first load is from {shortDate(firstLoad)}, so the estimate needs about six weeks to settle.</p>
+          )}
+          <FitnessChart key={range.key} days={shown} byDate={byDate} miles={miles} />
+          {sources.length > 0 && (
+            <p className="analysis-attribution">Load from {listText(sources)}.</p>
+          )}
+        </>
+      )}
     </section>
   );
 }
 
-/** "2 estimated from effort ratings": which part of a load total is an estimate. */
-function estimatedNote(totals: Totals): string | undefined {
-  if (totals.estimated === 0) return undefined;
-  if (totals.estimated === totals.scored) return totals.scored === 1 ? 'Estimated from your effort rating' : 'All estimated from effort ratings';
-  return `${totals.estimated} ${totals.estimated === 1 ? 'session' : 'sessions'} estimated from effort ratings`;
+function TotalsTable({ current, previous, miles, range, groups }: {
+  current: Totals; previous: Totals | null; miles: boolean; range: Range; groups: Group[];
+}) {
+  const kind = distanceKind(current, previous);
+  const distance = (value: number) => kind ? formatActivityDistance(value, kind, miles) ?? noDistance(kind, miles) : '';
+  const meters = (t: Totals) => kind ? t.meters.get(kind) ?? 0 : 0;
+  const rows = [
+    { label: 'Training time', read: (t: Totals) => t.seconds, format: formatDuration, delta: signedDuration },
+    { label: 'Sessions', read: (t: Totals) => t.sessions },
+    ...(kind ? [{ label: KIND_DISTANCE[kind]!, read: meters, format: distance, delta: (n: number) => signedDistance(n, kind, miles) }] : []),
+    { label: 'Working sets', read: (t: Totals) => t.workingSets },
+    { label: 'Training load', read: (t: Totals) => t.load },
+  ];
+  let summary = 'View all totals';
+  if (previous) {
+    const diff = current.sessions - previous.sessions;
+    const distanceDiff = meters(current) - meters(previous);
+    const count = Math.abs(diff);
+    const sessions = diff ? `${count} ${diff > 0 ? 'more' : 'fewer'} ${count === 1 ? 'session' : 'sessions'}` : 'The same number of sessions';
+    const sports: Record<string, string> = { ride: 'on the bike', run: 'running', swim: 'swimming', walk: 'walking', hike: 'hiking' };
+    const distanceText = distance(Math.abs(distanceDiff));
+    summary = kind && distanceDiff && distanceText !== noDistance(kind, miles)
+      ? `${distanceText} ${distanceDiff > 0 ? 'more' : 'less'} ${sports[kind]} and ${sessions.toLowerCase()} overall`
+      : `${sessions} compared with the previous ${RANGE_NAMES[range.key]}`;
+  }
+  return <details>
+    <summary>{summary}</summary>
+    <div className="an-table">
+      <table>
+        <thead><tr><th scope="col">Metric</th><th scope="col">{rangeText(range.from, range.to)}</th>
+          {previous && range.previous && <><th scope="col">{rangeText(range.previous.from, range.previous.to)}</th><th scope="col">Change</th></>}
+        </tr></thead>
+        <tbody>{rows.map(({ label, read, format = (n: number) => n.toLocaleString('en-US'), delta = signed }) => {
+          const value = read(current), before = previous ? read(previous) : null;
+          const pct = value !== null && before !== null ? percentChange(value, before) : null;
+          return <tr key={label}>
+            <th scope="row">{label}</th><td>{value === null ? '—' : format(value)}</td>
+            {previous && <><td>{before === null ? '—' : format(before)}</td>
+              <td>{value === null || before === null ? '—' : <>{delta(value - before)}{pct && pct !== 'same' && ` (${pct})`}</>}</td></>}
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    <p className="muted">Load includes {sessionCount(current.scored)}{previous && ` (${previous.scored} before)`}. {estimatedNote(current)}
+      {previous?.estimated ? ` The earlier period includes ${previous.estimated} effort-based ${previous.estimated === 1 ? 'estimate' : 'estimates'}.` : ''} <a href="#analysis/load">Explore training load</a></p>
+    <div className="analysis-card-head">
+      <h3>Where the time went</h3>
+      {previous && <span className="muted analysis-key"><span className="prev-mark" aria-hidden="true" /> Previous period</span>}
+    </div>
+    <GroupBars groups={groups} comparing={!!previous} />
+  </details>;
 }
 
-function Change({ text, pct }: { text: string; pct: string | null }) {
-  return <><b>{text}</b>{pct && pct !== 'same' ? ` (${pct})` : ''} vs before</>;
+function estimatedNote(totals: Totals): string {
+  if (!totals.estimated) return '';
+  return `${sessionCount(totals.estimated)} ${totals.estimated === 1 ? 'was' : 'were'} estimated from effort ratings.`;
 }
 
 const signed = (n: number) => (n > 0 ? `+${n.toLocaleString('en-US')}` : n < 0 ? `−${Math.abs(n).toLocaleString('en-US')}` : '±0');
@@ -369,7 +388,8 @@ function FitnessChart({ days, byDate, miles }: { days: FitnessDay[]; byDate: Map
 
   const day = shownIndex !== null ? days[shownIndex] : null;
   const sessions = day ? (byDate.get(day.date) ?? []) : [];
-  const tipLeft = shownIndex !== null && x(shownIndex) > W - 260 ? x(shownIndex) - 250 : (shownIndex !== null ? x(shownIndex) + 14 : 0);
+  const anchor = shownIndex === null ? 0 : x(shownIndex);
+  const tipLeft = Math.max(0, anchor > W - 260 ? anchor - 250 : anchor + 14);
 
   return (
     <div className="an-chart" ref={ref}>
@@ -423,7 +443,7 @@ function FitnessChart({ days, byDate, miles }: { days: FitnessDay[]; byDate: Map
             <ul className="an-tip-sessions">
               {sessions.map((s) => (
                 <li key={s.key}>
-                  {pinned ? <a href={activityHref(s)}>{s.title}</a> : s.title}
+                  {pinned ? <a href={activityHref(s)}>{s.title}{!!s.slot && ` · ${kindLabel(s)}`}</a> : s.title}
                   <span className="muted">{sessionFacts(s, miles)}</span>
                   {s.attribution && <span className="muted an-tip-source">{s.attribution}</span>}
                 </li>
@@ -457,10 +477,12 @@ function FitnessChart({ days, byDate, miles }: { days: FitnessDay[]; byDate: Map
 /** The week's summed load, with fitness, fatigue and form at its last day. */
 function weeklyRows(days: FitnessDay[]): FitnessDay[] {
   const rows: FitnessDay[] = [];
-  for (let i = 0; i < days.length; i += 7) {
-    const week = days.slice(i, i + 7);
-    const end = week[week.length - 1]!;
-    rows.push({ ...end, date: week[0]!.date, load: week.reduce((sum, d) => sum + d.load, 0) });
+  // The first scored day may be midweek. Use the calendar weeks from the chart above.
+  for (const day of days) {
+    const week = mondayOf(day.date);
+    const last = rows.at(-1);
+    if (last?.date === week) rows[rows.length - 1] = { ...day, date: week, load: last.load + day.load };
+    else rows.push({ ...day, date: week });
   }
   return rows;
 }
@@ -471,104 +493,100 @@ function sessionFacts(entry: Entry, miles: boolean): string {
     const distance = formatActivityDistance(entry.meters, entry.activityKind, miles);
     if (distance) facts.push(distance);
   }
-  if (entry.seconds > 0) facts.push(formatDuration(entry.seconds));
+  if (entry.seconds > 0) facts.push(formatClock(entry.seconds));
   // An effort rating's load is an estimate, never shown as a measured one.
   facts.push(entry.load === null ? 'no load' : `${entry.loadEstimated ? 'estimated load' : 'load'} ${entry.load}`);
   return ` · ${facts.join(' · ')}`;
 }
 
-// ---- time chart -----------------------------------------------------------
-
-function TimeChart({ buckets, unit }: { buckets: Bucket[]; unit: 'week' | 'month' }) {
-  const [ref, width] = useWidth<HTMLDivElement>();
-  const [active, setActive] = useState<number | null>(null);
-  const W = Math.max(width, 320);
-  const H = 220;
-  const left = 40;
-  const right = 8;
-  const top = 10;
-  const bottom = 24;
-  const most = Math.max(...buckets.map((b) => totalSeconds(b.seconds)), 3600);
-  const topHours = niceCeiling(most / 3600);
-  const tickStep = topHours / (topHours <= 4 ? topHours : 3);
-  const slot = (W - left - right) / buckets.length;
-  const barW = Math.max(3, Math.min(48, slot * 0.6));
-  const y = (s: number) => top + (H - top - bottom) * (1 - s / (topHours * 3600));
-  const labelEvery = Math.max(1, Math.ceil(buckets.length / Math.max(2, Math.floor((W - left - right) / 70))));
-  const activeBucket = active !== null ? buckets[active] : null;
-  const tipLeft = active !== null ? (left + slot * (active + 0.5) > W - 240 ? left + slot * (active + 0.5) - 236 : left + slot * (active + 0.5) + 16) : 0;
-  const ticks: number[] = [];
-  for (let h = 0; h <= topHours + 1e-9; h += tickStep) ticks.push(h);
-
-  function onKey(event: KeyboardEvent) {
-    const from = active ?? buckets.length - 1;
-    if (event.key === 'ArrowLeft') { setActive(Math.max(0, from - 1)); event.preventDefault(); }
-    else if (event.key === 'ArrowRight') { setActive(Math.min(buckets.length - 1, from + 1)); event.preventDefault(); }
-    else if (event.key === 'Escape') setActive(null);
+/** Real buttons expose each period's value and open its exact sessions, including same-day workouts. */
+function PeriodChart({ series: { buckets, unit }, range, load }: {
+  series: ReturnType<typeof bucketsFor>; range: Range; load: boolean;
+}) {
+  // Store the selected period on this history entry so Back from a session
+  // restores the drilldown without changing bookmarked URLs.
+  const [index, setIndex] = useState(() => {
+    const saved = typeof window !== 'undefined' && window.history.state?.progressPeriod;
+    const i = saved?.range === range.key ? buckets.findIndex(b => b.start === saved.start) : -1;
+    return i < 0 ? buckets.length - 1 : i;
+  });
+  function select(i: number) {
+    setIndex(i);
+    const progressPeriod = { range: range.key, start: buckets[i]!.start };
+    window.history.replaceState({ ...window.history.state, progressPeriod }, '');
   }
-
-  return (
-    <div className="an-chart" ref={ref}>
-      <svg width={W} height={H} role="img" tabIndex={0} onKeyDown={onKey} onPointerLeave={() => setActive(null)}
-        aria-label={`Training time by ${unit}. Use the left and right arrow keys to read each ${unit}.`}>
-        {ticks.map((h) => (
-          <g key={h}>
-            <line className="grid-line" x1={left} x2={W - right} y1={y(h * 3600)} y2={y(h * 3600)} />
-            <text className="axis" x={left - 8} y={y(h * 3600) + 4} textAnchor="end">{trimNumber(h)}h</text>
-          </g>
-        ))}
-        {buckets.map((b, i) => {
-          const cx = left + slot * i + (slot - barW) / 2;
-          let base = 0;
-          return (
-            <g key={b.start} onPointerEnter={() => setActive(i)}>
-              <rect className="hit" x={left + slot * i} y={top} width={slot} height={H - top - bottom} />
-              {FAMILIES.map((f) => {
-                const s = b.seconds[f] ?? 0;
-                if (s <= 0) return null;
-                const y0 = y(base);
-                base += s;
-                const y1 = y(base);
-                return <rect key={f} className={`bar fam-fill-${f}`} x={cx} y={y1 + 1} width={barW} height={Math.max(1, y0 - y1 - 2)} rx={Math.min(3, barW / 2)} />;
-              })}
-              {(b.current || (i % labelEvery === 0 && buckets.length - 1 - i >= labelEvery)) && (
-                <text className={`axis${b.current ? ' strong' : ''}`} x={cx + barW / 2} y={H - 6} textAnchor="middle">
-                  {b.current ? (unit === 'week' ? 'This week' : 'This month') : unit === 'week' ? shortDate(b.start) : monthLabel(b.start)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        {active !== null && <rect className="bar-focus" x={left + slot * active} y={top} width={slot} height={H - top - bottom} rx={4} />}
-      </svg>
-      {activeBucket && (
-        <div className="an-tip" style={{ left: tipLeft, top: 16 }}>
-          <div className="an-tip-when">{unit === 'week' ? `Week of ${shortDate(activeBucket.start)}` : monthLabel(activeBucket.start, true)}</div>
-          {FAMILIES.filter((f) => (activeBucket.seconds[f] ?? 0) > 0).map((f) => (
-            <div key={f} className="an-tip-row"><span>{FAMILY_LABELS[f]}</span><span>{formatDuration(activeBucket.seconds[f]!)}</span></div>
-          ))}
-          <div className="an-tip-row total"><span>Total</span><span>{formatDuration(totalSeconds(activeBucket.seconds))}</span></div>
-          <p className="muted an-tip-none">{activeBucket.sessions} {activeBucket.sessions === 1 ? 'session' : 'sessions'}</p>
-        </div>
-      )}
-      <details className="an-table">
-        <summary>Show as a table</summary>
-        <table>
-          <thead><tr><th scope="col">{unit === 'week' ? 'Week of' : 'Month'}</th>{FAMILIES.map((f) => <th key={f} scope="col">{FAMILY_LABELS[f]}</th>)}<th scope="col">Total</th><th scope="col">Sessions</th></tr></thead>
-          <tbody>
-            {buckets.map((b) => (
-              <tr key={b.start}>
-                <th scope="row">{unit === 'week' ? shortDate(b.start) : monthLabel(b.start, true)}</th>
-                {FAMILIES.map((f) => <td key={f}>{formatDuration(b.seconds[f] ?? 0)}</td>)}
-                <td>{formatDuration(totalSeconds(b.seconds))}</td>
-                <td>{b.sessions}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+  const selected = buckets[index] ?? buckets[buckets.length - 1]!;
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const counts = !load && !buckets.some(b => totalSeconds(b.seconds) > 0);
+  const value = (b: Bucket) => load ? b.load : counts ? b.sessions : totalSeconds(b.seconds);
+  const display = (n: number | null) => n === null ? 'No score' : load || counts ? n.toLocaleString('en-US') : formatDuration(n);
+  const label = (b: Bucket) => unit === 'week' ? `Week of ${shortDate(b.start)}` : monthLabel(b.start, true);
+  const reading = (b: Bucket) => !b.sessions ? 'No sessions logged'
+    : [sessionCount(b.sessions), totalSeconds(b.seconds) ? formatDuration(totalSeconds(b.seconds)) : 'Time unknown',
+       load && (b.load === null ? 'No score' : `Load ${display(b.load)}`),
+       load && b.estimated > 0 && `${b.estimated} estimated from effort`].filter(Boolean).join(' · ');
+  const step = load || counts ? 2 : 120;
+  const max = Math.max(...buckets.map(b => value(b) ?? 0), step);
+  const upper = Math.ceil(niceCeiling(max / step)) * step;
+  const compact = width > 0 && (width - 52) / buckets.length < 32;
+  const stride = Math.max(1, Math.ceil((buckets.length * 66) / Math.max(width - 52, 220)));
+  const title = `${load ? 'Training load' : counts ? 'Sessions' : 'Training time'} by ${unit}`;
+  function move(event: KeyboardEvent<HTMLButtonElement>, i: number) {
+    const target = event.key === 'ArrowLeft' ? i - 1 : event.key === 'ArrowRight' ? i + 1 :
+      event.key === 'Home' ? 0 : event.key === 'End' ? buckets.length - 1 : null;
+    if (target === null) return;
+    event.preventDefault();
+    const next = Math.max(0, Math.min(target, buckets.length - 1));
+    select(next);
+    ref.current?.querySelectorAll('button')[next]?.focus();
+  }
+  return <section className="analysis-card progress-chart" aria-labelledby="period-title">
+    <div className="progress-row">
+      <h2 id="period-title">{title}</h2>
+      <span className="muted">{rangeText(range.from, range.to)}</span>
     </div>
-  );
+    <div ref={ref} className="period-bars" role="group" aria-label={`Choose a ${unit} to see the sessions. Use the left and right arrow keys.`}>
+      {[upper, upper / 2, 0].map((n, i) => <div key={i} className="period-guide" style={{ top: i * 64 }} aria-hidden="true"><span>{display(n)}</span></div>)}
+      {buckets.map((b, i) => {
+        const amount = value(b);
+        const text = `${label(b)}, ${reading(b)}`;
+        return <button key={b.start} type="button" aria-pressed={b === selected} aria-label={text} title={text}
+          tabIndex={b === selected ? 0 : -1} onKeyDown={e => move(e, i)} onClick={() => select(i)}>
+          <span className="period-ink" style={{ height: amount ? Math.max(2, amount / upper * 128) : 0 }} />
+          <span className="period-label">{(buckets.length - i - 1) % stride === 0 && (unit === 'week' ? shortDate(b.start) : monthLabel(b.start))}</span>
+        </button>;
+      })}
+    </div>
+    <div className="progress-row period-sessions" aria-live="polite">
+      <div className="period-selection">
+        {compact ? (
+          <select aria-label={`Selected ${unit}`} value={selected.start} onChange={e => select(e.target.selectedIndex)}>
+            {buckets.map(b => <option key={b.start} value={b.start}>{label(b)}</option>)}
+          </select>
+        ) : <h3>{label(selected)}</h3>}
+        <span className="muted">{reading(selected)}</span>
+      </div>
+      <div className="progress-links">{selected.entries.map(entry =>
+        <a key={entry.key} href={activityHref(entry)}>{entry.title}{!!entry.slot && ` · ${kindLabel(entry)}`} · {shortDate(entry.date)}
+          {entry.seconds > 0 && ` · ${formatClock(entry.seconds)}`}<span aria-hidden="true"> ↗</span></a>)}</div>
+    </div>
+    <details className="an-table">
+      <summary>Show as a table</summary>
+      <table>
+        <thead><tr><th scope="col">{unit === 'week' ? 'Week of' : 'Month'}</th>
+          {!load && !counts && FAMILIES.map(f => <th key={f} scope="col">{FAMILY_LABELS[f]}</th>)}
+          {!counts && <th scope="col">{load ? 'Training load' : 'Total time'}</th>}<th scope="col">Sessions</th></tr></thead>
+        <tbody>
+          {buckets.map(b => <tr key={b.start}>
+            <th scope="row">{unit === 'week' ? shortDate(b.start) : monthLabel(b.start, true)}</th>
+            {!load && !counts && FAMILIES.map(f => <td key={f}>{formatDuration(b.seconds[f] ?? 0)}</td>)}
+            {!counts && <td>{display(value(b))}{load && b.estimated > 0 && ` (${b.estimated} estimated)`}</td>}
+            <td>{b.sessions}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </details>
+  </section>;
 }
 
 // ---- groups ---------------------------------------------------------------
@@ -598,10 +616,4 @@ function GroupBars({ groups, comparing }: { groups: Group[]; comparing: boolean 
       })}
     </ul>
   );
-}
-
-// ---- helpers --------------------------------------------------------------
-
-function trimNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }

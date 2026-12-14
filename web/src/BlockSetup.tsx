@@ -16,7 +16,7 @@ import { useEditorDraft } from './useEditorDraft';
 import type { Catalog, Write } from './WorkoutEditor';
 import './setup.css';
 
-const STEPS = ['What it’s for', 'Your week', 'How it builds'] as const;
+const STEPS = ['Goal', 'Workouts', 'Weekly changes'] as const;
 type Step = 1 | 2 | 3;
 
 const sameJSON = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -30,7 +30,7 @@ export const listed = (names: readonly string[]) =>
  * needs to be walked through more clearly how to set it up"): what it is
  * for, what one week of it looks like, and how it builds. An event is the
  * first question, so nothing leaves the Plan page. Nothing is saved until
- * Start block; the draft is kept in this browser.
+ * Start program; the draft is kept in this browser.
  */
 export function BlockSetup({ state, write, busy, today, accountId, catalog, miles, onCancel }: {
   state: StateResponse;
@@ -83,12 +83,12 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
   const stepOneProblem = draft.purpose === 'event'
     ? (eventResult && 'error' in eventResult ? eventResult.error
       : weeksToEvent(draft.start, event.date) == null
-        ? (event.date < draft.start ? 'The event is before the block starts. Pick a later date or an earlier start.'
-          : `A block can be up to ${MAX_PROGRAM_WEEKS} weeks. Pick a later start, or a set number of weeks.`)
+        ? (event.date < draft.start ? 'The event is before the program starts. Pick a later date or an earlier start.'
+          : `A program can be up to ${MAX_PROGRAM_WEEKS} weeks. Pick a later start, or a set number of weeks.`)
         : null)
     : validBlockWeeks(draft.weeks) ? null : `Enter between 1 and ${MAX_PROGRAM_WEEKS} whole weeks.`;
-  const stepTwoProblem = ownIds.length === 0 ? 'Put at least one workout in the block.'
-    : overfull.length > 0 ? `${overfull.map((day) => WEEKDAY_LABELS[day]).join(', ')} ${overfull.length === 1 ? 'has' : 'have'} more than ${MAX_DAY_WORKOUTS} workouts in the block. Take one off.`
+  const stepTwoProblem = ownIds.length === 0 ? 'Put at least one workout in the program.'
+    : overfull.length > 0 ? `${overfull.map((day) => WEEKDAY_LABELS[day]).join(', ')} ${overfull.length === 1 ? 'has' : 'have'} more than ${MAX_DAY_WORKOUTS} workouts in the program. Take one off.`
       : null;
   const body = stepOneProblem || stepTwoProblem ? null : setupBlockRequest(draft, live, miles);
   const easyEvery = weeks != null ? setupEasy(draft, weeks) : null;
@@ -101,7 +101,7 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
   };
 
   const cancel = () => {
-    if (retained.record && !window.confirm('Discard your unfinished block?')) return;
+    if (retained.record && !window.confirm('Discard your unfinished program?')) return;
     retained.clear(); onCancel?.();
   };
   // The Add box holds a form of its own (a run's steps), so the setup is
@@ -135,8 +135,8 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
 
   if (retained.unreadable) return (
     <section className="panel" role="alert">
-      <p>This browser’s new-block draft could not be read. No change has been sent.</p>
-      <button type="button" onClick={() => retained.clear()}>Discard unreadable new-block draft</button>
+      <p>This browser’s new program draft could not be read. No change has been sent.</p>
+      <button type="button" onClick={() => retained.clear()}>Discard unreadable new program draft</button>
     </section>
   );
 
@@ -173,11 +173,11 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
           );
         })}
       </ol>
-      {exists && <p role="alert" className="problem">A block has been saved since you started. Your draft is kept, but cannot replace that block. Discard this draft to work with the saved block.</p>}
+      {exists && <p role="alert" className="problem">A program was saved since you started. Your draft cannot replace it. Discard this draft to edit the saved program.</p>}
       {needsReview && !exists && (
-        <section className="panel" aria-label="Review new-block draft">
+        <section className="panel" aria-label="Review new program draft">
           <h3>Review your week</h3>
-          <p>Your every-week row changed since you began. Your choices are kept. Look over the week the block starts from before continuing.</p>
+          <p>Your repeating week changed since you began. We kept your choices. Review the changes before continuing.</p>
           <div className="block-grid-wrap"><table><thead><tr><th>Day</th><th>Before</th><th>Now</th></tr></thead>
             <tbody>{WEEKDAYS.map((day) => <tr key={day}><th scope="row">{WEEKDAY_LABELS[day]}</th><td>{dayDescription(draft, day)}</td><td>{dayDescription(fresh, day)}</td></tr>)}</tbody></table></div>
           <button type="button" className="ghost" disabled={busy} onClick={() => {
@@ -191,15 +191,15 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
       <div className="setup-body" onKeyDown={onEnter}>
         {step === 1 && (
           <>
-            <h1 id="block-new-title">What is this block for?</h1>
-            <p className="setup-lead">A block is a few weeks of training that build toward something. Nothing changes until you start it.</p>
+            <h2 id="block-new-title">What are you training for?</h2>
+            <p className="setup-lead">Set a finish date or choose a duration. Your schedule stays the same until you start the program.</p>
             <fieldset className="setup-options" disabled={busy}>
-              <legend className="visually-hidden">What the block is for</legend>
+              <legend className="visually-hidden">Program goal</legend>
               <div className={draft.purpose === 'event' ? 'setup-option on' : 'setup-option'}>
                 <label className="setup-option-head">
                   <input type="radio" name="block-purpose" checked={draft.purpose === 'event'} onChange={() => change({ purpose: 'event' })} />
                   <span><strong>An event or a date</strong>
-                    <small className="muted">A race, a test day, a season opener. The block ends that week.</small></span>
+                    <small className="muted">The program ends the week of your race, test day or season opener.</small></span>
                 </label>
                 {draft.purpose === 'event' && (
                   <>
@@ -247,8 +247,8 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
                     </div>
                     <p className="fine muted" role="status">
                       {weeks != null
-                        ? `That is ${weeks} ${weeks === 1 ? 'week' : 'weeks'} from ${shortDate(draft.start)}. The event also shows on Analysis, and you stay here.`
-                        : 'Its date sets how many weeks the block has.'}
+                        ? `That is ${weeks} ${weeks === 1 ? 'week' : 'weeks'} from ${shortDate(draft.start)}. You can also see the event in Progress → Event.`
+                        : 'The event date sets the length of your program.'}
                     </p>
                   </>
                 )}
@@ -289,22 +289,29 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
 
         {step === 2 && (
           <>
-            <h1 id="block-new-title">What does one week of it look like?</h1>
+            <h2 id="block-new-title">Which workouts will change?</h2>
             <p className="setup-lead">
-              Put each workout on the day you will do it. It starts from your week as it is now. The block repeats this
-              week {weeks ?? ''} {weeks === 1 ? 'time' : 'times'}, and next you set how it builds.
+              Add or move workouts into the program to set weekly targets. When you start the program, these workouts leave your repeating week.
+              Other workouts stay in your repeating week.
             </p>
+            {WEEKDAYS.map(day => {
+              const own = ownOn(day);
+              const skipped = besideOn(day).filter(id => !own.includes(id)).slice(Math.max(0, MAX_DAY_WORKOUTS - own.length));
+              return skipped.length > 0 && <p key={day} role="status" className="problem">
+                {WEEKDAY_LABELS[day]} fits {MAX_DAY_WORKOUTS} workouts. During the program, there’s no room for {skipped.map(nameOf).join(', ')} on this day.
+              </p>;
+            })}
             <div className="block-grid-wrap">
-              <div className="setup-lanes" role="table" aria-label="One week of the block">
+              <div className="setup-lanes" role="table" aria-label="One week of the program">
                 <div className="setup-lane head" role="row">
                   <div role="columnheader"><span className="visually-hidden">Row</span></div>
                   {WEEKDAYS.map((day) => <div key={day} role="columnheader">{WEEKDAY_LABELS[day].slice(0, 3)}</div>)}
                 </div>
                 <div className="setup-lane own" role="row">
                   <div role="rowheader" className="setup-lane-label">
-                    <span className="kicker">In this block</span>
+                    <span className="kicker">In this program</span>
                     <strong>{weeks ?? '–'} {weeks === 1 ? 'week' : 'weeks'}</strong>
-                    <small>Can change from week to week. Ends with the block.</small>
+                    <small>Targets can change each week. Ends with the program.</small>
                   </div>
                   {WEEKDAYS.map((day) => {
                     const ids = ownOn(day);
@@ -324,7 +331,7 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
                           );
                         })}
                         <button type="button" className={adding === day ? 'setup-add on' : 'setup-add'} disabled={busy || ids.length >= MAX_DAY_WORKOUTS}
-                          aria-expanded={adding === day} aria-label={`Add to the block on ${WEEKDAY_LABELS[day]}`}
+                          aria-expanded={adding === day} aria-label={`Add to the program on ${WEEKDAY_LABELS[day]}`}
                           onClick={() => setAdding(adding === day ? null : day)}>+ Add</button>
                       </div>
                     );
@@ -334,7 +341,7 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
                   <div role="rowheader" className="setup-lane-label">
                     <span className="kicker">Every week</span>
                     <strong>Carries on</strong>
-                    <small>The same every week, block or not.</small>
+                    <small>Keeps repeating after the program ends.</small>
                   </div>
                   {WEEKDAYS.map((day) => (
                     <div key={day} role="cell" className="setup-cell">
@@ -344,8 +351,8 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
                           <div key={id} className="setup-card quiet">
                             <strong>{nameOf(id)}</strong>
                             {time ? <small className="muted">{formatScheduleTime(time)}</small> : null}
-                            <button type="button" className="link small" disabled={busy} aria-label={`Move ${nameOf(id)} into the block`}
-                              onClick={() => change({ picked: [...picked, id] })}>Into block</button>
+                            <button type="button" className="link small" disabled={busy} aria-label={`Move ${nameOf(id)} into the program`}
+                              onClick={() => change({ picked: [...picked, id] })}>Into program</button>
                           </div>
                         );
                       })}
@@ -356,7 +363,7 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
             </div>
             {adding && (
               <div className="setup-adding">
-                <AddWorkout key={adding} title={`Add to the block on ${WEEKDAY_LABELS[adding]}s`} action={`Add to ${WEEKDAY_LABELS[adding]}`}
+                <AddWorkout key={adding} title={`Add to the program on ${WEEKDAY_LABELS[adding]}s`} action={`Add to ${WEEKDAY_LABELS[adding]}`}
                   state={state} accountId={accountId} catalog={catalog} write={write} busy={busy} miles={miles}
                   unavailable={(workout) => ownOn(adding).includes(workout.id) ? 'Already on this day' : null}
                   onPlace={(id) => place(id, adding)} onCancel={() => setAdding(null)} />
@@ -364,8 +371,8 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
             )}
             <p className="fine muted">
               {besideIds.length > 0
-                ? `${listed(besideIds.map(nameOf))} already ${besideIds.length === 1 ? 'repeats' : 'repeat'} every week, so ${besideIds.length === 1 ? 'it stays where it is' : 'they stay where they are'}. Choose Into block on one if this block should change it from week to week.`
-                : 'Anything you do every week anyway, like a weekly game, can stay out of the block. Add it in Schedule and it carries on beside it.'}
+                ? `${listed(besideIds.map(nameOf))} ${besideIds.length === 1 ? 'repeats' : 'repeat'} every week. Select “Into program” to change a workout’s weekly targets.`
+                : 'To repeat a workout even after the program ends, add it to the top row in Schedule.'}
             </p>
             {tried && stepTwoProblem && <p role="alert" className="problem">{stepTwoProblem}</p>}
           </>
@@ -373,8 +380,8 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
 
         {step === 3 && (
           <>
-            <h1 id="block-new-title">How should it build?</h1>
-            <p className="setup-lead">Pick how each workout grows and every week fills in. You can change any single week after the block starts.</p>
+            <h2 id="block-new-title">How should it build?</h2>
+            <p className="setup-lead">Choose how each workout changes and review the weekly targets. You can edit individual weeks after the program starts.</p>
             {!body ? <p role="alert" className="problem">{stepOneProblem ?? stepTwoProblem ?? 'Go back and finish the earlier steps.'}</p> : (
               <>
                 <div className="setup-easy">
@@ -427,24 +434,24 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
                 </div>
                 <p className="fine muted">
                   {draft.purpose === 'event' && weeks != null ? `The last week ends ${shortDate(addDays(draft.start, weeks * 7 - 1))}, the week of ${event.name.trim() || 'your event'}. ` : ''}
-                  {besideIds.length > 0 ? `Beside the block every week: ${listed(besideIds.map(nameOf))}.` : ''}
+                  {besideIds.length > 0 ? `Also in your repeating week · ${listed(besideIds.map(nameOf))}.` : ''}
                 </p>
               </>
             )}
-            {tried && !body && <p role="alert" className="problem">Finish the earlier steps to start the block.</p>}
+            {tried && !body && <p role="alert" className="problem">Finish the earlier steps to start the program.</p>}
           </>
         )}
 
         <div className="form-actions">
           {step === 3
-            ? <button type="button" className="primary" disabled={busy || !body || needsReview || exists} onClick={() => { void submit(); }}>Start block</button>
+            ? <button type="button" className="primary" disabled={busy || !body || needsReview || exists} onClick={() => { void submit(); }}>Start program</button>
             : <button type="button" className="primary" disabled={busy || needsReview || exists} onClick={forward}>Continue</button>}
           {step > 1 && <button type="button" className="ghost" disabled={busy} onClick={() => go((step - 1) as Step)}>Back</button>}
-          <button type="button" className="ghost" disabled={busy} onClick={cancel}>{retained.record ? 'Discard this block' : 'Cancel'}</button>
+          <button type="button" className="ghost" disabled={busy} onClick={cancel}>{retained.record ? 'Discard this program' : 'Cancel'}</button>
           {step === 1 && retained.record && <span className="muted fine">Kept in this browser until you start or discard it.</span>}
           {step === 2 && (
-            <span className="muted fine">{ownIds.length} block {ownIds.length === 1 ? 'workout' : 'workouts'} a week
-              {besideIds.length > 0 ? ` · ${besideIds.length} every-week ${besideIds.length === 1 ? 'one' : 'ones'} beside ${ownIds.length === 1 ? 'it' : 'them'}` : ''}</span>
+            <span className="muted fine">{ownIds.length} {ownIds.length === 1 ? 'workout' : 'workouts'} in the program
+              {besideIds.length > 0 ? ` · ${besideIds.length} in your repeating week` : ''}</span>
           )}
         </div>
       </div>

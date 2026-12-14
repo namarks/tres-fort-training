@@ -16,7 +16,7 @@ export function StrengthPage({ state, catalog, today, retryCatalog }: {
   const selected = matches.find(item => item.exercise.id === selectedId)
     ?? matches.find(item => item.inPlan && item.setCount > 0) ?? matches.find(item => item.setCount > 0) ?? matches[0];
   return <>
-    <div className="analysis-head"><div><h1>Strength</h1><p className="muted analysis-sub">Your lifts, reps and holds over time.</p></div>
+    <div className="analysis-head"><div><h2>Strength</h2><p className="muted analysis-sub">Your lifts, reps and holds over time.</p></div>
       <div className="an-pills" role="group" aria-label="Strength range">{RANGE_KEYS.map(key => <button type="button" key={key}
         aria-pressed={key === rangeKey} onClick={() => setRangeKey(key)}>{RANGE_LABELS[key]}</button>)}</div></div>
     {catalog.kind === 'loading' ? <p role="status">Loading your exercises…</p> : catalog.kind === 'error' ?

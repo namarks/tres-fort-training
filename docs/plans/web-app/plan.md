@@ -350,6 +350,20 @@ partner training are not web features.
 - [ ] **P3 — Trends and progress**
   - Equal in importance to plan editing; it can run alongside P2 once P1 is
     in.
+  - Desktop redesign (2026-12-13, repository only). Plan, Activity and
+    Progress are the primary destinations. The account menu holds Settings,
+    sign out and, for the owner, Members and Diagnostics. Plan → Training
+    program (`#block`) shows a four-week example alongside a repeating
+    workout before setup. Activity starts with one month of history grouped
+    by week. Opening a session reveals the record and a compact session
+    list. Progress (`#analysis`) leads with consistency and training time.
+    Selecting a week or month opens its session links. Totals, highlights
+    and calculations expand on demand. Strength, Training load
+    (`#analysis/load`) and Event share horizontal navigation. Older links
+    still work. This replaces the original layouts described below.
+    Calendar encouragement, requests and replies are a separate follow-up
+    once [accountability buddies](../accountability-buddies/plan.md) P1–P3
+    provide pairing, alerts and replies.
   - Built first (owner, 2026-11-08: a scrollable Activity page beside the
     calendar): an Activity page (`#activity`, `web/src/ActivityPage.tsx`)
     that follows the iPhone Activity tab's one-page redesign
