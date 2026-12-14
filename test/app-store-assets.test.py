@@ -1,5 +1,6 @@
 """Asset gates must reject corruption and source drift even under python -O."""
 from pathlib import Path
+import json
 import os
 import struct
 import subprocess
@@ -35,9 +36,9 @@ class AssetValidationTests(unittest.TestCase):
         ipad = screenshot_dimensions('ipad')
         self.assertEqual(len(iphone), 5)
         self.assertEqual(set(iphone.values()), {(1206, 2622)})
-        self.assertEqual(set(ipad), set(iphone) | {'06-station.png'})
+        self.assertEqual(set(ipad), set(iphone) | {'07-station.png'})
         self.assertEqual({ipad[name] for name in iphone}, {(2064, 2752)})
-        self.assertEqual(ipad['06-station.png'], (2064, 2752))
+        self.assertEqual(ipad['07-station.png'], (2064, 2752))
         with self.assertRaises(ValueError): screenshot_dimensions('unknown')
         for dimensions in ((2064, 2752), (2752, 2064)):
             width, height = dimensions
@@ -48,6 +49,18 @@ class AssetValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError): validate_png(image, dimensions[::-1])
             with self.assertRaises(ValueError):
                 validate_png(self.signature + header + self.image + self.end, dimensions)
+
+    def test_every_screenshot_has_a_short_caption(self):
+        # scripts/frame-app-store-screenshots.mjs puts these above each image.
+        path = Path(__file__).resolve().parents[1] / 'ios/fastlane/screenshot-captions.json'
+        captions = json.loads(path.read_text(encoding='utf-8'))
+        for family in ('iphone', 'iphone-large', 'ipad'):
+            for name in screenshot_dimensions(family):
+                self.assertIn(name[:-len('.png')], captions, f'{family} {name} has no caption')
+        for name, text in captions.items():
+            self.assertRegex(name, r'^\d{2}-[a-z]+$')
+            self.assertEqual(text, text.strip())
+            self.assertLessEqual(len(text), 40, f'{name}: captions must read at thumbnail size')
 
     def test_large_iphone_capture_uses_the_same_screens_at_its_native_size(self):
         iphone = screenshot_dimensions('iphone')
