@@ -288,6 +288,11 @@ integration or social breadth.
   Repository, website and in-app copy are done, and 1.1 shipped the new
   subtitle and keywords; the App Store description comes with 1.2. The
   source was published as this repository on 2026-11-15.
+- [Share cards for Stories](share-cards/plan.md) — **active**; share a run,
+  ride or lifting day as an Instagram Story: a stats sticker over your own
+  photo first, then a plan sticker and card, with a link that opens the app
+  or the App Store (owner 2026-12-14). P0, the stats sticker and Share sheet
+  on iPhone, is next.
 - [Plan on the web](web-app/plan.md) — **active**; sign in at
   `app.tresfort.app` with the same Apple account to plan training and analyze
   trends with a big screen and a mouse. The calendar, plan editing, the
