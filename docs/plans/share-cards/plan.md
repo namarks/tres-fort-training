@@ -40,12 +40,14 @@ first, tidied plan card, the Share sheet).
     TRÈS FORT, on a clear background. It comes in white ink for dark photos
     and navy ink for bright ones. The member adds a photo with the system
     photo picker, which needs no library permission. Without a photo, the
-    sticker sits on the navy brand background. The round 2 mocks show a
-    centered layout and a corner layout; the owner picks one or both.
+    sticker sits on the navy brand background, or on nothing (Clear) to
+    paste over a photo in another app. Both round 2 layouts ship, corner
+    first so the photo leads, then centered (owner, 2026-12-14).
   - Options: hide start and finish (on by default, trims the first and last
     0.1 mi or 150 m of the drawn route) and show heart rate (on by default).
-    The route is drawn from data already on the phone (`ActivityRoute`), with
-    no map tiles in the image.
+    The line comes from the same route the activity's map shows
+    (`ActivityRoute`, or the recorder's own points on the run summary),
+    with no map tiles and no coordinates in the image.
   - Rendered on the iPhone (`ImageRenderer`) from the design tokens, at
     1080 × 1920 PNG with transparency for the sticker. No server change, no
     new stored data, no AI.
@@ -109,8 +111,8 @@ first, tidied plan card, the Share sheet).
 
 ## Next step
 
-**Now (@agent):** The owner picks the sticker layout (centered, corner or
-both) from round 2, then build P0 on the iPhone.
+**Now (@agent):** Drive the P0 iPhone build (`ios/TresFort/Share/`) through
+CI and Codex, then the owner checks it on TestFlight with a real run.
 
 **Owner:** Create a Meta developer app for P1 and send its app ID. Email
 Garmin the share mockups if Garmin-direct runs should be shareable.

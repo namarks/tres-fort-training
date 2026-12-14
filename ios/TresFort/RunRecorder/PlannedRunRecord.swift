@@ -217,11 +217,18 @@ struct PlannedRunRecordView: View {
                         await rateEffort(run.id, effort)
                     }
                 }
-                if let recordedRunID, let deleteRun {
-                    // Delete sits behind "…" so a stray tap can't reach it.
+                let deletable = recordedRunID != nil && deleteRun != nil
+                if deletable || ShareCard.canShare(run) {
                     HStack {
                         Spacer(minLength: 0)
-                        RecordedRunDeleteButton(recordingID: recordedRunID, delete: deleteRun)
+                        // A story card of this run (share-cards P0).
+                        if ShareCard.canShare(run) {
+                            ShareActivityButton(source: ShareCardSource(activity: run, routeSegments: routeSegments))
+                        }
+                        // Delete sits behind "…" so a stray tap can't reach it.
+                        if let recordedRunID, let deleteRun {
+                            RecordedRunDeleteButton(recordingID: recordedRunID, delete: deleteRun)
+                        }
                     }
                 }
             } else {

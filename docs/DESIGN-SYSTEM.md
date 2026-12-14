@@ -142,6 +142,13 @@ Rules:
   Station display) marks where you are in orange like the iPhone runner:
   the NOW row of the outline and the rest countdown.
 
+- **Share card**: `ShareStickerView` (`ios/TresFort/Share/`) is a fixed
+  360 × 640 pt picture rendered at 3x for Instagram Stories, so its type
+  doesn't follow Dynamic Type. Ink is `stickerWhite` with a soft
+  `stickerShadow` over dark photos, or `fortNavy` over bright ones; the
+  fort mark is `fortOrange`. No orange text, since it can't hold contrast
+  on an unknown photo. The Share sheet around it follows the usual rules.
+
 ## Brand logos
 
 Another company's logo appears only where a member connects Tres Fort to it,
