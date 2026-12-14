@@ -1,0 +1,55 @@
+.plan-heading {
+  padding-block: 26px 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.training-frame.plan-page,
+.training-frame.block-page,
+.training-frame.workouts { padding-block: 0 32px; }
+.plan-page .calendar, .plan-page .detail { min-width: 0; }
+.plan-page .schedule-head { margin-top: 0; }
+.schedule-hint { font-size: 0.875rem; }
+.schedule-head h2, .workout-list h2, .program-intro h2, .block-setup .setup-body h2 {
+  font: 650 1.3125rem/1.25 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  letter-spacing: -0.02em;
+}
+.workout-list h2, .block-head h2, .block-setup .setup-body h2 { margin-bottom: 0.35rem; }
+.library-hint a, .program-intro a, .every-day .fine a { color: var(--accent); text-underline-offset: 3px; }
+.program-link a.ghost { text-decoration: none; }
+.workout-list .library-hint { margin-bottom: 1rem; font-size: 0.925rem; }
+.plan-page .program-link { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.program-link h3 { margin: 0 0 0.35rem; }
+.program-link a, .program-intro a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.program-link a { margin-top: 0.35rem; }
+@media (min-width: 1001px) {
+  .plan-page .plan-start-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .training-frame.plan-page { grid-template-columns: minmax(0, 1fr) clamp(340px, 31vw, 400px); }
+}
+
+.program-intro { display: grid; gap: 18px; }
+.program-intro header { max-width: 650px; padding-block: 6px; }
+.program-intro h2 { margin-bottom: 0.5rem; }
+.program-intro p, .program-link p { margin: 0; }
+.program-intro .form-actions { align-items: center; gap: 1.25rem; margin: 0; }
+.block-page .program-example {
+  display: grid; gap: 1.25rem;
+  padding: clamp(16px, 2vw, 28px);
+  border: 1px solid var(--line);
+}
+.program-example .example-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.program-example h3 { margin: 0; }
+.program-example .kicker { margin-bottom: 0.5rem; }
+.example-weeks {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(8px, 2vw, 24px);
+}
+.example-weeks li { display: grid; align-content: start; gap: 0.4rem; }
+.example-weeks strong { font-variant-numeric: tabular-nums; }
+.example-track, .example-track span { display: block; height: 6px; border-radius: 3px; background: var(--surface-2); }
+.example-track span { background: var(--accent); }
+.program-example .example-repeat { padding-top: 1rem; border-top: 1px solid var(--line); }
+@media (max-width: 480px) {
+  .example-weeks { font-size: 0.875rem; }
+  .program-intro .form-actions { gap: 0.75rem; }
+}

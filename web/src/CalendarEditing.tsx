@@ -155,7 +155,7 @@ function AddToDate({ date, current, state, write, busy, adder, weekly, blockIds,
       action={everyWeek ? `Add to every ${dayName}` : current ? `Use on ${short}` : `Add to ${short}`}
       state={state} accountId={adder.accountId} catalog={adder.catalog} miles={adder.miles} write={write} busy={busy}
       // A block places its own workouts, so the repeating week can't take them.
-      unavailable={(workout) => everyWeek ? blockIds?.has(workout.id) ? 'In your block' : routineAddProblem(plan.schedule, day, workout.id)
+      unavailable={(workout) => everyWeek ? blockIds?.has(workout.id) ? 'In your program' : routineAddProblem(plan.schedule, day, workout.id)
         : workout.id === current?.id ? 'On this date now' : null}
       blocked={everyWeek && routineDayFull(held) ? `${dayName} already has five workouts every week.` : null}
       onPlace={async (workoutId, at) => {

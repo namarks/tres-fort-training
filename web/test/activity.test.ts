@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ActivityPage } from '../src/ActivityPage';
 import { describe, expect, it } from 'vitest';
 import type { StateActivity, StateResponse } from '../src/api';
 import type { ActivityRow, SessionRow, SetLogRow } from '../../src/types';
@@ -6,6 +9,7 @@ import {
   byWeek,
   exerciseLines,
   kindLabel,
+  loggedFacts,
   mayHaveRoute,
   totalsOf,
   totalsText,
@@ -100,6 +104,14 @@ function state(overrides: Partial<StateResponse> = {}): StateResponse {
 }
 
 describe('activity history', () => {
+  it('uses exact logged seconds for history, totals and the record when rounded minutes also exist', () => {
+    const row = logged('short', '2026-11-05', { duration_s: 90, duration_minutes: 2 });
+    const entries = buildHistory(state({ activities: [row] }), row.date, true);
+    expect(totalsOf(entries).seconds).toBe(90);
+    expect(entries[0]?.details).toContain('1:30');
+    expect(loggedFacts(row)).toContainEqual({ label: 'Time', value: '1:30' });
+  });
+
   it('lists workouts, activities and logged activities newest first', () => {
     const entries = buildHistory(state({
       sessions: [session('s1', '2026-11-03')],
@@ -309,7 +321,7 @@ describe('history cards', () => {
   it('shows an activity’s distance, time, pace, heart rate and load', () => {
     expect(activityCardStats(activity('r', '2026-11-05'), true)).toEqual([
       { label: 'Distance', value: '3.1 mi' },
-      { label: 'Time', value: '30m' },
+      { label: 'Time', value: '30:00' },
       { label: 'Pace', value: '9:39 /mi' },
       { label: 'Avg HR', value: '150 bpm' },
       { label: 'Load', value: '42' },
@@ -457,5 +469,51 @@ describe('record badges', () => {
     expect(labels(found, 'workout:lb')).toEqual([]);
     const highlight = findHighlights([], [set('a', 'kg', 24, 10, { weight_unit: 'kg' }), set('b', 'lb', 53, 10)], dates, '2026-10-02');
     expect(highlight.newBest).toBeNull();
+  });
+});
+
+
+describe('Activity browsing and exact records', () => {
+  const rows = state({
+    external_activities: [
+      activity('jan', '2023-01-06', { name: 'Morning run', moving_time_sec: 1305, source_attribution: 'Garmin Forerunner 945' }),
+      activity('dec', '2022-12-31', { name: 'Evening ride', kind: 'ride' }),
+      activity('older', '2022-12-30', { name: 'Park loop' }),
+    ],
+  });
+  const render = (initialKey: string | null, data = rows) => renderToStaticMarkup(createElement(ActivityPage, {
+    initialKey, state: data, catalog: null, accountId: 'u1', reload: async () => {},
+    onSignedOut: () => {}, onFeedbackSaved: () => {},
+  }));
+
+  it('opens the latest month with filters and route access, without selecting or mounting a record', () => {
+    const html = render(null);
+    expect(html).toContain('aria-label="Activity type"');
+    expect(html).toContain('href="#routes"');
+    expect(html).toContain('value="2022-12"');
+    expect(html).toContain('href="#activity/activity%3Ajan"');
+    expect(html).toContain('21:45');
+    expect(html).toContain('Garmin Forerunner 945');
+    expect(html).not.toContain('Evening ride');
+    expect(html).not.toContain('id="record-title"');
+    expect(html).not.toContain('Max heart rate');
+  });
+
+  it('opens the exact record in its month and keeps same-month navigation separate from record details', () => {
+    const html = render('activity:dec');
+    expect(html).toContain('aria-label="Sessions in this view"');
+    expect(html).toContain('href="#activity/activity%3Aolder"');
+    expect(html).toMatch(/id="record-title"[^>]*>Evening ride</);
+    expect(html).toContain('Max heart rate');
+    expect(html).not.toContain('Morning run');
+    expect(render('activity:jan')).toContain('Garmin Forerunner 945');
+  });
+
+  it('distinguishes empty history from missing records and never falls back to the newest run', () => {
+    expect(render(null, state())).toContain('Nothing here yet');
+    const missing = render('activity:missing');
+    expect(missing).toContain('Record unavailable');
+    expect(missing).not.toContain('Morning run');
+    expect(missing).not.toContain('Max heart rate');
   });
 });

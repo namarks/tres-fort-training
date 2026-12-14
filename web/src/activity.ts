@@ -63,6 +63,8 @@ export interface Entry {
   /** The session, activity or logged row id. */
   id: string;
   kind: 'workout' | 'activity' | 'logged';
+  /** Positive slots distinguish additional workouts on the same date. */
+  slot?: number;
   date: string;
   category: Category;
   family: Family;
@@ -215,7 +217,7 @@ export function buildHistory(state: StateResponse, today: string, miles: boolean
     out.push({
       order: 0,
       entry: {
-        key: `workout:${session.id}`, id: session.id, kind: 'workout', date: session.date,
+        key: `workout:${session.id}`, id: session.id, kind: 'workout', date: session.date, slot: session.slot ?? 0,
         category: 'workouts', family: runOnly ? 'endurance' : 'strength', title, details,
         attribution: null, inProgress, seconds, meters: null, load: null, activityKind: null,
       },
@@ -250,15 +252,15 @@ export function buildHistory(state: StateResponse, today: string, miles: boolean
     const label = loggedLabel(row.type);
     const title = row.title?.trim();
     const details: string[] = [];
-    const minutes = row.duration_minutes ?? 0;
-    if (minutes > 0) details.push(formatDuration(minutes * 60));
+    const seconds = loggedSeconds(row);
+    if (seconds > 0) details.push(formatClock(seconds));
     if (title && title !== label) details.push(label);
     out.push({
       order: 2,
       entry: {
         key: `logged:${row.id}`, id: row.id, kind: 'logged', date: row.date,
         category: categoryOf(row.type), family: familyOf(row.type), title: title || label, details,
-        attribution: null, inProgress: false, seconds: Math.max(0, minutes) * 60,
+        attribution: null, inProgress: false, seconds,
         meters: null, load: null, activityKind: null,
       },
     });
@@ -588,11 +590,16 @@ export function sessionSets(sets: SetLogRow[] | undefined, sessionId: string): E
   return [...groups.values()];
 }
 
+// Legacy rows only have minutes. Newer rows also carry an exact duration.
+function loggedSeconds(row: ActivityRow): number {
+  return Math.max(0, row.duration_s ?? (row.duration_minutes ?? 0) * 60);
+}
+
 /** A logged activity's own facts, for its record. */
 export function loggedFacts(row: ActivityRow): { label: string; value: string }[] {
   const facts: { label: string; value: string }[] = [];
-  const seconds = row.duration_s ?? (row.duration_minutes ? row.duration_minutes * 60 : 0);
-  if (seconds > 0) facts.push({ label: 'Time', value: formatDuration(seconds) });
+  const seconds = loggedSeconds(row);
+  if (seconds > 0) facts.push({ label: 'Time', value: formatClock(seconds) });
   if (row.avg_hr) facts.push({ label: 'Avg heart rate', value: `${Math.round(row.avg_hr)} bpm` });
   if (row.calories) facts.push({ label: 'Calories', value: `${Math.round(row.calories)} kcal` });
   return facts;
@@ -625,7 +632,7 @@ export function weekRange(start: string, end: string): string {
 /** What an entry is, in a word, above its title on a history card. */
 export function kindLabel(entry: Entry): string {
   switch (entry.category) {
-    case 'workouts': return 'Workout';
+    case 'workouts': return entry.slot ? `Workout ${entry.slot + 1}` : 'Workout';
     case 'runs': return 'Run';
     case 'rides': return 'Ride';
     case 'swims': return 'Swim';
@@ -645,7 +652,7 @@ export function activityCardStats(activity: StateActivity, miles: boolean): Card
   const seconds = activitySeconds(activity);
   const distance = formatActivityDistance(activity.distance_m, activity.kind, miles);
   if (distance) stats.push({ label: 'Distance', value: distance });
-  if (seconds > 0) stats.push({ label: 'Time', value: formatDuration(seconds) });
+  if (seconds > 0) stats.push({ label: 'Time', value: formatClock(seconds) });
   const pace = formatPace({ ...activity, seconds }, miles);
   if (pace) stats.push({ label: activity.kind === 'ride' ? 'Speed' : 'Pace', value: pace });
   if (activity.average_hr) stats.push({ label: 'Avg HR', value: `${Math.round(activity.average_hr)} bpm` });

@@ -44,6 +44,10 @@ export function ActivityCharts({ activityId, kind, miles }: { activityId: string
 
   return (
     <div className="activity-charts">
+      <div className="chart-source">
+        <h3>Recorded samples</h3>
+        <p className="muted">These charts use individual readings. Their averages and climb can differ from the saved session summary.</p>
+      </div>
       {charts.series.map((series) => (
         <SeriesChart key={series.key} charts={charts} series={series} index={index}
           onPoint={point} onLeave={() => setIndex(null)} />

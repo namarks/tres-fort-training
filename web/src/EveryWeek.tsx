@@ -90,7 +90,7 @@ export function EveryWeekdayPanel(props: {
   scope: string;
   /** Told whenever the day holds changes that are not saved, so leaving it can ask first. */
   onDirty?: (dirty: boolean) => void;
-  /** A running block's own workouts: placed in the Block tab, not here. */
+  /** A running block's own workouts: placed in the Training program tab, not here. */
   blockIds?: ReadonlySet<string>;
   /** With these, a new workout is made here by type and added to the day. */
   state?: StateResponse;
@@ -137,7 +137,7 @@ export function EveryWeekdayPanel(props: {
         <p className="kicker">Every week</p>
         <AddWorkout title={`Add to every ${name}`} action={`Add to every ${name}`} state={state} accountId={adder.accountId}
           catalog={adder.catalog} miles={adder.miles} write={write} busy={busy}
-          unavailable={(workout) => blockIds?.has(workout.id) ? 'In your block' : routineAddProblem(props.schedule, day, workout.id)}
+          unavailable={(workout) => blockIds?.has(workout.id) ? 'In your program' : routineAddProblem(props.schedule, day, workout.id)}
           blocked={routineDayFull(routineDay(props.schedule, day)) ? `${name} already has five workouts every week.` : null}
           onPlace={async (workoutId, at) => {
             const known = props.workouts.some((workout) => workout.id === workoutId) ? props.workouts
@@ -207,7 +207,7 @@ export function EveryWeekdayPanel(props: {
             </div>
           ))}
           {available.length === 0 && <p className="muted">{search.trim() ? 'No workout matches that search.' : 'Every saved workout is already on this day.'}</p>}
-          {blockIds && blockIds.size > 0 && <p className="fine muted">Your block’s own workouts are placed in the <a href="#block">Block tab</a>.</p>}
+          {blockIds && blockIds.size > 0 && <p className="fine muted">Set days for program workouts in <a href="#block">Training program</a>.</p>}
           <div className="head-actions">
             {state && adder
               ? <button type="button" className="ghost small" disabled={dirty} title={dirty ? `Save ${name} first` : undefined}

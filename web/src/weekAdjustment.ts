@@ -8,7 +8,7 @@ export interface WeekAdjustmentRow {
 }
 
 export function weekScopeLabel(program: ProgramBody, index: number): string {
-  return `Week ${index + 1} of this block${program.repeat ? ', each time the block repeats' : ''}`;
+  return `Week ${index + 1} of this program${program.repeat ? ', each time the program repeats' : ''}`;
 }
 
 export function liftingWorkoutsInWeek(program: ProgramBody, index: number, workouts: readonly Workout[]): Workout[] {

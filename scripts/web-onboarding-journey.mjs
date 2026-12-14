@@ -50,7 +50,7 @@ export async function signedOutJourney({ page, origin, width }) {
     await signIn.waitFor();
     assert.equal(await signIn.getAttribute('href'), '/auth/apple/start?return=%2F%23block');
     await signIn.click({ trial: true });
-    assert.match(await page.locator('.signin-card').innerText(), /Continue to open or create a training block\./);
+    assert.match(await page.locator('.signin-card').innerText(), /Continue to open or create a training program\./);
     assert.match(await page.locator('.signin-card').innerText(), /same Apple account/);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px block handoff sign-in stays within the viewport.`);
   }
@@ -201,7 +201,7 @@ export async function liftingCreationJourney({ page, origin, width, apiCall }) {
   }));
   if (overflow.length) console.error('Lifting overflow bounds:', JSON.stringify(overflow.slice(0, 30)));
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px lifting draft must not overflow.`);
-  for (const link of await page.getByRole('navigation', { name: 'Views', exact: true }).getByRole('link').all()) {
+  for (const link of await page.getByRole('navigation', { name: 'Training', exact: true }).getByRole('link').all()) {
     const bounds = await link.boundingBox();
     assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
       `${width}px navigation link ${await link.innerText()} stays inside the viewport.`);
@@ -454,11 +454,12 @@ export async function mixedWeekJourney({ page, origin, width, apiCall }) {
   const beforeGuidance = (await apiCall('GET', '/api/state')).plan.version;
   const sections = page.getByRole('navigation', { name: 'Plan sections', exact: true });
   // Blocks have their own tab: the Schedule tab only links there.
-  await click(page.getByRole('link', { name: 'Training block', exact: true }));
-  await page.getByRole('heading', { name: 'No training block', exact: true }).waitFor();
-  assert.equal(await sections.getByRole('link', { name: 'Block', exact: true }).getAttribute('aria-current'), 'page');
-  await click(page.getByRole('button', { name: 'Start a block', exact: true }));
-  await page.getByRole('heading', { name: 'What is this block for?', exact: true }).waitFor();
+  await click(page.getByRole('link', { name: 'Explore training programs', exact: true }));
+  await page.getByRole('heading', { name: 'Plan how your workouts change each week.', exact: true }).waitFor();
+  await screenshot(page, `web-training-program-${width}.png`);
+  assert.equal(await sections.getByRole('link', { name: 'Training program', exact: true }).getAttribute('aria-current'), 'page');
+  await click(page.getByRole('button', { name: 'Build a program', exact: true }));
+  await page.getByRole('heading', { name: 'What are you training for?', exact: true }).waitFor();
   await screenshot(page.locator('.block-setup'), `web-training-block-${width}.png`);
   await page.getByRole('button', { name: 'Continue', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'The block form fits the viewport.');
@@ -468,7 +469,7 @@ export async function mixedWeekJourney({ page, origin, width, apiCall }) {
   assert.equal(await sections.getByRole('link', { name: 'Schedule', exact: true }).getAttribute('aria-current'), 'page');
   await click(sections.getByRole('link', { name: 'Workouts', exact: true }));
   await page.getByRole('heading', { name: 'Workouts', exact: true }).waitFor();
-  assert.equal(await page.getByRole('navigation', { name: 'Views', exact: true }).getByRole('link', { name: 'Plan', exact: true }).getAttribute('aria-current'), 'page',
+  assert.equal(await page.getByRole('navigation', { name: 'Training', exact: true }).getByRole('link', { name: 'Plan', exact: true }).getAttribute('aria-current'), 'page',
     'Workouts is a tab of Plan.');
   await screenshot(page, `web-plan-workouts-tab-${width}.png`);
   assert.equal((await apiCall('GET', '/api/state')).plan.version, beforeGuidance);

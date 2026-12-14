@@ -12,14 +12,14 @@ export async function programmingDraftJourney({ page, origin, apiCall, width = 1
   };
   await setWeek({ mon: workout.id });
   await page.goto(`${origin}/#block`);
-  await page.getByRole('heading', { name: 'No training block', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Start a block', exact: true }).click();
+  await page.getByRole('heading', { name: 'Plan how your workouts change each week.', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Build a program', exact: true }).click();
   const creation = page.locator('.block-setup');
-  const block = page.getByRole('navigation', { name: 'Plan sections', exact: true }).getByRole('link', { name: 'Block', exact: true });
+  const block = page.getByRole('navigation', { name: 'Plan sections', exact: true }).getByRole('link', { name: 'Training program', exact: true });
   const name = creation.getByRole('textbox', { name: 'Name (optional)', exact: true });
   const weeks = creation.getByRole('spinbutton', { name: 'Weeks', exact: true });
   const next = creation.getByRole('button', { name: 'Continue', exact: true });
-  const start = creation.getByRole('button', { name: 'Start block', exact: true });
+  const start = creation.getByRole('button', { name: 'Start program', exact: true });
   await name.fill('My retained block'); await weeks.fill('');
   await page.getByRole('link', { name: 'Workouts', exact: true }).click();
   // An unfinished block opens again from the Block tab.
@@ -45,24 +45,24 @@ export async function programmingDraftJourney({ page, origin, apiCall, width = 1
   const review = creation.getByRole('button', { name: 'Use the week as it is now', exact: true });
   await review.waitFor();
   assert(await start.isDisabled());
-  assert.match(await creation.innerText(), /Your every-week row changed since you began/);
+  assert.match(await creation.innerText(), /Your repeating week changed since you began/);
   await review.click();
 
   // A block created elsewhere is never replaced by this retained new-block draft.
   state = await apiCall('GET', '/api/state');
   await apiCall('PUT', '/api/plan/program', { program: { name: 'Other device block', start: '2026-11-16', repeat: false, weeks: [{ week: { wed: workout.id } }] }, expected_version: state.plan.version });
   await start.click();
-  await creation.getByText(/A block has been saved since you started/).waitFor();
+  await creation.getByText(/A program was saved since you started/).waitFor();
   assert(await start.isDisabled());
   assert.equal(JSON.parse((await apiCall('GET', '/api/state')).plan.meta).program.name, 'Other device block');
   page.once('dialog', dialog => dialog.accept());
-  await creation.getByRole('button', { name: 'Discard this block', exact: true }).click();
+  await creation.getByRole('button', { name: 'Discard this program', exact: true }).click();
   await creation.waitFor({ state: 'hidden' });
 
   state = await apiCall('GET', '/api/state');
   await apiCall('DELETE', `/api/plan/program?expected_version=${state.plan.version}`);
   await page.reload();
-  await page.getByRole('button', { name: 'Start a block', exact: true }).click();
+  await page.getByRole('button', { name: 'Build a program', exact: true }).click();
   await name.fill('Acknowledged block'); await weeks.fill('2');
   await next.click(); await next.click();
   let programWrites = 0;

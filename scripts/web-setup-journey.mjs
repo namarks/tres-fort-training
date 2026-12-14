@@ -96,7 +96,7 @@ export async function setupJourney({ page, origin, apiCall, width = 1280 }) {
   });
   await page.getByLabel('Name', { exact: true }).fill('Turkey Trot 5k');
   await page.getByLabel('Date', { exact: true }).fill(eventDate);
-  assert.equal(await page.getByRole('checkbox', { name: /training block/ }).count(), 0, 'Training blocks are offered after setup, not preselected here.');
+  assert.equal(await page.getByRole('checkbox', { name: /training (block|program)/ }).count(), 0, 'Training blocks are offered after setup, not preselected here.');
   await fits('Setup step 2');
   await shot('web-setup-goal');
   await page.getByRole('button', { name: 'Save and continue', exact: true }).click();
@@ -128,11 +128,11 @@ export async function setupJourney({ page, origin, apiCall, width = 1280 }) {
 
   // Completing setup lands on the plan, even when the member added an event.
   await page.getByRole('button', { name: 'View my plan', exact: true }).click();
-  await page.getByRole('heading', { name: 'Your plan', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
   assert.equal(new URL(page.url()).hash, '#plan');
   const finishedPlan = (await apiCall('GET', '/api/state')).plan;
   const finishedMeta = typeof finishedPlan.meta === 'string' ? JSON.parse(finishedPlan.meta) : finishedPlan.meta;
-  assert.equal(finishedMeta.program ?? null, null, 'Finishing setup does not create a training block.');
+  assert.equal(finishedMeta.program ?? null, null, 'Finishing setup does not create a training program.');
   const done = page.getByRole('status').filter({ has: page.getByRole('link', { name: 'Get the iPhone app', exact: true }) });
   await done.waitFor();
   assert.equal(await done.getByRole('link', { name: 'Get the iPhone app', exact: true }).getAttribute('href'), 'https://apps.apple.com/us/app/id6772375823');
@@ -140,13 +140,24 @@ export async function setupJourney({ page, origin, apiCall, width = 1280 }) {
   // Setup is done in this browser; the front door now opens the plan.
   await page.goto('about:blank');
   await page.goto(origin);
-  await page.getByRole('heading', { name: 'Your plan', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
 
-  // Settings: Connections and AI coach.
+  // A member can reach Settings without seeing owner tools.
+  const training = page.getByRole('navigation', { name: 'Training', exact: true });
+  assert.deepEqual(await training.getByRole('link').allTextContents(), ['Plan', 'Activity', 'Progress']);
+  const account = page.getByRole('button', { name: 'Account menu' });
+  const links = page.getByRole('navigation', { name: 'Account', exact: true });
+  await account.click();
+  assert.deepEqual(await links.getByRole('link').allTextContents(), ['Settings']);
+  await page.keyboard.press('Escape');
+  await links.waitFor({ state: 'hidden' });
+  assert(await account.evaluate(element => element === document.activeElement));
+  await account.click();
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await links.waitFor({ state: 'hidden' });
   await page.getByRole('heading', { name: 'Connections', exact: true }).waitFor();
   await page.getByRole('group', { name: 'intervals.icu', exact: true }).getByRole('button', { name: 'Connect intervals.icu', exact: true }).waitFor();
-  await page.getByRole('checkbox', { name: 'Show my Apple Health workouts to my group', exact: true }).waitFor();
+  await page.getByRole('checkbox', { name: 'Share my Apple Health and Health Connect workouts with my groups', exact: true }).waitFor();
   const health = page.getByRole('group', { name: 'Apple Health', exact: true });
   const healthHelp = health.locator('details');
   assert.equal(await healthHelp.getAttribute('open'), null, 'Connection instructions stay hidden until requested.');
@@ -167,5 +178,5 @@ export async function setupJourney({ page, origin, apiCall, width = 1280 }) {
   await page.goto(`${origin}/#setup`);
   await page.getByRole('heading', { name: 'Set up your week', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
-  await page.getByRole('heading', { name: 'Your plan', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
 }

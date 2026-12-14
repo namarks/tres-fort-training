@@ -548,13 +548,13 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_range: 'The last day can’t be before the first day.',
   invalid_date: 'Choose a valid date.',
   trip_not_found: 'Those away dates were already removed.',
-  invalid_start: 'A block starts on a Monday.',
-  invalid_weeks: 'A block has 1 to 52 weeks.',
+  invalid_start: 'A program starts on a Monday.',
+  invalid_weeks: 'A program has 1 to 52 weeks.',
   invalid_label: 'A week’s label is 40 characters at most.',
-  invalid_name: 'A block’s name is 60 characters at most.',
+  invalid_name: 'A program’s name is 60 characters at most.',
   too_many_extras: 'A day holds at most four workouts beside its main one.',
   invalid_targets: 'One of the week’s targets isn’t valid. Check the numbers and try again.',
-  unknown_slot: 'An exercise in the block was removed from its workout. Reload the page and try again.',
+  unknown_slot: 'An exercise in the program was removed from its workout. Reload the page and try again.',
   group_sets_mismatch: 'A superset or circuit has one number of rounds, so its sets change for every exercise in it.',
 };
 

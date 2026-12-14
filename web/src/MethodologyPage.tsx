@@ -44,7 +44,7 @@ const mileOrMore = `about a mile (${(SHORTEST_PACE_RUN_METERS / 1000).toFixed(1)
 
 /**
  * How every number Très Fort works out from your training is calculated, for
- * the Analysis pages, the Activity page and the calendar alike. Readings a
+ * the Progress pages, the Activity page and the calendar alike. Readings a
  * device or app measured (distance, heart rate, power, calories, climb) are
  * shown as they arrive and aren't described here.
  */
@@ -59,14 +59,14 @@ export function Methodology({ section }: { section: MethodSection | null }) {
     <>
       <div className="analysis-head">
         <div>
-          <h1>Methodology</h1>
+          <h2>Methodology</h2>
           <p className="muted analysis-sub">How Très Fort works out every figure it derives from your training</p>
         </div>
       </div>
 
       <section className="analysis-card methodology">
         <p>
-          Distance, heart rate, power, calories and climb are shown as your watch, phone or app recorded them. Everything else on the Analysis and Activity pages and the calendar is worked out from those readings and your logged sets, as described below. Nothing is filled in by AI, and a figure that can’t be worked out is left blank rather than guessed.
+          Distance, heart rate, power, calories and climb are shown as your watch, phone or app recorded them. Everything else on the Progress and Activity pages and the calendar is worked out from those readings and your logged sets, as described below. Nothing is filled in by AI, and a figure that can’t be worked out is left blank rather than guessed.
         </p>
         <nav aria-label="On this page">
           <ol className="methodology-contents">
@@ -80,13 +80,12 @@ export function Methodology({ section }: { section: MethodSection | null }) {
       <Section id="sessions">
         <p>A session is anything the Activity page lists: a workout finished in Très Fort, a run, ride, swim or other activity from a connected source, or an activity you logged by hand. When two sources report the same workout (Apple Health and intervals.icu, say), it is counted once.</p>
         <p>Time is moving time for an activity, so stops at lights don’t count, and start to finish for a workout. Pace is moving time divided by distance, per mile or kilometre as your browser’s region prefers; a ride shows speed instead, and a swim shows pace per 100 yards or metres. Distance totals are kept per kind, so a ride’s miles never add to running distance; the distance shown for a period is the kind you spent the most time on, swims included.</p>
-        <p>Training time by week stacks each week’s time by lifting, endurance and sports. A range longer than {MOST_WEEKLY_BARS} weeks is shown by month instead. “Where the time went” groups sessions by what they were (running, soccer, lifting), and when there are more than {MOST_GROUPS} groups, the {MOST_GROUPS - 1} biggest are named and the rest are added together as “Everything else”.</p>
+        <p>Training time by week adds up the recorded durations. Its table breaks the totals down by lifting, endurance and sports. A streak counts consecutive weeks with at least one session in the selected period. The current week counts once you log a session. A range longer than {MOST_WEEKLY_BARS} weeks is shown by month instead. “Where the time went” groups sessions by what they were (running, soccer, lifting), and when there are more than {MOST_GROUPS} groups, the {MOST_GROUPS - 1} biggest are named and the rest are added together as “Everything else”.</p>
       </Section>
 
       <Section id="comparing">
-        <p>A range ends today and starts on a Monday, so 4W is the current week plus the three whole weeks before it, and All starts on the Monday of your first session. Weeks run Monday to Sunday.</p>
+        <p>A range ends today and starts on a Monday, so a four-week range is the current week plus the three whole weeks before it, and All time starts on the Monday of your first session. Weeks run Monday to Sunday.</p>
         <p>With the comparison on, the period before has the same number of days, ending on the same weekday, so a week still in progress is compared with the same days of earlier weeks rather than with whole weeks. A change is shown as a percentage of the earlier period, rounded to a whole percent, and only when the earlier period had something to compare with. Load is compared only when both periods have one; otherwise you see how many sessions in each were scored.</p>
-        <p>On the Activity page, this week’s time is compared with the same days of last week, and a difference under a minute reads as the same.</p>
       </Section>
 
       <Section id="lifting">
@@ -131,11 +130,11 @@ export function Methodology({ section }: { section: MethodSection | null }) {
           <li><strong>Longest or fastest in {RECENT_RECORD_DAYS} days</strong>: the best of the last {RECENT_RECORD_DAYS} days, when there were at least {RECENT_RECORD_MIN_EARLIER} earlier sessions of that kind in them.</li>
           <li><strong>PR</strong>: a working set heavier than any set of that exercise in an earlier workout. Bodyweight sets and timed holds don’t count.</li>
         </ul>
-        <p>The Activity page’s highlights use the same rules over the last {HIGHLIGHT_WINDOW_DAYS} days: your fastest and longest runs, and your most recent new best lift.</p>
+        <p>The Progress page’s highlights use the same rules over the last {HIGHLIGHT_WINDOW_DAYS} days: your fastest and longest runs, and your most recent new best lift.</p>
       </Section>
 
       <Section id="event">
-        <p>Your event is the one race, ride, swim or day you set on the Event page, in the iPhone app or with your coach. The countdown counts calendar days from today. The block week and training phase are read from your plan for today’s date, the same way the calendar reads them.</p>
+        <p>Your event is the one race, ride, swim or day you set on the Event page, in the iPhone app or with your coach. The countdown counts calendar days from today. The program week and training phase are read from your plan for today’s date, the same way the calendar reads them.</p>
         <p>The sessions that train for an event are the ones of its kind: runs for a running event, rides for cycling, swims for swimming, and all three for a triathlon (runs and rides for a duathlon). For another kind of event, such as a biathlon, Très Fort can’t tell which sessions count, so it shows only your plan and fitness.</p>
         <p>Goal pace is the goal time divided by the distance; a ride shows the average speed it needs instead.</p>
         <p>The finish estimate carries each recent session to the event distance. Runs and swims use Riegel’s formula, which fits world records and everyday race results from a few minutes to a few hours:</p>
@@ -143,7 +142,7 @@ export function Methodology({ section }: { section: MethodSection | null }) {
           <li><span className="mono">estimate = session time × (event distance ÷ session distance)<sup>{RIEGEL_EXPONENT}</sup></span></li>
         </ul>
         <p>A ride is held at its average speed, since speed on a bike depends more on the course and the wind than on distance. Only sessions long enough to say something count: at least a quarter of the event distance for runs and swims (and at least a mile for runs) and half of it for rides. The estimate shown is the best one from the last {ESTIMATE_DAYS / 7} weeks, and the chart shows each week’s best over the last {WEEKS_SHOWN} weeks. Training sessions are rarely all-out, so the estimate is usually slower than you would race, and it is least reliable far from the session’s own distance.</p>
-        <p>Distance by week adds up the sessions of the event’s kind each week, with a dot for the week’s longest one beside the event distance. A multisport event shows time in each sport instead, since a swim’s yards and a ride’s miles don’t add up. Fitness and form are the same as on Overview.</p>
+        <p>Distance by week adds up the sessions of the event’s kind each week, with a dot for the week’s longest one beside the event distance. A multisport event shows time in each sport instead, since a swim’s yards and a ride’s miles don’t add up. Fitness and form are the same as on Training load.</p>
       </Section>
 
       <Section id="laps">
@@ -151,7 +150,7 @@ export function Methodology({ section }: { section: MethodSection | null }) {
       </Section>
 
       <Section id="sources">
-        <p>Each figure says where its data came from: a session’s detail names its source, and the Analysis pages list the sources behind their totals and lines. Data from Garmin is labeled with the Garmin device that recorded it. Your routes, heart-rate charts and laps are private to you and never shown to your groups.</p>
+        <p>Each figure says where its data came from: a session’s detail names its source, and the Progress pages list the sources behind their totals and lines. Data from Garmin is labeled with the Garmin device that recorded it. Your routes, heart-rate charts and laps are private to you and never shown to your groups.</p>
       </Section>
 
       <Section id="research">

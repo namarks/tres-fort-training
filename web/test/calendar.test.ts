@@ -1,7 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { BlockPage } from '../src/BlockPage';
 import { PlanPage } from '../src/PlanPage';
+import { PlanTabs } from '../src/PlanTabs';
 import type { StateActivity, StateResponse } from '../src/api';
 import type { SessionRow } from '../../src/types';
 import {
@@ -130,6 +132,45 @@ describe('calendar', () => {
   });
 });
 
+describe('training program', () => {
+  function programPage(data: StateResponse, initialStarting = false) {
+    return renderToStaticMarkup(createElement(BlockPage, {
+      state: data, accountId: 'u1', busy: false, miles: true, catalog: { kind: 'loading' },
+      initialStarting, write: async () => { throw new Error('Viewing a program must not write the plan'); },
+      onEditWorkout: () => {},
+    }));
+  }
+
+  it('keeps the existing links and distinguishes an example from setup and an unsaved plan', () => {
+    const tabs = renderToStaticMarkup(createElement(PlanTabs, { current: 'block' }));
+    expect(tabs).toContain('href="#block" aria-current="page">Training program');
+    const intro = programPage(state());
+    expect(intro).toContain('Example · Four weeks');
+    expect(intro).toContain('Tuesday core stays at 10 minutes every week.');
+    expect(intro).toContain('Build a program');
+    expect(intro).toContain('href="#plan"');
+    const setup = programPage(state(), true);
+    expect(setup).toContain('What are you training for?');
+    expect(setup).not.toContain('Example · Four weeks');
+    const empty = programPage(state({ plan: null }));
+    expect(empty).toContain('Create a workout first');
+    expect(empty).not.toContain('Build a program');
+  });
+
+  it('keeps the saved program editor in place of the example even on the setup link', () => {
+    const data = state();
+    data.plan!.meta = JSON.stringify({ program: {
+      id: 'p', name: 'Spring build', start: '2026-11-09', repeat: false,
+      weeks: [{ week: { ...data.plan!.schedule.week, wed: null } }],
+    } });
+    const saved = programPage(data, true);
+    expect(saved).toContain('Spring build');
+    expect(saved).toContain('End program');
+    expect(saved).not.toContain('Example · Four weeks');
+    expect(saved).not.toContain('What are you training for?');
+  });
+});
+
 describe('mixed-session calendar', () => {
   const date = '2026-11-12';
   const blankWeek = { mon: null, tue: null, wed: null, thu: null, fri: null, sat: null, sun: null };
@@ -191,6 +232,8 @@ describe('mixed-session calendar', () => {
     const { day, detail } = rendered(data);
     expect(day).toContain('Morning run');
     expect(day).toContain('Evening core');
+    expect(detail).toContain('Open the program');
+    expect(detail).not.toContain('Explore training programs');
     expect(detail).toContain('Run 40:00');
     expect(detail).toContain('2 × 0:40 · rest 0:20');
     expect(detail).toContain('aria-label="Edit Evening core"');
@@ -202,6 +245,7 @@ describe('mixed-session calendar', () => {
 
   it('shows separate weekly workouts and their times before either starts', () => {
     const { day, detail } = rendered(mixedState());
+    expect(detail).toMatch(/Plank[\s\S]*href="#block">Explore training programs/);
     expect(day).toMatch(/aria-label="[^"]*Morning run[^\"]*Evening core[^\"]*planned/);
     expect(day.match(/class="chip lift projected calendar-icon-chip"/g)).toHaveLength(2);
     expect([...day.matchAll(/data-activity-icon="([^"]+)"/g)].map(match => match[1])).toEqual(['run', 'core']);
@@ -213,6 +257,13 @@ describe('mixed-session calendar', () => {
     expect(detail).toContain('3 × 0:45 · rest 0:20');
   });
 
+  it('keeps the program invitation below rest days and out of the first-time setup', () => {
+    const data = mixedState();
+    expect(rendered(data, 13).detail).toMatch(/A rest day[\s\S]*href="#block">Explore training programs/);
+    data.plan!.schedule = { version: 1, week: blankWeek };
+    expect(rendered(data).detail).not.toContain('Explore training programs');
+  });
+
   it.each(['in_progress', 'completed'])('never presents current reminder times as %s session times', (status) => {
     const data = mixedState();
     data.sessions = [session('run', 0, status), session('core', 1, status)];
@@ -222,6 +273,7 @@ describe('mixed-session calendar', () => {
     expect(day).not.toContain(formatScheduleTime('07:00'));
     expect(day).not.toContain(formatScheduleTime('18:00'));
     expect(detail).not.toContain('<time ');
+    expect(detail).toMatch(/Plank[\s\S]*href="#block">Explore training programs/);
 
     // Viewing the calendar the following day must not rewrite history with
     // reminders from today's recurring schedule either.

@@ -160,7 +160,7 @@ function routineIsEmpty(schedule: WeeklySchedule): boolean {
  * The Schedule tab of Plan: one calendar of weeks under the row that
  * repeats every week. A block's weeks are labeled and show the block's own
  * workouts apart from what repeats every week; the block itself is shaped
- * in the Block tab. The chosen date's panel changes that date, and the top
+ * in the Training program tab. The chosen date's panel changes that date, and the top
  * row's panel changes a weekday.
  */
 export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId, onScheduled, accountId, reload, onSignedOut, catalog }: {
@@ -195,7 +195,7 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
   const [addAsked, setAddAsked] = useState<{ date: string } | null>(null);
   const miles = useMemo(() => prefersMiles(), []);
   const plan = state.plan;
-  // The saved block. Changes to it are made, and kept until saved, in the Block tab.
+  // The saved block. Changes to it are made, and kept until saved, in the Training program tab.
   const program = useMemo(() => planBlocks(state).program, [state]);
   const inputs = useMemo(() => calendarInputs(state), [state]);
   const rows = useMemo(() => planRows(program, today, earlier, later), [program, today, earlier, later]);
@@ -225,8 +225,8 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
 
   if (!plan) {
     return (
-      <main className="centered">
-        <h1>Plan your week</h1>
+      <main className="training-frame centered">
+        <h2>Plan your week</h2>
         {dateEditPanel}
         <p className="muted">Create a run, a timed routine or your own workout, then choose its days and times. You can put core alongside a run and complete each separately in the iPhone app.</p>
         <div className="plan-first-actions">
@@ -245,38 +245,29 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
   const thisBlockWeek = programWeekOn(program, today);
   const lastIndex = program ? program.weeks.length - 1 : -1;
   const endRow = program ? rows.findIndex((row, index) => row.week === lastIndex && rows[index + 1]?.week !== lastIndex) : -1;
-  // What each block week owns, as the Block tab edits it: for its targets.
+  // What each block week owns, as the Training program tab edits it: for its targets.
   const ownBlock = program ? ownForm(program, plan.schedule) : null;
   const blockIds = layered && running ? new Set(program!.workout_ids) : undefined;
   const adding = scheduleWorkoutId && scheduleWorkoutId !== addDismissed
     ? [...live.values()].find((workout) => workout.id === scheduleWorkoutId) : undefined;
   const reviewed = { planId: plan.id, version: plan.version };
   const weekScope = !running ? null
-    : layered ? 'Shows every week, on your block’s dates too. The block’s own workouts are in the Block tab.'
-      : program!.repeat ? 'Your block has its own weeks, so this week waits until the block ends.'
-        : 'Fills the weeks before and after your block. The block has its own copy of each day until you sort it in the Block tab.';
+    : layered ? 'This routine repeats alongside your training program.'
+      : program!.repeat ? 'Your repeating week resumes when your program ends.'
+        : 'Applies before and after your program. To repeat workouts during the program, choose them in Training program.';
   const selectedWeek = programWeekOn(program, selected);
   const awayCount = splitTrips(plan.trips ?? [], today).upcoming.length;
   const adder = accountId ? { accountId, catalog: catalog ?? { kind: 'loading' as const }, miles } : undefined;
 
   return (
-    <main className="planner plan-page">
+    <main className="training-frame planner plan-page">
       <section className="calendar" aria-labelledby="plan-title">
-        <div className="plan-head">
-          <div>
-            <h1 id="plan-title">Your plan</h1>
-            <p className="muted">The top row repeats every week. Choose a day in it, or any date. Double-click a date to add to it.</p>
-          </div>
-          <div className="block-actions">
-            {!program && hasWorkouts && <a className="ghost" href="#block">Training block</a>}
-          </div>
-        </div>
         {program && (
           <p className="block-strip">
-            <span className="kicker">Training block</span>
-            <strong>{program.name?.trim() || 'Your block'}</strong>
+            <span className="kicker">Training program</span>
+            <strong>{program.name?.trim() || 'Your program'}</strong>
             <span className="muted">{blockStatus(program, thisBlockWeek, today)}</span>
-            <a className="ghost small" href="#block">Open the block</a>
+            <a className="ghost small" href="#block">Open the program</a>
           </p>
         )}
         {adding && <AddWorkoutToWeek key={`${plan.id}:${plan.version}:${adding.id}`} workout={adding} workouts={plan.workouts}
@@ -286,12 +277,12 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
         {showStart && !adding && <PlanStart hasWorkouts={hasWorkouts} onUsualWeek={() => setWeekday('mon')}
           onCreate={() => onEditWorkout(null)} />}
 
-        <div className="plan-more">
-          <p className="muted fine">Scroll the weeks to see earlier and later ones.</p>
+        <div className="plan-more schedule-head">
+          <h2 id="plan-title">Schedule</h2>
           <div className="head-actions">
             {layered && running && (
               <span className="plan-legend" aria-hidden="true">
-                <span className="chip lift projected own">From your block</span>
+                <span className="chip lift projected own">From your program</span>
                 <span className="chip lift projected">Every week</span>
               </span>
             )}
@@ -301,6 +292,7 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
             <button type="button" className="ghost small" onClick={scroller.toThisWeek}>This week</button>
           </div>
         </div>
+        <p className="muted schedule-hint">The top row repeats every week. Select a date to see that day’s workouts or double-click to add one.</p>
         {awayOpen && <AwayDates trips={plan.trips ?? []} today={today} version={plan.version} write={write} busy={busy} />}
         <div className="grid weeks" role="grid" aria-labelledby="plan-title" ref={scroller.boxRef}>
           <div className="weeks-top" role="rowgroup">
@@ -310,7 +302,7 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
             </div>
             <EveryWeekRow schedule={plan.schedule} workouts={plan.workouts} selected={weekday} disabled={!!adding}
               onSelect={(day) => { if (leaveWeekday(day)) setWeekday(day); }}
-              hint={!running ? 'Fills every week below' : layered ? 'Carries on beside your block' : 'Outside your block'} />
+              hint={!running ? 'Fills every week below' : layered ? 'Alongside your program' : 'Outside your program'} />
           </div>
           {scroller.canAdd && (
             <div role="row" className="grid-row weeks-more" ref={scroller.topRef}>
@@ -356,12 +348,12 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
                 <div role="row" className="grid-row block-end">
                   <div role="gridcell">
                     <span>
-                      <strong>{program.name?.trim() || 'Your block'}</strong>{' '}
+                      <strong>{program.name?.trim() || 'Your program'}</strong>{' '}
                       {program.repeat
                         ? 'starts over at week 1 from here.'
-                        : `ends ${shortDate(addDays(row.monday, 6))}. After it, ${layered ? 'what you do every week carries on.' : 'your every-week row takes over again.'}`}
+                        : `ends ${shortDate(addDays(row.monday, 6))}. Your repeating week continues.`}
                     </span>
-                    <a className="ghost small" href="#block">Open the block</a>
+                    <a className="ghost small" href="#block">Open the program</a>
                   </div>
                 </div>
               )}
@@ -375,7 +367,7 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
         </div>
         <CalendarIconLegend />
         <div className="plan-more">
-          <p className="muted fine">Dashed: planned. Filled: done or started. “This date only” marks a date you changed on its own.</p>
+          <p className="muted fine">Dashed icons show planned workouts. Filled icons show workouts you started or finished.</p>
         </div>
 
       </section>
@@ -404,6 +396,7 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
         onEditWorkout={onEditWorkout}
         onEditDateWorkout={accountId ? (workoutId, primary) => setEditSelection({ date: selected, workoutId, primary }) : undefined}
         editPanel={dateEditPanel}
+        showProgramLink={!program && !showStart}
         actions={(
           <>
             <DateActions date={selected} today={today} cell={selectedCell} workout={workoutFor(selectedCell, workouts)}
@@ -437,18 +430,18 @@ function PlanStart({ hasWorkouts, onUsualWeek, onCreate }: {
       <p className="muted">Pick how you want to start. You can change any day afterwards, and add runs, lifts and other activities to any week.</p>
       <div className="plan-start-cards">
         <article className="panel">
-          <p className="kicker">Most people start here</p>
-          <h3>The same week, every week</h3>
-          <p className="muted">Put your workouts on weekdays once: lifting Monday and Friday, a run Tuesday and Saturday, soccer Wednesday.</p>
+          <p className="kicker">Repeating week</p>
+          <h3>Set a weekly routine</h3>
+          <p className="muted">Choose which days to repeat each workout, like lifting on Mondays and Fridays.</p>
           {hasWorkouts
             ? <button type="button" className="primary" onClick={onUsualWeek}>Set up my week</button>
             : <button type="button" className="primary" onClick={onCreate}>Create a workout</button>}
         </article>
         <article className="panel">
           <p className="kicker">Building toward something</p>
-          <h3>A training block</h3>
-          <p className="muted">A few weeks that build up to an event, or just a stretch of getting fitter. Three questions set it up: what it is for, one week of it, and how each workout grows.</p>
-          <a className="ghost" href="#block">Start a block</a>
+          <h3>Training program</h3>
+          <p className="muted">Change targets over several weeks, like making your Thursday run a little longer each week.</p>
+          <a className="ghost" href="#block">Explore training programs</a>
         </article>
       </div>
     </section>
@@ -484,7 +477,7 @@ function WeekHeader({ row, program, thisMonday, today }: { row: PlanRow; program
       </div>
     );
   }
-  const outside = program ? (row.monday < program.start ? 'Before the block' : row.monday >= blockEndMonday(program, today) ? 'After the block' : null) : null;
+  const outside = program ? (row.monday < program.start ? 'Before the program' : row.monday >= blockEndMonday(program, today) ? 'After the program' : null) : null;
   return (
     <div role="rowheader" className="week-head usual">
       {outside || row.monday === thisMonday ? <span className="kicker">{row.monday === thisMonday ? 'This week' : outside}</span> : null}
@@ -499,13 +492,13 @@ function BlockDate({ program, index, date, layered }: { program: TrainingProgram
   return (
     <section className="block-day panel" aria-labelledby="block-day-title">
       <p className="kicker">Week {index + 1} of {program.weeks.length}</p>
-      <h3 id="block-day-title">{program.name?.trim() || 'Your block'}</h3>
+      <h3 id="block-day-title">{program.name?.trim() || 'Your program'}</h3>
       <p className="muted">
         Changes here are for {shortDate(date)} only.
-        {layered ? ' The block’s days and targets change in the Block tab.'
-          : ' This block has its own copy of each day, so your every-week row doesn’t show on its dates until you sort it in the Block tab.'}
+        {layered ? ' Open your training program to change days or weekly targets.'
+          : ' This program has its own schedule. Open it to choose which workouts should follow your repeating week.'}
       </p>
-      <a className="ghost small" href="#block">Open the block</a>
+      <a className="ghost small" href="#block">Open the program</a>
     </section>
   );
 }
@@ -593,7 +586,7 @@ function DayCell(props: {
     ...(workout ? [nameAt(workout.name, workout.id, status)] : []), ...additionalNames,
     ...extras.map((extra) => `${nameAt(extra.name, extra.id, 'projected')}, planned`),
     ...(cell?.items.map(item => `${itemTitle(item, sports)}, ${item.completed ? 'completed' : 'planned'}`) ?? []),
-    ...(own?.size ? [`from your block: ${[...own.keys()].map((id) => workouts.get(id)?.name ?? 'workout').join(', ')}`] : []),
+    ...(own?.size ? [`from your program: ${[...own.keys()].map((id) => workouts.get(id)?.name ?? 'workout').join(', ')}`] : []),
     ...(ownDate ? ['this date only'] : [])].join(', ');
   return (
     <button type="button" role="gridcell" className={classes} onClick={onSelect} onDoubleClick={onAdd} aria-label={label} title={label} aria-pressed={isSelected}>
@@ -636,6 +629,7 @@ function DayDetail(props: {
   onEditWorkout: (id: string) => void;
   onEditDateWorkout?: (id: string, primary: boolean) => void;
   editPanel?: ReactNode;
+  showProgramLink: boolean;
   actions: ReactNode;
 }) {
   const { date, cell, workout, workouts, schedule, program, trip, miles, loads, sports, routable, chartable, onEditWorkout, onEditDateWorkout, editPanel, actions } = props;
@@ -704,6 +698,13 @@ function DayDetail(props: {
         </section>
       ) : null}
       {!workout && !extras.length && !cell?.sessions?.length && !cell?.items.length && !trip ? <p className="muted">A rest day.</p> : null}
+      {props.showProgramLink && (
+        <section className="program-link">
+          <h3>Want to build toward a goal?</h3>
+          <p className="muted">Choose which workouts change from week to week.</p>
+          <a className="ghost" href="#block">Explore training programs</a>
+        </section>
+      )}
     </aside>
   );
 }

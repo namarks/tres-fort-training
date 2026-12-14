@@ -62,7 +62,7 @@ export function useBlockEditor({ state, write, busy, today, accountId }: {
   const problem = retained.record
     ? blockDraftProblem(retained.record.value, currentProgramId, workouts)
       ?? (Array.isArray(savedBody.workout_ids) && !Array.isArray(storedDraft.workout_ids)
-        ? 'This block now keeps its own workouts apart from your every-week row. Your draft was made before that and cannot be saved over it. Discard it to work with the block as it is.'
+        ? 'This program now separates its workouts from your repeating week. Your earlier draft cannot replace it. Discard the draft to edit the saved program.'
         : null)
     : null;
   const draft = problem ? storedDraft : resolveBlockInputs(storedDraft, inputs, workouts);
@@ -98,7 +98,7 @@ export function useBlockEditor({ state, write, busy, today, accountId }: {
     if (ok) retained.clear(captured);
   };
   const discard = () => {
-    if (window.confirm('Discard your unfinished block changes?')) retained.clear();
+    if (window.confirm('Discard your unfinished program changes?')) retained.clear();
   };
   /** Ends the block, with one of its weeks carried on every week or not. */
   const end = (keepWeek: number | null) =>
@@ -122,13 +122,13 @@ export function BlockReview({ block, busy }: { block: ActiveBlock; busy: boolean
   const { problem, needsReview, comparisons, inputErrors } = block;
   return <>
     {problem && <div className="panel" role="alert"><p>{problem}</p></div>}
-    {needsReview && !problem && <section className="panel" aria-label="Review retained block draft">
+    {needsReview && !problem && <section className="panel" aria-label="Review retained program draft">
       <h2>Review your retained draft</h2>
-      <p>Your plan changed. Compare the current saved block with your proposed block before continuing. Nothing has been reapplied.</p>
+      <p>Your plan changed. Compare the saved program with your draft before continuing. Nothing has been reapplied.</p>
       {comparisons.length ? <div className="block-grid-wrap"><table><thead><tr><th>Setting</th><th>Current saved</th><th>Your draft</th></tr></thead>
         <tbody>{comparisons.map(row => <tr key={row.key}><th scope="row">{row.label}</th><td>{row.current}</td><td>{row.proposed}</td></tr>)}</tbody></table></div>
-        : <p>The block values match. Review any changed saved-workout targets below.</p>}
-      <button type="button" className="ghost" disabled={busy || inputErrors.length > 0} onClick={block.useLatest}>Use draft with latest block</button>
+        : <p>The program settings match. Review any changed saved-workout targets below.</p>}
+      <button type="button" className="ghost" disabled={busy || inputErrors.length > 0} onClick={block.useLatest}>Use draft with latest program</button>
     </section>}
     {inputErrors.length > 0 && <ul role="alert" className="problem">{inputErrors.map((error, i) => <li key={i}>{error}</li>)}</ul>}
   </>;
@@ -146,7 +146,7 @@ export function BlockSettings({ block, today }: { block: ActiveBlock; today: str
       <div className="field">
         <label htmlFor="block-name">Name</label>
         <input id="block-name" value={draft.name ?? ''} maxLength={60}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Your block" />
+          onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Your program" />
       </div>
       <div className="field">
         <label htmlFor="block-start">Starts</label>
@@ -186,7 +186,7 @@ export function TargetsByWeek({ draft, workouts, onChange, inputs, onInput, onRe
         Give any exercise its own sets, reps, load or time in each week. A blank week keeps the workout’s own target.
       </p>
       {!workout ? (
-        <p className="muted">Put a workout in the block’s weeks to change its targets.</p>
+        <p className="muted">Add a workout to the program to change its weekly targets.</p>
       ) : (
         <>
           <div className="field-row">

@@ -1,0 +1,62 @@
+.progress-page { gap: 18px; padding-block: 26px 32px; }
+.progress-page > .plan-tabs { margin-top: -6px; }
+.progress-row, .progress-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.progress-row { justify-content: space-between; }
+.progress-row > select, .period-selection select {
+  min-height: 40px; width: auto; padding: 7px 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  font: inherit; font-size: 0.875rem; font-weight: 550; color: var(--text);
+}
+.progress-intro { flex: 1 1 440px; max-width: 650px; padding-block: 6px; }
+.progress-intro h2, .progress-page > .analysis-head h2 {
+  font: 650 1.3125rem/1.25 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  letter-spacing: -0.02em;
+}
+.progress-intro p { margin: 8px 0 0; color: var(--muted); }
+.progress-page .compare-toggle { min-height: 44px; color: var(--text); }
+.progress-page a:not(.plan-tabs a) { color: var(--accent); text-underline-offset: 3px; }
+.progress-page a:not(.plan-tabs a):hover { color: var(--accent-hover); text-decoration: underline; }
+.progress-chart { font-size: 0.8125rem; padding: clamp(16px, 2.4vw, 26px); padding-bottom: 12px; }
+.progress-chart h2, .progress-chart h3 {
+  margin: 0; font: 620 1rem/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  letter-spacing: -0.01em;
+}
+.period-bars { display: flex; position: relative; padding-left: 52px; margin-block: 24px 16px; }
+.period-guide { border-top: 1px solid var(--line); position: absolute; inset-inline: 52px 0; pointer-events: none; }
+.period-guide span { position: absolute; right: calc(100% + 8px); top: -10px; color: var(--muted); white-space: nowrap; font-size: 0.75rem; }
+.period-bars button {
+  padding: 0; flex: 1; display: grid; grid-template-columns: 100%; grid-template-rows: 128px 24px;
+  position: relative; gap: 5px; place-items: end center; min-width: 0;
+  background: transparent; border: 0; border-radius: 4px; font-size: 0.75rem; color: var(--muted);
+}
+.period-bars button:hover, .period-bars button:focus-visible { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.period-ink { background: var(--accent); border-radius: 4px 4px 0 0; width: min(56%, 36px); }
+.period-label { white-space: nowrap; }
+.period-bars button:last-child .period-label { justify-self: end; min-width: 100%; text-align: center; }
+.period-bars button[aria-pressed='true'] { color: var(--text); font-weight: 650; }
+.period-bars button[aria-pressed='true'] .period-ink { background: var(--signal); }
+.period-bars button[aria-pressed='true']::after {
+  content: ''; position: absolute; top: 130px; width: min(60%, 24px);
+  border-bottom: 3px solid var(--signal); border-radius: 2px;
+}
+.period-selection select { display: block; margin-bottom: 4px; }
+.period-sessions { border-top: 1px solid var(--line); padding-top: 14px; }
+.progress-links { gap: 0 18px; max-width: 100%; }
+.progress-links a { display: inline-block; min-height: 44px; padding-block: 12px; text-decoration: none; font-weight: 550; overflow-wrap: anywhere; }
+.progress-extras { font-size: 0.875rem; }
+.progress-extras summary, .progress-chart summary {
+  color: var(--accent); font-weight: 550; padding-block: 10px; min-height: 42px; cursor: pointer;
+}
+.progress-extras details[open] { padding-bottom: 1rem; }
+.progress-page .an-table { overflow-x: auto; }
+.progress-page .progress-chart .an-table { margin-top: 0; }
+.progress-extras .an-table table, .progress-chart .an-table table { margin: 0 0 12px; max-width: none; }
+.progress-extras .an-table :is(td, th), .progress-chart .an-table :is(td, th) { padding: 10px 6px; }
+.progress-extras .an-table :is(td, th) { min-width: 7rem; }
+.progress-extras h3 { margin: 0; }
+@media (max-width: 640px) {
+  .progress-chart .an-table table { min-width: 30rem; }
+  .progress-page .an-pills button { padding-inline: 0.55rem; }
+  .progress-page .an-chart { overflow-x: auto; }
+  .period-label { font-size: 0.6875rem; }
+}

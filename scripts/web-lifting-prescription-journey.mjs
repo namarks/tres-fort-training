@@ -39,7 +39,7 @@ export async function liftingPrescriptionJourney({ page, origin, apiCall }) {
   await weight.fill('50');
   const openBlock = async () => {
     await page.getByRole('link', { name: 'Plan', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Plan sections', exact: true }).getByRole('link', { name: 'Block', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Plan sections', exact: true }).getByRole('link', { name: 'Training program', exact: true }).click();
     await page.getByRole('heading', { name: 'Week by week', exact: true }).waitFor();
   };
   await openBlock();
@@ -78,9 +78,9 @@ export async function liftingPrescriptionJourney({ page, origin, apiCall }) {
   await page.getByRole('button', { name: 'Change the setup', exact: true }).click();
   assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Reviewed strength block');
   assert(await page.getByRole('button', { name: 'Save changes', exact: true }).first().isDisabled());
-  await page.getByRole('button', { name: 'Use draft with latest block', exact: true }).click();
+  await page.getByRole('button', { name: 'Use draft with latest program', exact: true }).click();
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
-  await page.getByText('Unsaved changes to your block.', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
   state = await apiCall('GET', '/api/state');
   assert.equal(JSON.parse(state.plan.meta).program.name, 'Reviewed strength block');
 
@@ -90,12 +90,12 @@ export async function liftingPrescriptionJourney({ page, origin, apiCall }) {
   await weeklyLoad.fill('50');
   await apiCall('PATCH', slotURL, { target_weight: 55, expected_version: state.plan.version });
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
-  const blockReview = page.getByRole('button', { name: 'Use draft with latest block', exact: true });
+  const blockReview = page.getByRole('button', { name: 'Use draft with latest program', exact: true });
   await blockReview.waitFor();
   assert.equal(await weeklyLoad.inputValue(), '50');
   await blockReview.click();
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
-  await page.getByText('Unsaved changes to your block.', { exact: true }).waitFor({ state: 'hidden' });
+  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
   state = await apiCall('GET', '/api/state');
   assert.equal(JSON.parse(state.plan.meta).program.weeks[0].targets[slotID].target_weight, 50,
     'The reviewed typed value becomes an override when the saved-workout baseline changes.');

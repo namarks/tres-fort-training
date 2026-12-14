@@ -121,9 +121,10 @@ export function WorkoutsPage(props: {
     write((at) => planWrites.updateWorkout(workout.id, { order_index: to }, at));
 
   return (
-    <main className="workouts">
+    <main className="training-frame workouts">
       <nav className="workout-list" aria-labelledby="workouts-title">
-        <h1 id="workouts-title">Workouts</h1>
+        <h2 id="workouts-title">Workouts</h2>
+        <p className="muted library-hint">Create a workout here. Choose when it repeats in <a href="#plan">Schedule</a> or set weekly targets in <a href="#block">your training program</a>.</p>
         <button type="button" className="ghost" disabled={busy} onClick={() => selectWorkout(null)}>New workout</button>
         <ul>
           {listed.map((workout) => {

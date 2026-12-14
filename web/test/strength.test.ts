@@ -132,7 +132,7 @@ describe('strength routes and exact record handoff', () => {
     expect(hashFor(viewFromHash('#analysis/strength'))).toBe('#analysis/strength');
     expect(viewFromHash(workoutRecordHref('additional'))).toEqual({ kind: 'activity', entryKey: 'workout:additional' });
     const entries = [{ key: 'workout:primary' }, { key: 'workout:additional' }];
-    expect(selectedRecord(entries, null)).toBe(entries[0]);
+    expect(selectedRecord(entries, null)).toBeNull();
     expect(selectedRecord(entries, 'workout:additional')).toBe(entries[1]);
     expect(selectedRecord(entries, 'workout:missing')).toBeNull();
     const invalid = viewFromHash('#activity/%bad');

@@ -4,7 +4,7 @@ export const workoutRecordHref = (sessionId: string) => `#activity/${encodeURICo
 
 /** An explicit record link must never fall back to a different workout. */
 export function selectedRecord<T extends { key: string }>(entries: T[], key: string | null): T | null {
-  return key === null ? entries[0] ?? null : entries.find(entry => entry.key === key) ?? null;
+  return key === null ? null : entries.find(entry => entry.key === key) ?? null;
 }
 
 const validIdentifier = (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id);

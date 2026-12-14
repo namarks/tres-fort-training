@@ -143,14 +143,14 @@ type View =
 
 /** `#plan` (and the older `#calendar`) opens the Plan page,
  * `#plan/schedule/<id>` with a workout to add to the usual week, `#block`
- * the training block (a tab of Plan), `#workouts` and `#workouts/<id>` the
+ * the training program (a tab of Plan), `#workouts` and `#workouts/<id>` the
  * workout editor (a tab of Plan), `#activity` and
- * `#activity/<entry key>` the Activity page, `#analysis` the Analysis
- * overview, `#analysis/event` its Event page and
+ * `#activity/<entry key>` the Activity page, `#analysis` the Progress
+ * overview, `#analysis/load` training load, `#analysis/event` its Event page and
  * `#analysis/methodology[/<section>]` its Methodology page, `#diagnostics`
  * the owner's Diagnostics page, `#members` the owner's Members page,
  * `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
- * (a provider's return query after it is ignored), `#block/start` block
+ * (a provider's return query after it is ignored), `#block/start` program
  * setup; anything else the Plan page. */
 export function viewFromHash(hash: string): View {
   const schedule = /^#(?:plan|calendar)\/schedule\/([^/]+)$/.exec(hash);
@@ -167,6 +167,7 @@ export function viewFromHash(hash: string): View {
   const settings = /^#settings(?:\/(connections|coach|sign-in))?(?:\?.*)?$/.exec(hash);
   if (settings) return { kind: 'settings', section: settings[1] === 'coach' || settings[1] === 'sign-in' ? settings[1] : 'connections' };
   if (hash === '#analysis') return { kind: 'analysis', page: 'overview', section: null };
+  if (hash === '#analysis/load') return { kind: 'analysis', page: 'load', section: null };
   if (hash === '#analysis/strength') return { kind: 'analysis', page: 'strength', section: null };
   if (hash === '#analysis/event') return { kind: 'analysis', page: 'event', section: null };
   const method = /^#analysis\/methodology(?:\/([^/]+))?$/.exec(hash);
@@ -190,6 +191,7 @@ export function hashFor(view: View): string {
   if (view.kind === 'routes') return view.activityId ? `#routes/new/${encodeURIComponent(view.activityId)}` : view.courseId ? `#routes/${encodeURIComponent(view.courseId)}` : '#routes';
   if (view.kind === 'analysis') {
     if (view.page === 'overview') return '#analysis';
+    if (view.page === 'load') return '#analysis/load';
     if (view.page === 'strength') return '#analysis/strength';
     if (view.page === 'event') return '#analysis/event';
     return view.section ? `#analysis/methodology/${view.section}` : '#analysis/methodology';
@@ -220,7 +222,7 @@ function takeConnectReturn(accountId: string): ConnectReturn | null {
   return arrival;
 }
 
-const CONFLICT_TEXT = 'Your plan changed in the app or with your coach. Your target drafts, edits to existing groups, and block drafts are kept. Review the latest saved values before saving again.';
+const CONFLICT_TEXT = 'Your plan changed in the app or with your coach. Your target drafts, edits to existing groups, and program drafts are kept. Review the latest saved values before saving again.';
 
 /** Whether the site offers Sign in with Google (the gateway knows its client ID). */
 export function useGoogleSignIn(): boolean {
@@ -249,7 +251,7 @@ function SignIn() {
         <h1 className="wordmark">Très Fort</h1>
         <p className="lede">Everything you train. One plan.</p>
         <p className="muted">Plan your week here. Follow workouts and record runs in the iPhone app.</p>
-        {opensBlock && <p className="muted">Continue to open or create a training block.</p>}
+        {opensBlock && <p className="muted">Continue to open or create a training program.</p>}
         {problem && SIGNIN_PROBLEMS[problem] && <p role="alert" className="problem">{SIGNIN_PROBLEMS[problem]}</p>}
         {problem === 'no_account' && google && (
           <div className="no-account">
@@ -297,6 +299,74 @@ export function GoogleLogo() {
   );
 }
 
+function TrainingHeader({ me, current, onSignOut }: {
+  me: Me; current: View['kind']; onSignOut: () => void;
+}) {
+  const account = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const name = me.display_name?.trim() || me.email || 'Signed in';
+  const parts = name.split(/\s+/);
+  const initials = [parts[0], ...(parts.length > 1 ? [parts.at(-1)] : [])]
+    .map(word => Array.from(word ?? '')[0]).join('').toLocaleUpperCase();
+  const inAccount = current === 'settings' || current === 'members' || current === 'diagnostics';
+  const inPlan = current === 'plan' || current === 'block' || current === 'workouts';
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (!account.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        toggle.current?.focus();
+      }
+    };
+    const close = () => setOpen(false);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', escape);
+    window.addEventListener('hashchange', close);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', escape);
+      window.removeEventListener('hashchange', close);
+    };
+  }, [open]);
+
+  return (
+    <header className="topbar">
+      <div className="training-frame topbar-inner">
+        <div className="brand"><img src="/assets/app-icon.png" alt="" width={32} height={32} /><span className="wordmark">Très Fort</span></div>
+        <nav className="views" aria-label="Training">
+          <a href="#plan" aria-current={inPlan ? 'page' : undefined}>Plan</a>
+          <a href="#activity" aria-current={current === 'activity' || current === 'routes' ? 'page' : undefined}>Activity</a>
+          <a href="#analysis" aria-current={current === 'analysis' ? 'page' : undefined}>Progress</a>
+        </nav>
+        <div className="account" ref={account}>
+          <button type="button" ref={toggle} className="account-toggle" aria-label="Account menu"
+            aria-expanded={open} aria-controls="account-links" aria-current={inAccount ? 'true' : undefined}
+            onClick={() => setOpen(value => !value)}>
+            <span aria-hidden="true">{initials}</span>
+          </button>
+          <nav id="account-links" className="account-links" aria-label="Account" hidden={!open} onClick={() => setOpen(false)}>
+            <strong>{name}</strong>
+            <a href="#settings/connections" aria-current={current === 'settings' ? 'page' : undefined}>Settings</a>
+            {me.coach?.is_owner === true && <>
+              <span className="account-group">Owner tools</span>
+              <a href="#members" aria-current={current === 'members' ? 'page' : undefined}>Members</a>
+              <a href="#diagnostics" aria-current={current === 'diagnostics' ? 'page' : undefined}>Diagnostics</a>
+            </>}
+            <button type="button" onClick={onSignOut}>Sign out</button>
+          </nav>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   me: Me;
   state: StateResponse;
@@ -305,7 +375,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   onFeedbackSaved: (session: SessionRow, reviewed: SessionRow) => void;
 }) {
   const [arrival] = useState(() => takeConnectReturn(me.id));
-  const [view, setView] = useState<View>(() => {
+  const [requestedView, setView] = useState<View>(() => {
     const opening = opensSetup({ hash: window.location.hash, hasPlan: !!state.plan, local: safeStore('local'), session: safeStore('session'), accountId: me.id });
     if (opening && window.location.hash !== '#setup') {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#setup`);
@@ -318,7 +388,10 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   // Bumped when a connection finishes, so connection statuses are read again.
   const [connections, setConnections] = useState(0);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const isOwner = me.coach?.is_owner === true;
+  // An owner bookmark opened by another member should load the ordinary Plan,
+  // including its exercise catalog and active tab.
+  const view: View = (requestedView.kind === 'members' || requestedView.kind === 'diagnostics') && me.coach?.is_owner !== true
+    ? { kind: 'plan' } : requestedView;
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (editorDraftStore.hasDrafts(me.id)) { event.preventDefault(); event.returnValue = ''; }
@@ -328,7 +401,13 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   }, [me.id]);
 
   useEffect(() => {
-    const onHash = () => setView(viewFromHash(window.location.hash));
+    const onHash = () => {
+      const next = viewFromHash(window.location.hash);
+      // Starting a new page from a link at the bottom of a long history
+      // should reveal its heading. Record and methodology links manage focus.
+      if (next.kind === 'analysis' && next.page !== 'methodology') window.scrollTo(0, 0);
+      setView(next);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -348,9 +427,9 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   }, [arrival, me.id, onSignedOut]);
 
   // The exercise list names exercises for editing, for adding a lift to a
-  // day and on the Activity page, so it loads with any of those views.
+  // day, in Activity records and in Progress highlights.
   useEffect(() => {
-    if ((view.kind === 'analysis' && view.page !== 'strength') || view.kind === 'diagnostics' || view.kind === 'members' || view.kind === 'settings' || catalog) return;
+    if ((view.kind === 'analysis' && view.page !== 'strength' && view.page !== 'overview') || view.kind === 'diagnostics' || view.kind === 'members' || view.kind === 'settings' || catalog) return;
     setCatalog({ kind: 'loading' });
     fetchExercises()
       .then((exercises) => setCatalog({ kind: 'ready', exercises }))
@@ -416,24 +495,10 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="brand"><img src="/assets/app-icon.png" alt="" width={32} height={32} /><span className="wordmark">Très Fort</span></div>
-        <nav className="views" aria-label="Views">
-          <a href="#plan" aria-current={view.kind === 'plan' || view.kind === 'block' || view.kind === 'workouts' ? 'page' : undefined}>Plan</a>
-          <a href="#activity" aria-current={view.kind === 'activity' || view.kind === 'routes' ? 'page' : undefined}>Activity</a>
-          <a href="#analysis" aria-current={view.kind === 'analysis' ? 'page' : undefined}>Analysis</a>
-          <a href="#settings/connections" aria-current={view.kind === 'settings' ? 'page' : undefined}>Settings</a>
-          {isOwner && <a href="#members" aria-current={view.kind === 'members' ? 'page' : undefined}>Members</a>}
-          {isOwner && <a href="#diagnostics" aria-current={view.kind === 'diagnostics' ? 'page' : undefined}>Diagnostics</a>}
-        </nav>
-        <div className="account">
-          <span className="muted">{me.display_name ?? me.email ?? 'Signed in'}</span>
-          <button type="button" className="ghost" onClick={async () => {
-            try { await signOut(); onSignedOut(); }
-            catch { setNotice({ kind: 'error', text: 'Couldn’t sign out. Please try again.' }); }
-          }}>Sign out</button>
-        </div>
-      </header>
+      <TrainingHeader me={me} current={view.kind} onSignOut={async () => {
+        try { await signOut(); onSignedOut(); }
+        catch { setNotice({ kind: 'error', text: 'Couldn’t sign out. Please try again.' }); }
+      }} />
       {notice && (
         <div className={`notice ${notice.kind}`} role={notice.kind === 'done' ? 'status' : 'alert'}>
           <p>{notice.text}{notice.link && <> <a href={notice.link.href} target="_blank" rel="noopener noreferrer">{notice.link.label}</a></>}</p>
@@ -454,9 +519,9 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
           miles={prefersMiles()} refresh={connections} onSignedOut={onSignedOut} onExit={leaveSetup} />
       ) : view.kind === 'settings' ? (
         <SettingsPage accountId={me.id} section={view.section} refresh={connections} onSignedOut={onSignedOut} />
-      ) : view.kind === 'diagnostics' && isOwner ? (
+      ) : view.kind === 'diagnostics' ? (
         <DiagnosticsPage onSignedOut={onSignedOut} />
-      ) : view.kind === 'members' && isOwner ? (
+      ) : view.kind === 'members' ? (
         <MembersPage onSignedOut={onSignedOut} />
       ) : view.kind === 'workouts' ? (
         <><PlanTabs current="workouts" /><WorkoutsPage
@@ -482,8 +547,8 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
       ) : view.kind === 'routes' ? (
         <RouteRecordsPage accountId={me.id} state={state} courseId={view.courseId} activityId={view.activityId} onSignedOut={onSignedOut} />
       ) : view.kind === 'activity' ? (
-        <><nav className="plan-tabs" aria-label="Activity pages"><a href="#activity" aria-current="page">History</a><a href="#routes">Routes</a></nav><ActivityPage key={view.entryKey ?? ''} state={state} catalog={catalog?.kind === 'ready' ? catalog.exercises : null} initialKey={view.entryKey}
-          accountId={me.id} reload={reload} onSignedOut={onSignedOut} onFeedbackSaved={onFeedbackSaved} /></>
+        <ActivityPage state={state} catalog={catalog?.kind === 'ready' ? catalog.exercises : null} initialKey={view.entryKey}
+          accountId={me.id} reload={reload} onSignedOut={onSignedOut} onFeedbackSaved={onFeedbackSaved} />
       ) : view.kind === 'analysis' ? (
         <AnalysisPage state={state} page={view.page} section={view.section} write={write} busy={busy}
           catalog={catalog ?? { kind: 'loading' }} retryCatalog={() => setCatalog(null)} />

@@ -51,7 +51,7 @@ export interface Me {
   id: string;
   display_name: string | null;
   email: string | null;
-  /** `is_owner` opens the owner's Diagnostics tab; `connected` says an AI app has access. */
+  /** `is_owner` enables owner tools in the account menu. */
   coach?: { is_owner?: boolean; connected?: boolean };
   /** This member's intervals.icu connection (Settings → Connections). */
   intervals?: IntervalsStatus;
