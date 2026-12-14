@@ -22,10 +22,11 @@ import { blockBesideWeekJourney } from './web-block-journey.mjs';
 import { addToDayJourney } from './web-add-to-day-journey.mjs';
 import { setupJourney } from './web-setup-journey.mjs';
 import { routeRecordsJourney } from './web-route-records-journey.mjs';
+import { buddiesJourney } from './web-buddies-journey.mjs';
 
 // Optional exact journey names keep a diagnosed failure's rerun focused.
 // With no arguments the standard command still runs every journey.
-const journeyNames = [1280, 800, 'account-switch', 'conflict-refresh', 'one-date-edit', 'one-date-account', 'one-date-removed', 'lifting-prescriptions', 'lifting-creation', 'lifting-creation-mobile', 'workout-feedback', 'workout-feedback-mobile', 'strength-review', 'strength-review-mobile', 'group-maintenance', 'group-maintenance-mobile', 'programming-drafts', 'programming-drafts-mobile', 'manual-progression', 'manual-progression-mobile', 'block-beside-week', 'block-beside-week-mobile', 'add-to-day', 'add-to-day-mobile', 'setup', 'setup-mobile', 'route-records', 'route-records-mobile'];
+const journeyNames = [1280, 800, 'buddies', 'account-switch', 'conflict-refresh', 'one-date-edit', 'one-date-account', 'one-date-removed', 'lifting-prescriptions', 'lifting-creation', 'lifting-creation-mobile', 'workout-feedback', 'workout-feedback-mobile', 'strength-review', 'strength-review-mobile', 'group-maintenance', 'group-maintenance-mobile', 'programming-drafts', 'programming-drafts-mobile', 'manual-progression', 'manual-progression-mobile', 'block-beside-week', 'block-beside-week-mobile', 'add-to-day', 'add-to-day-mobile', 'setup', 'setup-mobile', 'route-records', 'route-records-mobile'];
 const requested = new Set(process.argv.slice(2));
 const known = new Set([...journeyNames.map(String), 'signed-out-1280', 'signed-out-390']);
 assert([...requested].every(name => known.has(name)), 'Unknown browser journey name.');
@@ -166,7 +167,17 @@ try {
         assert(response.ok, `${method} ${pathname}: ${response.status} ${await response.clone().text()}`);
         return response.json();
       };
-      if (width === 'route-records' || width === 'route-records-mobile') {
+      if (width === 'buddies') {
+        const supporter = await browser.newContext({ viewport: { width: 1520, height: 960 }, ignoreHTTPSErrors: true });
+        try {
+          await supporter.addCookies([{ name: '__Host-tf_session', value: owner.jwt, url: webOrigin, secure: true, httpOnly: true, sameSite: 'Lax' }]);
+          await buddiesJourney({ page, origin: webOrigin, apiCall, buddy: await supporter.newPage(),
+            asBuddy: (method, pathname, body) => apiCall(method, pathname, body, { Authorization: `Bearer ${owner.jwt}` }) });
+          console.log('PASS: two desktop members pair, ask from Plan, send encouragement, reply, change sharing, and end support without changing the plan.');
+        } finally {
+          await supporter.close();
+        }
+      } else if (width === 'route-records' || width === 'route-records-mobile') {
         await routeRecordsJourney({ page, origin: webOrigin, apiCall, width: width.endsWith('-mobile') ? 390 : 1280,
           switchAccount: async choice => context.addCookies([{ name: '__Host-tf_session', value: choice === 'other' ? owner.jwt : jwt,
             url: webOrigin, secure: true, httpOnly: true, sameSite: 'Lax' }]),

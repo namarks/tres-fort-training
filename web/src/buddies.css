@@ -1,0 +1,89 @@
+/* A utility beside the account menu, separate from the three training views. */
+.training-tools, .buddies-link { display: flex; align-items: center; }
+.training-tools { gap: 12px; margin-left: auto; }
+.buddies-link {
+  min-height: 44px; padding-inline: 10px; gap: 7px; border-radius: 10px;
+  color: var(--fort-text); text-decoration: none; font-weight: 550;
+}
+.buddies-link:is(:hover, [aria-current]) { background: var(--hero-raised); }
+.buddies-link:focus-visible, .buddy-hero :focus-visible { outline-color: var(--fort-text); }
+#buddy-count {
+  display: grid; place-items: center; min-width: 21px; height: 21px; padding: 0 5px;
+  background: var(--fort-text); color: var(--hero); font-size: 0.8125rem; border-radius: 20px;
+}
+
+.buddies-content {
+  max-width: 800px; margin-inline: auto; padding-block: 26px 64px;
+  display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr);
+}
+.buddies-content, .buddies-today { overflow-wrap: anywhere; }
+.buddies-content h2 {
+  font-family: inherit; font-size: 1.3rem; font-weight: 650; letter-spacing: normal;
+}
+.buddies-content h3 { margin: 0; line-height: 1.3; }
+.buddies-content h3 + p { margin-top: 4px; }
+:is(.buddies-content, .buddies-today) p { margin-bottom: 0; }
+:is(.buddies-content, .buddies-today) button { min-height: 44px; }
+.buddy-stack { display: flex; flex-direction: column; gap: 12px; }
+.buddy-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; }
+.buddy-grow { flex: 1 1 150px; min-width: 0; }
+.buddy-pane, .buddies-today {
+  border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
+  padding: clamp(16px, 2.3vw, 22px);
+}
+.buddy-lined { border-top: 1px solid var(--line); padding-top: 12px; }
+.buddy-avatar {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  color: var(--accent); background: var(--surface-2); font-size: 0.875rem; font-weight: 650;
+}
+.buddy-note, .buddy-status { color: var(--muted); font-size: 0.875rem; }
+.buddy-status {
+  background: var(--surface-2); color: var(--text); padding: 10px 14px;
+  border-radius: 8px; border-left: 3px solid var(--done);
+}
+.buddy-status[role="alert"] { border-left-color: var(--danger); }
+.buddy-link {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+  min-height: 44px; padding-inline: 0; border: 0; background: transparent;
+  color: var(--accent); text-decoration: none; font-size: 0.875rem; font-weight: 600;
+}
+.buddy-link:is(:hover, :focus-visible) { text-decoration: underline; }
+.buddy-row > .buddy-link { align-self: center; }
+.buddy-row > .buddy-link + .buddy-link { margin-left: auto; }
+.buddy-hero { background: var(--hero); border-color: var(--hero-edge); color: var(--fort-text); }
+.buddy-hero h3 { font-size: 1.4rem; }
+.buddy-hero .buddy-avatar { background: var(--hero-raised); color: var(--fort-text); }
+.buddy-hero :is(.buddy-link, .buddy-note, .ghost.danger) { color: var(--fort-text); }
+.buddy-hero .ghost { border-color: var(--fort-label); }
+.buddy-hero .ghost:hover { background: var(--hero-raised); }
+.buddy-hero .buddy-row > .ghost { font-weight: 600; }
+.buddy-pane summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
+.buddy-options { min-width: 0; padding: 0; margin: 0; border: 0; }
+.buddy-options label {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  min-height: 44px; font-size: inherit; color: var(--text); cursor: pointer;
+}
+.buddy-options label:has(input) { flex-wrap: nowrap; }
+.buddy-options input { margin: 0; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+.buddy-options select { min-height: 44px; }
+.buddy-updates { margin: 0; list-style: none; padding-block: 4px; }
+.buddy-updates li { padding-block: 14px; }
+.buddy-updates li + li { border-top: 1px solid var(--line); }
+
+.buddies-today { margin-top: 1rem; background: var(--bg); padding: 14px; gap: 8px; }
+.buddies-today .buddy-link { align-self: flex-end; }
+.buddies-today > .buddy-stack + .buddy-stack { border-top: 1px solid var(--line); padding-top: 12px; }
+.buddies-today .buddy-row > .ghost { flex: 1 1 auto; }
+
+@media (min-width: 641px) and (max-width: 800px) {
+  .topbar-inner { gap: 14px; }
+  .views { gap: 14px; }
+  .training-tools { gap: 4px; }
+}
+@media (max-width: 410px) {
+  .training-tools { gap: 0; }
+  .buddies-link { padding-inline: 6px; }
+  .buddies-link svg { display: none; }
+  .account-toggle { gap: 6px; padding-inline: 6px; }
+  .buddies-content { gap: 18px; }
+}

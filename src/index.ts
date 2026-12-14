@@ -8,6 +8,7 @@ import { apiRoutes } from './routes/api';
 import { intervalsAuthRoutes } from './routes/intervalsAuth';
 import { whoopAuthRoutes } from './routes/whoopAuth';
 import { garminAuthRoutes } from './routes/garminAuth';
+import { apnsConfig } from './apns';
 import { privacyRoutes } from './routes/privacy';
 import { inviteLinkRoutes } from './routes/invites';
 import { webhookRoutes } from './routes/webhooks';
@@ -28,6 +29,7 @@ import {
   syncWhoop,
   hasGarminFilesDue,
   processGarminFiles,
+  runBuddyCron,
 } from './db';
 
 const app = new Hono<HonoEnv>();
@@ -286,7 +288,11 @@ async function scheduled(
         const intervals = await runIntervalsCron(db, env, event.scheduledTime);
         const whoop = await runWhoopCron(db, env, event.scheduledTime);
         const garmin = await runGarminCron(db, env, event.scheduledTime);
-        return { ...intervals, failed: intervals.failed || whoop.failed || garmin.failed };
+        const buddies = await runBuddyCron(db, {
+          config: env.BUDDY_PUSH_ENABLED === 'true' ? apnsConfig(env) : null,
+          now: event.scheduledTime,
+        });
+        return { ...intervals, failed: intervals.failed || whoop.failed || garmin.failed || buddies.failed };
       },
       (result) => (result.failed ? 'error' : 'ok'),
     ).catch((error: unknown) => {

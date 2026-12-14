@@ -20,6 +20,7 @@ import { ActivityPage } from './ActivityPage';
 import { RouteRecordsPage } from './RouteRecordsPage';
 import { BlockPage } from './BlockPage';
 import { PlanPage } from './PlanPage';
+import { BuddiesLink, BuddiesPage, BuddiesToday, useBuddies } from './Buddies';
 import { PlanTabs } from './PlanTabs';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { MembersPage } from './MembersPage';
@@ -138,6 +139,7 @@ type View =
   | { kind: 'workouts'; workoutId: string | null }
   | { kind: 'diagnostics' }
   | { kind: 'members' }
+  | { kind: 'buddies'; ask?: boolean }
   | { kind: 'setup' }
   | { kind: 'settings'; section: SettingsSection };
 
@@ -149,13 +151,15 @@ type View =
  * overview, `#analysis/load` training load, `#analysis/event` its Event page and
  * `#analysis/methodology[/<section>]` its Methodology page, `#diagnostics`
  * the owner's Diagnostics page, `#members` the owner's Members page,
- * `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
+ * `#buddies` accountability buddies, `#buddies/ask` the group picker, `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
  * (a provider's return query after it is ignored), `#block/start` program
  * setup; anything else the Plan page. */
 export function viewFromHash(hash: string): View {
   const schedule = /^#(?:plan|calendar)\/schedule\/([^/]+)$/.exec(hash);
   if (schedule) return { kind: 'plan', scheduleWorkoutId: safeDecode(schedule[1]!) };
   if (hash === '#diagnostics') return { kind: 'diagnostics' };
+  if (hash === '#buddies/ask') return { kind: 'buddies', ask: true };
+  if (hash === '#buddies') return { kind: 'buddies' };
   if (hash === '#members') return { kind: 'members' };
   if (hash === '#block') return { kind: 'block' };
   if (hash === '#block/start') return { kind: 'block', start: true };
@@ -187,6 +191,7 @@ export function hashFor(view: View): string {
   if (view.kind === 'setup') return '#setup';
   if (view.kind === 'settings') return `#settings/${view.section}`;
   if (view.kind === 'diagnostics') return '#diagnostics';
+  if (view.kind === 'buddies') return view.ask ? '#buddies/ask' : '#buddies';
   if (view.kind === 'members') return '#members';
   if (view.kind === 'routes') return view.activityId ? `#routes/new/${encodeURIComponent(view.activityId)}` : view.courseId ? `#routes/${encodeURIComponent(view.courseId)}` : '#routes';
   if (view.kind === 'analysis') {
@@ -299,7 +304,8 @@ export function GoogleLogo() {
   );
 }
 
-function TrainingHeader({ me, current, onSignOut }: {
+function TrainingHeader({ me, current, attention, onSignOut }: {
+  attention: number;
   me: Me; current: View['kind']; onSignOut: () => void;
 }) {
   const account = useRef<HTMLDivElement>(null);
@@ -345,22 +351,25 @@ function TrainingHeader({ me, current, onSignOut }: {
           <a href="#activity" aria-current={current === 'activity' || current === 'routes' ? 'page' : undefined}>Activity</a>
           <a href="#analysis" aria-current={current === 'analysis' ? 'page' : undefined}>Progress</a>
         </nav>
-        <div className="account" ref={account}>
-          <button type="button" ref={toggle} className="account-toggle" aria-label="Account menu"
-            aria-expanded={open} aria-controls="account-links" aria-current={inAccount ? 'true' : undefined}
-            onClick={() => setOpen(value => !value)}>
-            <span aria-hidden="true">{initials}</span>
-          </button>
-          <nav id="account-links" className="account-links" aria-label="Account" hidden={!open} onClick={() => setOpen(false)}>
-            <strong>{name}</strong>
-            <a href="#settings/connections" aria-current={current === 'settings' ? 'page' : undefined}>Settings</a>
-            {me.coach?.is_owner === true && <>
-              <span className="account-group">Owner tools</span>
-              <a href="#members" aria-current={current === 'members' ? 'page' : undefined}>Members</a>
-              <a href="#diagnostics" aria-current={current === 'diagnostics' ? 'page' : undefined}>Diagnostics</a>
-            </>}
-            <button type="button" onClick={onSignOut}>Sign out</button>
-          </nav>
+        <div className="training-tools">
+          <BuddiesLink current={current === 'buddies'} attention={attention} />
+          <div className="account" ref={account}>
+            <button type="button" ref={toggle} className="account-toggle" aria-label="Account menu"
+              aria-expanded={open} aria-controls="account-links" aria-current={inAccount ? 'true' : undefined}
+              onClick={() => setOpen(value => !value)}>
+              <span aria-hidden="true">{initials}</span>
+            </button>
+            <nav id="account-links" className="account-links" aria-label="Account" hidden={!open} onClick={() => setOpen(false)}>
+              <strong>{name}</strong>
+              <a href="#settings/connections" aria-current={current === 'settings' ? 'page' : undefined}>Settings</a>
+              {me.coach?.is_owner === true && <>
+                <span className="account-group">Owner tools</span>
+                <a href="#members" aria-current={current === 'members' ? 'page' : undefined}>Members</a>
+                <a href="#diagnostics" aria-current={current === 'diagnostics' ? 'page' : undefined}>Diagnostics</a>
+              </>}
+              <button type="button" onClick={onSignOut}>Sign out</button>
+            </nav>
+          </div>
         </div>
       </div>
     </header>
@@ -392,6 +401,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   // including its exercise catalog and active tab.
   const view: View = (requestedView.kind === 'members' || requestedView.kind === 'diagnostics') && me.coach?.is_owner !== true
     ? { kind: 'plan' } : requestedView;
+  const buddies = useBuddies(me.id, onSignedOut, state, view.kind);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (editorDraftStore.hasDrafts(me.id)) { event.preventDefault(); event.returnValue = ''; }
@@ -405,7 +415,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
       const next = viewFromHash(window.location.hash);
       // Starting a new page from a link at the bottom of a long history
       // should reveal its heading. Record and methodology links manage focus.
-      if (next.kind === 'analysis' && next.page !== 'methodology') window.scrollTo(0, 0);
+      if ((next.kind === 'analysis' && next.page !== 'methodology') || next.kind === 'buddies' || next.kind === 'plan') window.scrollTo(0, 0);
       setView(next);
     };
     window.addEventListener('hashchange', onHash);
@@ -429,7 +439,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   // The exercise list names exercises for editing, for adding a lift to a
   // day, in Activity records and in Progress highlights.
   useEffect(() => {
-    if ((view.kind === 'analysis' && view.page !== 'strength' && view.page !== 'overview') || view.kind === 'diagnostics' || view.kind === 'members' || view.kind === 'settings' || catalog) return;
+    if ((view.kind === 'analysis' && view.page !== 'strength' && view.page !== 'overview') || view.kind === 'buddies' || view.kind === 'diagnostics' || view.kind === 'members' || view.kind === 'settings' || catalog) return;
     setCatalog({ kind: 'loading' });
     fetchExercises()
       .then((exercises) => setCatalog({ kind: 'ready', exercises }))
@@ -495,7 +505,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
 
   return (
     <div className="shell">
-      <TrainingHeader me={me} current={view.kind} onSignOut={async () => {
+      <TrainingHeader me={me} current={view.kind} attention={buddies.attention} onSignOut={async () => {
         try { await signOut(); onSignedOut(); }
         catch { setNotice({ kind: 'error', text: 'Couldn’t sign out. Please try again.' }); }
       }} />
@@ -517,6 +527,8 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
       {view.kind === 'setup' ? (
         <SetupFlow accountId={me.id} state={state} write={write} busy={busy} catalog={catalog ?? { kind: 'loading' }}
           miles={prefersMiles()} refresh={connections} onSignedOut={onSignedOut} onExit={leaveSetup} />
+      ) : view.kind === 'buddies' ? (
+        <BuddiesPage buddies={buddies} ask={view.ask} />
       ) : view.kind === 'settings' ? (
         <SettingsPage accountId={me.id} section={view.section} refresh={connections} onSignedOut={onSignedOut} />
       ) : view.kind === 'diagnostics' ? (
@@ -555,6 +567,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
       ) : (
         <><PlanTabs current="schedule" /><PlanPage key={`${me.id}:${state.plan?.id ?? 'none'}`} state={state} write={write} busy={busy} accountId={me.id}
           reload={reload} onSignedOut={onSignedOut} catalog={catalog ?? { kind: 'loading' }}
+          buddyToday={(today, scheduled) => <BuddiesToday buddies={buddies} today={today} scheduled={scheduled} />}
           scheduleWorkoutId={view.kind === 'plan' ? view.scheduleWorkoutId : null}
           onScheduled={() => go({ kind: 'plan' })}
           onEditWorkout={(workoutId) => go({ kind: 'workouts', workoutId })} /></>

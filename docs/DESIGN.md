@@ -429,6 +429,35 @@ snapshot contract and release boundary (historical maintainer record).
 
 ---
 
+### Accountability buddies
+
+`GET /api/buddies` returns candidates from shared groups, pending and active
+pairings and recent updates for the authenticated member. `POST /api/buddies`
+accepts one of the closed actions in `src/buddies.ts`. The gateway requires
+the reviewed account on both requests. A request shares no calendar until
+accepted. Support runs in one direction and either participant can end it.
+Leaving the last shared group cancels a pending request. An accepted pair
+can continue with a generic label. A block or group sharing restriction
+ends both directions. Account deletion clears the pair and its dependent rows.
+
+Migration 0084 adds `buddy_pairs`, immutable intent receipts in
+`buddy_actions`, fixed messages in `buddy_nudges` and a private feed in
+`buddy_events`. A client UUID identifies one intent across retries. A D1 batch
+commits the guarded change, receipt and any event together, independently
+of plan versions. There is no coach tool for reading or writing buddy data.
+
+The calendar projects planned days in the member's time zone, using known
+plan versions for past days. Sharing starts on acceptance. Buddies see status,
+weekly counts through today and optional workout names. Routes, metrics,
+activity sources and exercise details stay private. A day supported only by
+restricted activity evidence stays quiet. The hourly job combines morning
+alerts, and can report completion after encouragement even with routine
+finish alerts off. A delayed delivery rechecks the relationship, settings
+and current calendar. Push delivery uses the recipient's quiet hours and
+the existing notification log. It requires explicit opt-in at event creation
+and delivery via `BUDDY_PUSH_ENABLED=true` plus APNs configuration. Lock
+screens receive generic text. See the [release boundary](plans/accountability-buddies/plan.md).
+
 ### Workout-only exercise substitutions
 
 Migration `0050_session_exercise_swaps.sql` adds nullable `sessions.exercise_swaps`

@@ -163,8 +163,9 @@ function routineIsEmpty(schedule: WeeklySchedule): boolean {
  * in the Training program tab. The chosen date's panel changes that date, and the top
  * row's panel changes a weekday.
  */
-export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId, onScheduled, accountId, reload, onSignedOut, catalog }: {
+export function PlanPage({ state, write, buddyToday, busy, onEditWorkout, scheduleWorkoutId, onScheduled, accountId, reload, onSignedOut, catalog }: {
   state: StateResponse;
+  buddyToday?: (date: string, scheduled: boolean) => ReactNode;
   /** The exercise list, for adding a lift to a day. */
   catalog?: Catalog;
   write: Write;
@@ -397,6 +398,7 @@ export function PlanPage({ state, write, busy, onEditWorkout, scheduleWorkoutId,
         onEditDateWorkout={accountId ? (workoutId, primary) => setEditSelection({ date: selected, workoutId, primary }) : undefined}
         editPanel={dateEditPanel}
         showProgramLink={!program && !showStart}
+        buddyToday={selected === today ? buddyToday : undefined}
         actions={(
           <>
             <DateActions date={selected} today={today} cell={selectedCell} workout={workoutFor(selectedCell, workouts)}
@@ -630,6 +632,7 @@ function DayDetail(props: {
   onEditDateWorkout?: (id: string, primary: boolean) => void;
   editPanel?: ReactNode;
   showProgramLink: boolean;
+  buddyToday?: (date: string, scheduled: boolean) => ReactNode;
   actions: ReactNode;
 }) {
   const { date, cell, workout, workouts, schedule, program, trip, miles, loads, sports, routable, chartable, onEditWorkout, onEditDateWorkout, editPanel, actions } = props;
@@ -698,6 +701,10 @@ function DayDetail(props: {
         </section>
       ) : null}
       {!workout && !extras.length && !cell?.sessions?.length && !cell?.items.length && !trip ? <p className="muted">A rest day.</p> : null}
+      {props.buddyToday?.(date, !trip && !!cell && (
+        cell.status === 'planned' || cell.status === 'projected' || extras.length > 0
+        || !!cell.sessions?.some(session => session.status === 'planned') || cell.items.some(item => !item.completed)
+      ))}
       {props.showProgramLink && (
         <section className="program-link">
           <h3>Want to build toward a goal?</h3>

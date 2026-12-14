@@ -629,6 +629,27 @@ describe('API forwarding', () => {
     expect(await forwarded.text()).toBe(body);
   });
 
+  it('binds buddy reads and actions to the reviewed account without opening membership writes', async () => {
+    const { env, apiFetch } = makeEnv(() => Response.json({ ok: true }));
+    const url = `${ORIGIN}/api/buddies`;
+    for (const method of ['GET', 'POST']) {
+      const body = method === 'POST' ? '{}' : undefined;
+      expect((await handle(new Request(url, { method, body, headers: writeHeaders }), env)).status).toBe(400);
+      const response = await handle(new Request(url, { method, body, headers: {
+        ...writeHeaders, 'x-tresfort-account': 'member', 'x-device-tz': 'Europe/Paris',
+      } }), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const sent = apiFetch.mock.calls.at(-1)![0];
+      expect(sent.headers.get('x-tresfort-account')).toBe('member');
+      expect(sent.headers.get('x-device-tz')).toBe('Europe/Paris');
+    }
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(isAllowedWrite('POST', '/api/buddies/other')).toBe(false);
+    expect(isAllowedWrite('DELETE', '/api/buddies')).toBe(false);
+    expect(isAllowedWrite('POST', '/api/groups')).toBe(false);
+  });
+
   it('limits route records to the reviewed course actions and preserves the account guard', async () => {
     for (const [method, path] of [
       ['POST', '/api/route-records'],
