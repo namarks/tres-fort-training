@@ -42,7 +42,9 @@ extension ShareCardSource {
         self.init(id: run.uploadID, title: run.name ?? "Run", date: run.date, kind: "run",
                   meters: run.distanceMeters, seconds: moving > 0 ? Int(moving.rounded()) : nil,
                   averageHeartRate: run.averageHeartRate,
-                  route: [run.points.map { Point(latitude: $0.latitude, longitude: $0.longitude) }],
+                  // The moving stretches the upload keeps: points inside a
+                  // pause dropped, a new segment after each one.
+                  route: RecordedRunTCX.segments(run).map { $0.map { Point(latitude: $0.latitude, longitude: $0.longitude) } },
                   attribution: nil)
     }
 }
@@ -157,11 +159,12 @@ enum ShareRoute {
         let segments = segments.filter { !$0.isEmpty }
         guard meters > 0 else { return segments }
         // Distance along the route at every point.
+        // The gap across a pause doesn't count: it wasn't run.
         var along: [[Double]] = []
         var total = 0.0
-        var last: ShareCardSource.Point?
         for segment in segments {
             var marks: [Double] = []
+            var last: ShareCardSource.Point?
             for point in segment {
                 if let last { total += distance(last, point) }
                 marks.append(total)

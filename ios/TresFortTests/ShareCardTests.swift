@@ -87,6 +87,19 @@ final class ShareCardTests: XCTestCase {
         XCTAssertGreaterThan(total, 320)
     }
 
+    func testTrimMeasuresOnlyWhatWasRunNotTheGapAcrossAPause() {
+        let a = (0...8).map { ShareCardSource.Point(latitude: 45.0 + Double($0) * 0.0005, longitude: -122.0) }
+        let b = (0...8).map { ShareCardSource.Point(latitude: 45.05 + Double($0) * 0.0005, longitude: -122.0) }
+        let trimmed = ShareRoute.trimmed([a, b], meters: 160)
+        // About 890 m were run in two stretches: the first loses its start
+        // and the second its finish. Counting the 5 km jump between them
+        // would have kept the second stretch's finish.
+        XCTAssertEqual(trimmed.count, 2)
+        let kept = trimmed.flatMap { $0 }
+        XCTAssertGreaterThanOrEqual(ShareRoute.distance(a[0], kept[0]), 150)
+        XCTAssertGreaterThanOrEqual(ShareRoute.distance(kept.last!, b.last!), 150)
+    }
+
     func testRouteTooShortForTheTrimShowsNothing() {
         XCTAssertTrue(ShareRoute.trimmed(line, meters: 5_000).isEmpty)
         XCTAssertEqual(ShareRoute.trimmed(line, meters: 0), line)
