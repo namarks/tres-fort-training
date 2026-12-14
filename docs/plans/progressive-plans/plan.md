@@ -1,6 +1,6 @@
 # Plan over blocks and cycles, not just one week
 
-Slug: progressive-plans · Status: gated · Updated: 2026-11-18 · Theme: gym-floor
+Slug: progressive-plans · Status: gated · Updated: 2026-12-14 · Theme: gym-floor
 
 ## Goal
 
@@ -174,8 +174,8 @@ spec.md holds the data format, the date rule and the limits.
 
 ## Next step
 
-**Now (@owner):** P5 on TestFlight 1.2 (83) or later. The API, web app and
-build 83 all come from main of 2026-11-17, which includes P6's week-target
+**Now (@owner):** P5 on TestFlight 89, the build for the December device
+checks. The API and web app released since 2026-11-17 include P6's week-target
 sheets and the API guard that refuses target changes to a workout in
 progress. Set up a block on the iPhone, change one week's target and then
 that week through the end, preview a lighter week, and check the same week
@@ -183,7 +183,9 @@ on the phone, the web, Today and the calendar. A block started on the web
 with its own workout list (web-app P2) also shows on those dates beside what
 repeats every week.
 
-**Then (@owner):** P7: review its pull request (layout A, as picked). After a TestFlight build with it,
+**Then (@owner):** P7 merged on 2026-11-18 (public
+[PR #19](https://github.com/namarks/tres-fort-training/pull/19)) and is in
+TestFlight 84 and later. On TestFlight 89,
 start a block on the iPhone with some workouts switched off, check that they
 carry on beside it on Today and the calendar, move a block workout to
 another day, add one from Your week and see the same block on the web's

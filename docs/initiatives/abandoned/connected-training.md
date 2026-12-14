@@ -1,6 +1,12 @@
 # Connected Training
 
-Slug: connected-training · Status: planned · Updated: 2026-09-07
+Slug: connected-training · Status: abandoned · Updated: 2026-12-14
+
+**Abandoned (owner, 2026-12-14):** this initiative stayed `planned` from
+2026-09-07 and selected nothing runnable. Its group plan is abandoned in
+favor of [accountability buddies](../../plans/accountability-buddies/plan.md),
+and [activity integration integrity](../../plans/activity-integration-integrity/plan.md)
+stays a paused plan of its own. Kept as a record.
 
 ## Objective
 

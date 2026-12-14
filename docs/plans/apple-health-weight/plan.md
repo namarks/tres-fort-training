@@ -1,6 +1,6 @@
 # Progress and Apple Health Weight
 
-Slug: apple-health-weight · Status: gated · Updated: 2026-11-18 · Theme: member-experience
+Slug: apple-health-weight · Status: gated · Updated: 2026-12-14 · Theme: member-experience
 
 ## Goal
 
@@ -67,11 +67,10 @@ upload permission.
 
 ## Next step
 
-**Now (@owner):** Complete P2 on an iPhone running TestFlight 1.2 (83) or
-later: enable Read weight in Profile → Connections → Apple Health, open
+**Now (@owner):** Complete P2 on an iPhone running TestFlight 89: enable Read weight in Profile → Connections → Apple Health, open
 Activity → Progress → Weight, and record the permission sheet, a real dated
 measurement and its source, relaunch/foreground refresh, revocation/reconnect
-and a Withings-sourced reading. Build 83 also carries P4's in-place recovery
+and a Withings-sourced reading. TestFlight 83 and later also carry P4's in-place recovery
 and P5's consistency lead, so one session covers every phase.
 
 P1 merged in PR #196 on

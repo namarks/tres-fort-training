@@ -1,6 +1,6 @@
 # iPad Workout Station
 
-Slug: ipad-workout-station · Status: gated · Updated: 2026-11-18 · Theme: gym-floor
+Slug: ipad-workout-station · Status: done · Archived: completed · Updated: 2026-12-14 · Theme: gym-floor
 
 ## Goal
 
@@ -12,7 +12,7 @@ detections into durable workout actions.
 
 ## Phases
 
-- [ ] **P0 — Deliver the observation-only Station Mode comparison**
+- [ ] **P0 — Deliver the observation-only Station Mode comparison** (dropped by the owner, 2026-12-14: camera counting is not pursued)
   - Enable native iPad support and a responsive landscape/portrait display.
   - Enter from Today on iPad; request camera access only on explicit action.
   - Process the front camera locally with MediaPipe Full and an experimental
@@ -46,7 +46,7 @@ detections into durable workout actions.
     through Apple Vision and MediaPipe Full with synchronized frame inspection.
   - Verify deterministic counting/loss scenarios, iPad navigation/layout and
     iPhone regressions; complete exact-head review and repository checks.
-- [ ] **P1 — Compare existing counters and validate the mounted iPad**
+- [ ] **P1 — Compare existing counters and validate the mounted iPad** (dropped by the owner, 2026-12-14: camera counting is not pursued)
   - Evaluate broader reuse through PoseFit's exercise rules and a TransRAC
     counting benchmark before expanding custom detectors. The
     source survey
@@ -77,7 +77,7 @@ detections into durable workout actions.
     For holds, measure false starts during setup/lying/rest, target timing,
     interrupted holds and reacquisition; joint geometry cannot prove contact,
     load-bearing or form quality.
-- [ ] **P2 — Add assisted set completion and correction**
+- [ ] **P2 — Add assisted set completion and correction** (dropped by the owner, 2026-12-14: camera counting is not pursued)
   - Define one authoritative workout controller, stale-event rejection and a
     stable event identity before observations can enter the existing set path.
   - Add confirmed set completion, rest and progression with easy correction;
@@ -109,7 +109,7 @@ detections into durable workout actions.
     so does a count whose set could not be saved.
   - Remaining: verify the link, instant logging, Undo and fallback on the
     paired iPhone and iPad, and record miscounts and corrections from real sets.
-- [ ] **P2.1 — Deliver the iPad workout display in both modes**
+- [x] **P2.1 — Deliver the iPad workout display in both modes**
   - Use the existing dark Theme, amber actions, completion colors, Bebas Neue
     headings and JetBrains Mono values in one distance-readable presentation.
   - Support standalone iPad workouts through the existing SyncModel writer and
@@ -162,32 +162,24 @@ detections into durable workout actions.
     The owner's 2026-10-12 request for iPad controls, an outline and a clock
     is in PR #265; see
     [Next step](#next-step).
-- [ ] **P3 — Enable measured automatic progression**
+- [ ] **P3 — Enable measured automatic progression** (dropped by the owner, 2026-12-14: camera counting is not pursued)
   - Establish explicit acceptance thresholds for premature completion, exact
     counts and required corrections; validate them before enabling auto-log.
   - Preserve manual recovery, device takeover and offline/reconnect integrity.
 
-## Execution frontier
-
-- P1
-- P2
-- P2.1
-
-## Dependencies
-
-| Local phase | Relationship | Target | Reason |
-|---|---|---|---|
-| P1 | gated_by | external:owner-ipad-station-device-build | Internal build 52 is verified available to Testers with the display, easier pairing and camera tracking; the owner must evaluate framing and counting on the actual iPad. |
-| P2 | gated_by | external:owner-ipad-station-linked-device-trial | The owner requested iPhone-controlled assisted logging on 2026-10-04; the paired iPhone/iPad trial must show the link, instant logging with Undo and manual fallback work before P2 is complete. |
-| P3 | gated_by | external:owner-ipad-station-automation-criteria | Automation needs explicit measured quality criteria and activation authority. |
-
 ## Next step
 
-**Now (@owner):** The physical trial below, on TestFlight 1.2 (83) or later
-on both the iPhone and the iPad. Every fix this plan describes is in that
-build, including the iPad controls follow-up (original PR #265, merged
-before the public snapshot of 2026-11-15; checked in public main on
-2026-11-18). No implementation work is waiting for an agent.
+**Archived (2026-12-14):** the owner closed this plan in the December plan
+audit. The iPad workout display, standalone iPad workouts and the
+authenticated iPhone link with the iPad's guarded controls (P2.1, original
+PRs #251, #253 and #265) shipped in App Store 1.0 and every later build, and
+the [Apple Watch app](../../apple-watch/plan.md) reuses the same link and
+guarded commands. Camera counting (P0, P1, P2's count-driven logging and
+P3's automatic progression) is dropped: there has been no owner trial since
+October and no plan to pursue it. Its code stays as it is in internal builds
+and out of public builds; removing it would be a separate decision. A
+paired-device problem found later is an ordinary bug. The history below is
+kept as the record of what was built.
 
 **iPad controls (merged):** On 2026-10-12, after builds 53 and 54 shipped
 the link fixes below, the owner reported that the connection is still flaky
@@ -312,7 +304,7 @@ unvalidated. The retained device receipts below describe earlier installations.
 use the same account and allow Local Network access. In iPad Station, tap
 "Connect iPhone". Until the QR failure is resolved, open Très Fort on iPhone,
 tap "iPad display" at the top of Today and confirm "Connect iPad" (in builds
-with [app design pass](../app-design-pass/plan.md) P1 it is in Today's + menu
+with [app design pass](../../app-design-pass/plan.md) P1 it is in Today's + menu
 until the display is turned on, then an icon at the top). Fetch the
 link key online once. Check that opening the phone app and iPad Station
 reconnects after this first opt-in, including before and after a workout.
@@ -414,7 +406,7 @@ Sources checked 2026-10-03:
 
 - Owner decision, 2026-10-08 supersedes October 5: App Store version 1.0
   includes native iPad and manual partner Station. The
-  [submission plan](../app-store-submission/plan.md) owns the SDK-free public
+  [submission plan](../../app-store-submission/plan.md) owns the SDK-free public
   build; movement-camera counting, recordings and assisted automatic logging
   remain beta-only. The physical camera/link trials above remain open for the
   beta; the public manual candidate requires its own native iPad and

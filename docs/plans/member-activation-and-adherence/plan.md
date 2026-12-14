@@ -1,6 +1,6 @@
 # Member Activation and Adherence
 
-Slug: member-activation-and-adherence · Status: paused · Updated: 2026-11-21 · Theme: gym-floor
+Slug: member-activation-and-adherence · Status: gated · Updated: 2026-12-14 · Theme: gym-floor
 
 ## Goal
 
@@ -137,19 +137,6 @@ how to populate an empty progress view without needing another setup flow.
     opening on this week; its header names the week shown and offers a way
     back. Verification: unit tests for the week pages and titles, and the
     freestyle, activity and partner journeys opened through the menu.
-- [ ] **P4 — Make empty progress views actionable**
-  - Keep first-use copy compact: explain what strength/consistency data will
-    appear and offer a relevant route to the scheduled workout, existing library
-    or starter entry. Navigating there must not start or log a workout itself.
-  - Distinguish verified empty history from loading, failure and stale data.
-    Imported endurance activity remains separate from completed Très Fort
-    strength sessions; optional Health weight has its own permission/availability
-    state and must not suggest lifting will populate weight measurements.
-  - Verify new, imported-activity-only and returning members understand why the
-    view is empty and how to populate it. Cover retry and account changes with
-    the existing progress/read models. Avoid new streak infrastructure, analytics
-    storage or large motivational cards.
-
 - [x] **P5 — A short setup that ends on your week**
   - Owner direction (2026-11-10): the questionnaire felt tedious, most of its
     answers changed nothing without a coach, and a new member does not want to
@@ -274,31 +261,50 @@ how to populate an empty progress view without needing another setup flow.
   - PR #453 merged on 2026-11-13. Backend/web suites, native
     unit tests, real-D1 browser journeys and all six targeted native UI
     journeys passed. The PR records exact-head independent review and CI.
+- [ ] **P8 — The owner's device check**
+  - On TestFlight 89, try new-member setup from Profile → Account → Get
+    started: plan a mixed week, connect an optional app, reach Today and
+    return with "Back to my account". Check reminder permissions and the
+    Today widget. Once this passes, the plan moves to `completed/`.
 
 ## Dependencies
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
-| P4 | gated_by | external:owner-sensai-followup-implementation | Planning approval does not reactivate implementation in this paused workstream. |
 | P3 | coordinates_with | plan:workouts-and-multi-session#P1 | Whichever lands second must consume the same date/session projection contract. |
+| P8 | gated_by | external:owner-member-activation-device-check | Needs the owner's iPhone on TestFlight 89 or later. |
 
 ## Next step
 
-**Now (@owner):** On TestFlight 1.2 (83) or later, try new-member setup from Profile > Account: Get started; plan a mixed week,
-connect an optional app, reach Today and return with “Back to my account”.
-Verify reminder permissions and the Today widget on a real device. The bounded
-onboarding implementations P0–P3 and P5–P7 are in the public source; no old
-private-branch merge request remains. Source and synthetic checks are not
-new-user observation or physical acceptance.
+**Now (@owner):** P8 on TestFlight 89. The bounded onboarding
+implementations P0–P3 and P5–P7 are in the public source. Source and
+synthetic checks are not new-user observation or physical acceptance.
 
-P4 actionable progress empty states remains paused pending owner activation.
-The selected core lifting work is tracked in
-[Gym-Floor Experience](../../initiatives/gym-floor-experience.md), rather than
-reactivating this entire workstream. Replacing a scheduled extra for only one
-date remains the explicit P7 follow-up requiring a shared lineage contract.
-Migration, production deployment and client distribution need separate authority.
+Replacing a scheduled extra for only one date stays the documented P7
+follow-up, tracked in the [web app plan](../web-app/plan.md)'s Later list;
+it needs a shared lineage contract. Migration, production deployment and
+client distribution need separate authority.
 
 ## Notes / open questions
+
+- Dropped phase (owner, 2026-12-14, December plan audit): P4, actionable
+  empty progress views. Progress now leads with a consistency streak and
+  day grid ([Apple Health weight](../apple-health-weight/plan.md) P5).
+  Its text, for the record:
+
+  - **P4 — Make empty progress views actionable**
+    - Keep first-use copy compact: explain what strength/consistency data will
+      appear and offer a relevant route to the scheduled workout, existing library
+      or starter entry. Navigating there must not start or log a workout itself.
+    - Distinguish verified empty history from loading, failure and stale data.
+      Imported endurance activity remains separate from completed Très Fort
+      strength sessions; optional Health weight has its own permission/availability
+      state and must not suggest lifting will populate weight measurements.
+    - Verify new, imported-activity-only and returning members understand why the
+      view is empty and how to populate it. Cover retry and account changes with
+      the existing progress/read models. Avoid new streak infrastructure, analytics
+      storage or large motivational cards.
+
 
 - The September 18 usability follow-up routes an acknowledged starter directly
   to that saved workout's details, with an explicit Start action. It applies to

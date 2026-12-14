@@ -1,6 +1,6 @@
 # Partner Training on One iPad
 
-Slug: partner-training · Status: active · Updated: 2026-11-18 · Theme: gym-floor
+Slug: partner-training · Status: paused · Updated: 2026-12-14 · Theme: gym-floor
 
 ## Goal
 
@@ -132,20 +132,6 @@ The design and the choices behind each phase are in spec.md.
     behavior and define bounded acceptance before implementation; P0.1's
     instruction work does not establish these flows.
 
-- [ ] **P1 — Count two people side by side**
-  - Assign each person a lane (left or right of the iPad) before the start, with
-    a swap control, and track each person by position between frames.
-  - Count each lane against that person's armed set, with Undo and manual
-    logging as in single-person Station mode. When people cross, overlap or one
-    leaves the frame, stop that person's count and leave the set manual; never
-    move a count from one person to the other. A third person holds both.
-- [ ] **P2 — Add turn-taking**
-  - Offer turn-taking as a dual-workout mode chosen at the start: the iPad shows
-    whose set is next, alternates after each logged set, and switches on a tap;
-    the step advances after both have taken their turn.
-  - Count only the person whose turn it is and ignore a still partner or
-    spotter; two people moving at once holds the count.
-
 ## Execution frontier
 
 - P0
@@ -154,14 +140,17 @@ The design and the choices behind each phase are in spec.md.
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
-| P0 | coordinates_with | plan:ipad-workout-station#P2 | The owner authorized the internal backend/client release on 2026-10-07. The single-member link trial and partner trial remain acceptance requirements. |
 | P0 | coordinates_with | plan:workouts-and-multi-session#P1 | Ordered sessions per date are implemented; shared start, ending and recovery must preserve the exact session slot and sibling workouts. |
-| P1 | blocked_by | plan:ipad-workout-station#P1 | Counting two people needs the counter chosen and measured on the mounted iPad first. |
-| P2 | blocked_by | plan:ipad-workout-station#P1 | Counting the person whose turn it is needs the same validated counter. |
 
 ## Next step
 
-**Now (@owner):** Complete P0's paired-device acceptance on a matching,
+**Paused (owner, 2026-12-14, December plan audit):** nothing has moved here
+since October. Camera counting is dropped (see Notes), so P1 and P2 are
+gone; P0's paired trial and P0.2 stay as a paused candidate for when the
+owner trains with a partner on the iPad. No agent work until the owner
+unpauses it.
+
+**When unpaused (@owner):** Complete P0's paired-device acceptance on a matching,
 separately authorized client. P0.1 was delivered in the source inherited by
 the public repository (original PR #469); the phone/iPad instruction fixtures
 and full native qualification establish synthetic behavior, not a physical
@@ -197,6 +186,24 @@ account-owned set outbox. Simulator checks do not prove three-device discovery,
 QR handoff or reconnect timing.
 
 ## Notes / open questions
+
+- Dropped phases (owner, 2026-12-14): camera counting is not pursued, so the
+  iPad workout station plan was archived without its counter and these two
+  phases, which needed that counter, were removed. Their text, for the record:
+
+  - **P1 — Count two people side by side** (dropped)
+    - Assign each person a lane (left or right of the iPad) before the start, with
+      a swap control, and track each person by position between frames.
+    - Count each lane against that person's armed set, with Undo and manual
+      logging as in single-person Station mode. When people cross, overlap or one
+      leaves the frame, stop that person's count and leave the set manual; never
+      move a count from one person to the other. A third person holds both.
+  - **P2 — Add turn-taking** (dropped)
+    - Offer turn-taking as a dual-workout mode chosen at the start: the iPad shows
+      whose set is next, alternates after each logged set, and switches on a tap;
+      the step advances after both have taken their turn.
+    - Count only the person whose turn it is and ignore a still partner or
+      spotter; two people moving at once holds the count.
 
 - Owner activation (2026-10-06): "Work on the partner training setup" authorizes
   P0 implementation. The October 7 backend/TestFlight authorization enables

@@ -1,6 +1,6 @@
 # Run detail charts
 
-Slug: run-detail-charts · Status: gated · Updated: 2026-11-19 · Theme: connected-training
+Slug: run-detail-charts · Status: gated · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -244,7 +244,7 @@ series, so it can follow P1 or run beside it.
 
 ## Next step
 
-**Now (@owner):** The P4 device checks, on TestFlight 1.2 (83) or later,
+**Now (@owner):** The P4 device checks, on TestFlight 89,
 which carries P0 to P7 (the owner already saw charts on build 68): drag a
 chart and watch the dot move on a recorded run's, an intervals.icu run's and
 an Apple Health run's map, open the map full screen (P5); then a Zwift ride

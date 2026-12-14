@@ -1,6 +1,6 @@
 # Plan without an AI coach
 
-Slug: coach-free-planning · Status: active · Updated: 2026-11-18 · Theme: gym-floor
+Slug: coach-free-planning · Status: active · Updated: 2026-12-14 · Theme: gym-floor
 
 ## Goal
 
@@ -37,7 +37,7 @@ P5).
     editor and asks the member to review.
   - The calendar already reads trips: a range where the member can't train
     blocks the days, and one where they can pauses the weekly schedule.
-- [ ] **P1 — Race goal and training phases**
+- [x] **P1 — Race goal and training phases**
   - Set, change and clear the race goal (`set_race`) and the training phase
     blocks (`set_periodization`) in the app.
   - Race goal REST and web (owner, 2026-11-09: track progress toward a
@@ -71,8 +71,12 @@ P5).
     plan is a conflict that reloads, closes the editor and asks the member to
     review. The draft rules mirror `web/src/event.ts` (`EventGoal.swift`,
     `EventGoalTests`).
-  - Still to do: training phases (`set_periodization`) in the app and on the
-    web.
+  - Closed without training phases in the app (owner, 2026-12-14, December
+    plan audit). Blocks (`meta.program`) and "Train for an event" already
+    lay out what a member trains on each date, without AI, on the phone and
+    the web. `set_periodization` phases only label the coach's view of the
+    season and change no workout, so a member who never uses a coach loses
+    nothing. Phases stay readable in the coach context screen.
 - [x] **P2 — Deload or lighten a week**
   - Offer a reviewed lighter-week action in native and web block planning:
     one scheduled lifting workout or all lifting workouts in the selected
@@ -99,7 +103,7 @@ P5).
 
 ## Execution frontier
 
-- P1
+- P3
 
 ## Dependencies
 
@@ -110,12 +114,12 @@ P5).
 
 ## Next step
 
-**Now (@agent):** P1's training phases (`set_periodization`) in the app and
-on the web. The iOS event editor is built (see P1) and rides the next
-TestFlight build; the owner's look on a device is part of that build's
-checks. Then P3's remaining edits: editing existing slot cues and
-progression, and native workout notes (creation-time lifting cues already
-exist).
+**Now (@agent):** P3's remaining edits: editing existing slot cues and the
+progression rule, and native workout notes (creation-time lifting cues
+already exist). P1 is closed (see P1): the iOS event editor is in
+TestFlight 84 and later, and training phases stay with the coach. The
+owner's look at the event editor is part of the TestFlight 89 device
+checks.
 
 P2's reviewed lighter week is delivered and released (see P2). Deployments
 and client distribution require separate authority.

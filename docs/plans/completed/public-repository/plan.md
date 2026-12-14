@@ -1,6 +1,6 @@
 # Establish Tres Fort Training as the public development repository
 
-Slug: public-repository · Status: gated · Updated: 2026-12-11 · Theme: release
+Slug: public-repository · Status: done · Archived: completed · Updated: 2026-12-14 · Theme: release
 
 ## Goal
 
@@ -76,7 +76,7 @@ remain separate decisions.
     (2026-11-17, [run 43989778966](https://github.com/namarks/tres-fort-training/actions/runs/43989778966)),
     every UI, Station and App Store simulator job included. TestFlight 1.2
     (83) was built from that commit.
-- [ ] **P3 — Complete the development transition**
+- [x] **P3 — Complete the development transition**
   - Verify clean-clone backend and simulator onboarding and an ordinary fork PR.
   - Verify owner release automation, licensed artwork supply and private feedback
     destinations independently. No production credentials belong in public CI.
@@ -93,24 +93,19 @@ remain separate decisions.
     comment, the owner's "Approve and run", Codex on request), and a check
     that an official build was uploaded with the licensed artwork supplied
     through the ignored paths in `docs/RELEASE-ASSETS.md`.
-
-## Execution frontier
-
-- P3
-
-## Dependencies
-
-| Local phase | Relationship | Target | Reason |
-|---|---|---|---|
-| P3 | gated_by | external:owner-development-transition | Verify release/support destinations before moving active development and separately authorize archival. |
+  - Closed by the owner in the December plan audit (2026-12-14): TestFlight
+    builds 84 to 89 were uploaded from this repository with the licensed
+    artwork copied into the ignored paths, and the fork path is in place
+    (contributor terms comment, the `workflow_run` rights check from
+    [PR #58](https://github.com/namarks/tres-fort-training/pull/58), the
+    owner's "Approve and run"). The first outside fork PR is no longer a
+    plan gate; if it reveals a problem, that is an ordinary fix. The artwork
+    step stays in `docs/RELEASE-ASSETS.md` for every official build.
 
 ## Next step
 
-**Now (@owner):** Confirm that the next official build is uploaded with the
-licensed artwork copied into the ignored paths (`docs/RELEASE-ASSETS.md`).
-Then P3 waits only on the first outside contributor's fork PR, which checks
-the terms comment, "Approve and run" and an `@codex review` on a fork. Do
-not bypass protected main or treat smoke coverage as release qualification.
+**Archived (2026-12-14):** this repository is the single development
+repository and the original is archived. Nothing further is planned here.
 
 ## Notes / open questions
 

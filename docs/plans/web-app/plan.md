@@ -1,6 +1,6 @@
 # Plan on the web
 
-Slug: web-app · Status: active · Updated: 2026-11-30 · Theme: platform
+Slug: web-app · Status: active · Updated: 2026-12-14 · Theme: platform
 
 ## Goal
 
@@ -507,12 +507,15 @@ partner training are not web features.
 
 ## Next step
 
-**Now (@owner):** Review and merge the first-run setup and Settings PR
-(P1 setup, P4 Connections and AI coach). Releasing it needs two written
-go-aheads in order: the API first (it adds `WEB_APP_ORIGIN` and the web
-return for intervals.icu and WHOOP), then `tres-fort-web` (its
-`/connect/*` routes call the new API). Then sign in on the web with a new
-account to see setup, and connect intervals.icu from Settings → Connections.
+**Now (@owner):** Sign in on the web with a new account to see the
+first-run setup, and connect intervals.icu from Settings → Connections. The
+setup and Settings work (P1 setup, P4 Connections and AI coach, public
+[PR #29](https://github.com/namarks/tres-fort-training/pull/29)) merged and
+was released on 2026-11-22, the API first and then `tres-fort-web`.
+
+**Next (@agent):** P3's Running, Recovery and Records pages, then the rest
+of P4 (profile, units, training profile, export, deletion). Both need no
+outside gate.
 
 The guided block start and the Add box by type (P2, public PR #13) were
 released on 2026-11-19. Released on 2026-11-17 with the owner's go-ahead (API first, then the web
@@ -521,7 +524,7 @@ as the calendar's first row and the block beside it with its own Block tab
 (public PRs #11 and #12), and the web parts of the core lifting pass in
 public PR #9 (retained new-block and workout-detail drafts, workout-library
 P0.15, and the reviewed lighter week, coach-free planning P2). Still to
-check on the phone (TestFlight 83 or later): a block date shows the block's
+check on the phone (TestFlight 89): a block date shows the block's
 workout together with what repeats every week. Teaching the iPhone app the
 block's own list is [progressive plans](../progressive-plans/plan.md) P7.
 

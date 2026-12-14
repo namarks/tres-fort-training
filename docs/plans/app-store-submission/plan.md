@@ -1,6 +1,6 @@
 # First App Store Submission
 
-Slug: app-store-submission · Status: active · Updated: 2026-12-13 · Theme: release
+Slug: app-store-submission · Status: active · Updated: 2026-12-14 · Theme: release
 
 ## Goal
 
@@ -131,19 +131,21 @@ distribution is not that evidence.
 **Now (@owner):** **Très Fort 1.1 (70) is live** as of 2026-11-09
 (release 70), with Precise Location declared and the new subtitle, keywords
 and redesigned screenshots. Next is **1.2 with the run recorder**; the owner
-chose on 2026-11-16 to hold it until the recorder is ready. TestFlight 1.2
-(83), built from public main on 2026-11-17 after a full release check,
-is with internal and external testers. The recorder fixes merged on
-2026-11-18 (quicker auto-pause, 3-2-1 beeps, short step cues) need one more
-TestFlight build and the owner's interval run
-([run recorder](../run-recorder/plan.md) P3, P4, P8, P9). Shipping 1.2 then
-needs these changes in the App Store build:
+chose on 2026-11-16 to hold it until the recorder is ready, and on
+2026-12-14 picked shipping 1.2 as the first focus. TestFlight 89, uploaded
+on 2026-12-13, carries every recorder fix (footstep auto-pause on a deployed
+API, 3-2-1 beeps, short step cues, pace-first display) and needs only the
+owner's interval run ([run recorder](../run-recorder/plan.md) P3, P4, P8,
+P9). Shipping 1.2 then needs these changes in the App Store build:
 
 - remove the recorder gate
 - allow saving runs to Apple Health
 - justify background location in the review notes, and finish the location
   and Bluetooth permission text
-- keep Garmin hidden until its launch (no earlier than 2026-12-08)
+- decide whether 1.2 shows Garmin: the 2026-12-08 floor has passed, and
+  Garmin's own launch requirements still apply (keep it hidden otherwise)
+- add a switch that hides WHOOP from new members while WHOOP caps the app
+  at 10 members ([WHOOP plan](../whoop/plan.md) P4); the app has none yet
 - update the App Store privacy answers for what 1.2 adds (WHOOP, swim
   strokes and Apple Watch's effort score, Garmin if shown)
 - add a recorder screenshot
