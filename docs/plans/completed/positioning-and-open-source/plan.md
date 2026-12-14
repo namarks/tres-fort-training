@@ -1,6 +1,6 @@
 # Positioning (open source deferred)
 
-Slug: positioning-and-open-source · Status: gated · Updated: 2026-11-18 · Theme: platform
+Slug: positioning-and-open-source · Status: done · Archived: completed · Updated: 2026-12-14 · Theme: platform
 
 ## Goal
 
@@ -32,14 +32,24 @@ on 2026-11-02 (see Notes).
     P5's shorter setup). Profile keeps the AI coach behind "Set up your AI
     coach", and the coach screens say the plan and history stay in Très
     Fort. Both are in TestFlight 1.2 (83).
-- [ ] **P2 — App Store listing**
+- [x] **P2 — App Store listing**
   - Subtitle "One plan for all your training", a new description and keywords,
     for the first App Store version that ships the run recorder. Version 1.0
     (build 55) keeps its current listing, because it has no run recorder and is
     already in review.
   - The owner approved a new subtitle and keywords for 1.1 (70), live since
-    2026-11-09 ([App Store plan](../app-store-submission/plan.md)). The
+    2026-11-09 ([App Store plan](../../app-store-submission/plan.md)). The
     description and a recorder screenshot come with 1.2.
+  - Done in the repository (2026-12-13): the owner chose the 1.2 name
+    "Très Fort: Training Planner", subtitle and keywords
+    ([PR #70](https://github.com/namarks/tres-fort-training/pull/70)), and
+    approved the promotional text, a description that leads with one plan
+    across runs, rides, swims and lifting, and What's New
+    ([PR #75](https://github.com/namarks/tres-fort-training/pull/75)), all in
+    `ios/fastlane/metadata/en-US/`. The 1.2 screenshots, recorder included,
+    landed in [PR #76](https://github.com/namarks/tres-fort-training/pull/76).
+    Shipping them with 1.2 belongs to the
+    [App Store plan](../../app-store-submission/plan.md).
 
 - [x] **P3 — Website after the App Store release** (live 2026-11-08)
   - The home page links the live App Store listing and the web app (a Log in
@@ -52,22 +62,12 @@ on 2026-11-02 (see Notes).
   - The owner reviewed the proposed page on 2026-11-08 and gave the written
     go-ahead to deploy it with the Garmin release. The website was deployed on 2026-11-08.
 
-## Execution frontier
-
-- P2
-
-## Dependencies
-
-| Local phase | Relationship | Target | Reason |
-|---|---|---|---|
-| P2 | gated_by | external:owner-app-store-next-version | The listing changes with the first App Store version that includes the run recorder (1.2). |
-
 ## Next step
 
-**Now (@owner):** P2 with App Store 1.2: a description that leads with one
-plan across sports and AI as optional, plus a recorder screenshot, once the
-run recorder is ready (see the [App Store plan](../app-store-submission/plan.md)).
-P1's in-app copy is done.
+**Archived (2026-12-14):** every surface now leads with "Everything you
+train. One plan." The 1.2 listing text is in the repository; the
+[App Store plan](../../app-store-submission/plan.md) owns shipping it with
+1.2. The owner chose this closeout in the December plan audit.
 
 ## Notes / open questions
 

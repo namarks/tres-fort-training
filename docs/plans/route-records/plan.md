@@ -1,6 +1,6 @@
 # Route and segment records
 
-Slug: route-records · Status: gated · Updated: 2026-12-12 · Theme: connected-training
+Slug: route-records · Status: gated · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -82,13 +82,17 @@ chooses whether to contribute records and whether to include earlier attempts.
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
 | P3 | gated_by | external:route-records-live-group | Live sharing and contribution need consenting members. |
-| P7 | gated_by | external:route-suggestions-integration | Review and checks must pass before owner merge and separate release authorization. |
+| P7 | gated_by | external:route-suggestions-integration | Merged in PR #66; the website release needs separate authorization. |
 
 ## Next step
 
-**Now (@agent):** Verify P7 review and checks on the regional maps PR and
-leave the merge to the owner. The website needs a separate release approval.
-P3 live group acceptance remains independent.
+**Now (@owner):** P7 merged in
+[PR #66](https://github.com/namarks/tres-fort-training/pull/66) on
+2026-12-13. Release the website with a written go-ahead (check
+`wrangler deployments list` first in case it already shipped), then look
+at a Bay Area or Portland suggestion with streets and bike trails; P7
+closes on that. P3 live group acceptance remains independent and needs a
+second consenting member.
 
 ## Notes / open questions
 

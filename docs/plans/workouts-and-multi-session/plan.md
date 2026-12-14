@@ -1,6 +1,6 @@
 # Workouts and Multi-Session Days
 
-Slug: workouts-and-multi-session · Status: gated · Updated: 2026-11-18 · Theme: gym-floor
+Slug: workouts-and-multi-session · Status: gated · Updated: 2026-12-14 · Theme: gym-floor
 
 ## Goal
 
@@ -197,7 +197,7 @@ P1 additional-session authoring preserves the completed atomic prescription writ
 
 ## Next step
 
-**Now (@owner):** Pick test-member data for runbook step 4 (primary plus
+**Now (@owner):** On TestFlight 89, pick test-member data for runbook step 4 (primary plus
 additional workout on one date, retry the same request, log into both, finish
 one and discard the other, offline relaunch on the iPhone). Production serves
 release B on migration 0073 as of 2026-11-09. Never roll back

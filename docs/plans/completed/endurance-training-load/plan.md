@@ -173,7 +173,7 @@ calendar heuristic and swim threshold below are separate future decisions.
   contract and is left for a separate decision.
 - The owner chose on 2026-11-01 that endurance workouts need real load
   ("otherwise a serious athlete won't use my app"). This plan is outside the
-  [Connected Training](../../../initiatives/connected-training.md) initiative,
+  [Connected Training](../../../initiatives/abandoned/connected-training.md) initiative,
   whose priority policy keeps missing load unknown rather than adding a
   physiology engine; that rule still holds for workouts with no usable data.
 - Heart-rate load uses (heart rate / threshold heart rate)² per second, so one

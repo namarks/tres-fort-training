@@ -1,6 +1,6 @@
 # Garmin data in Tres Fort
 
-Slug: garmin · Status: active · Updated: 2026-11-18 · Theme: connected-training
+Slug: garmin · Status: active · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -99,7 +99,7 @@ coach. Done means:
 **Now (@owner):** members get Garmin no earlier than 2026-12-08, after
 Garmin's launch requirements are met (details stay in the private
 maintainer records). The owner connected a Garmin account on the internal
-beta; next, check a run, a ride and a disconnect on TestFlight 83 or later,
+beta; next, check a run, a ride and a disconnect on TestFlight 89,
 and update the App Store privacy answers before an App Store version ships
 Garmin. App Store 1.2 must keep Garmin hidden until then.
 

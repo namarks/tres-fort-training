@@ -1,6 +1,6 @@
 # Workout Library
 
-Slug: workout-library · Status: gated · Updated: 2026-11-18 · Theme: gym-floor
+Slug: workout-library · Status: gated · Updated: 2026-12-14 · Theme: gym-floor
 
 ## Goal
 
@@ -898,7 +898,7 @@ completed coaching context.
 
 ## Next step
 
-**Now (@owner):** On TestFlight 1.2 (83) or later, try the core lifting
+**Now (@owner):** On TestFlight 89, try the core lifting
 pass from public PR #9 (merged 2026-11-16, released with the API and web app
 on 2026-11-17): add an extra round to a circuit or superset mid-workout and
 change its remaining rests, then leave a new block's setup or a workout's
@@ -996,7 +996,8 @@ applies to this work, with all required checks tied to the exact head.
   delete-with-detach exists today.
 - Open: freestyle sessions and group feeds. A freestyle session has no
   template name for `get_group_feed`; show "Freestyle · N exercises" and
-  revisit with `group-experience-and-governance`.
+  revisit if a group feed plan is written (the earlier group plan was
+  abandoned on 2026-12-14).
 - Naming and one-session-per-date are both real constraints this plan works
   within: `day_templates` was the historical name for a reusable workout,
   and `ux_session_user_date` (migration `0029`) forbids two strength sessions

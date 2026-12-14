@@ -1,6 +1,6 @@
 # Accountability Buddies
 
-Slug: accountability-buddies · Status: active · Updated: 2026-12-13 · Theme: connected-training
+Slug: accountability-buddies · Status: active · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -34,9 +34,10 @@ a named person who is told when you slip.
     Settings recovery). Until then it registers only when notifications
     are already allowed (for reminders), and TestFlight builds offer a
     test send in Profile that asks on the member's own tap.
-  - Shared with [group experience](../group-experience-and-governance/plan.md)
-    P2, whose reaction and workout notifications need the same sender and
-    log. Android (FCM) follows the [Android app](../android-app/plan.md);
+  - The sender and log are the shared base for any later group
+    notifications (the earlier
+    [group plan](../abandoned/group-experience-and-governance/plan.md) was
+    abandoned on 2026-12-14 in favor of this one). Android (FCM) follows the [Android app](../android-app/plan.md);
     until then an Android buddy sees alerts in the app only.
 - [ ] **P1 — Pair with a buddy**
   - A member asks one person from any group they share to be their buddy
@@ -85,28 +86,25 @@ a named person who is told when you slip.
 
 ## Dependencies
 
-| Local phase | Relationship | Target | Reason |
-|---|---|---|---|
-| P0 | coordinates_with | plan:group-experience-and-governance#P2 | Both need the Worker's push sender and notification log; whichever lands first builds it for both. |
+None. (P0 used to coordinate with the group plan's notifications; that plan
+was abandoned on 2026-12-14 and this plan is its successor for
+encouragement between members.)
 
 ## Next step
 
-**Now (@agent):** The iPhone half of P0 is in review: the app holds the
-Push Notifications entitlement, registers its device token for the
-signed-in app session whenever notifications are already allowed (the
-Worker removes it at sign-out and account deletion), shows a server push
-as a banner while the app is open, and TestFlight builds add Profile →
-Notifications → "Send a test notification". The Worker side shipped in
-[PR #65](https://github.com/namarks/tres-fort-training/pull/65). The owner
-created the APNs key and turned on Push Notifications for the app id on
-2026-12-13. After this merges, start P1 (buddy requests), which is where
-the app first asks a member for notification permission.
-**Then (@owner):** with a written go-ahead, apply migration 0082, set the
-`APNS_KEY_ID` and `APNS_PRIVATE_KEY` Worker secrets and deploy the Worker,
-then upload a TestFlight build (the new capability may need the targets'
-Signing & Capabilities opened in the Xcode app on the Mac mini first) and
-tap "Send a test notification". No production notification goes to anyone
-but the member who taps it until P1 ships.
+**Now (@owner):** on TestFlight 89, tap Profile → Notifications → "Send a
+test notification". Everything else in P0 has shipped: the Worker side
+([PR #65](https://github.com/namarks/tres-fort-training/pull/65)) and the
+iPhone half ([PR #67](https://github.com/namarks/tres-fort-training/pull/67))
+are merged, migration 0082 is applied, the API was deployed from main on
+2026-12-13 with both `APNS_KEY_ID` and `APNS_PRIVATE_KEY` set, and
+TestFlight 89 (uploaded 2026-12-13) carries the Push Notifications
+entitlement. P0 closes once that test push arrives.
+
+**Then (@agent):** P1 (buddy requests), which is where the app first asks a
+member for notification permission, then P2 and P3. The owner picked this
+as a next focus in the December plan audit (2026-12-14). No production
+notification goes to anyone but the member who taps it until P1 ships.
 
 ## Notes / open questions
 
@@ -115,7 +113,7 @@ but the member who taps it until P1 ships.
 - Option C (free-text chat) is out of scope here. In-app messaging between
   members is user-generated content and needs report and block flows,
   unread state and a push per message; the
-  [group plan](../group-experience-and-governance/plan.md) also excludes
+  [earlier group plan](../abandoned/group-experience-and-governance/plan.md) also excluded
   direct messages. Members already text each other; the alert is what's
   missing.
 - Garmin and WHOOP: their data stays out of group views and every coach

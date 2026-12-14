@@ -43,8 +43,9 @@ Initiative order breaks safe scheduling ties but cannot make blocked work ready.
 An initiative grants no implementation, publication, merge, deployment,
 production, or external-closeout authority by itself.
 
-Verified completed initiatives live under `completed/` and are excluded from
-the current graph. Training Data Trust
+Verified completed initiatives live under `completed/` and deliberately
+discontinued ones under `abandoned/`; both are excluded from the current
+graph. Connected Training was abandoned on 2026-12-14. Training Data Trust
 retains its delivered workstreams and release/verification evidence.
 
 Closed-Loop Coaching retains its delivered

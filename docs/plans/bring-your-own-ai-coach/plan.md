@@ -1,6 +1,6 @@
 # Bring Your Own AI Coach
 
-Slug: bring-your-own-ai-coach · Status: gated · Updated: 2026-11-22 · Theme: coaching
+Slug: bring-your-own-ai-coach · Status: gated · Updated: 2026-12-14 · Theme: coaching
 
 ## Goal
 
@@ -22,12 +22,6 @@ Repository delivery and actual provider connection/release evidence remain disti
     conflicts, refresh/disconnect, API rollout compatibility, and iOS setup.
   - Local Codex review completed after the callback and disclosure fixes.
     Repository delivery is complete; the merged PR and release evidence are below.
-- [ ] **P2 — Release and verify a real Codex connection**
-  - Worker and iOS 1.0 (42) released under explicit owner authority on
-    2026-09-14 Pacific; the private release receipt
-    records exact source, production traffic and internal TestFlight availability.
-  - Owner completes Codex sign-in using their own code, verifies a read and one
-    reversible plan change in iOS, then disconnects/reconnects.
 - [x] **P3 — Prepare mobile account approval and the plugin**
   - Approved 2026-09-12: implement the iPhone connection direction. Desktop
     manual configuration remains an advanced fallback; the product-choice hold
@@ -110,54 +104,6 @@ Repository delivery and actual provider connection/release evidence remain disti
   - [ ] After approval and publication produce a real listing URL, add ChatGPT
     to Coach Connect, then verify install, approval, coaching read/write, iOS
     sync and disconnect on iPhone. No placeholder install URL is shipped.
-
-- [ ] **P5 — Request a coaching change from its workout context**
-  - [ ] **(a) Prototype the request, proposal and return journey**
-    - Planning approved after the SensAI inspection.
-      Prototype Adjust today from the workout and a coach request from a specific
-      exercise; keep the deterministic Swap exercise path directly available.
-      Use a few concrete jobs: 20 minutes available, equipment busy, explain this
-      exercise, and an easier session before a ride. Preserve the selected
-      workout/exercise identity so the member need not re-explain it.
-    - Start with a synthetic prototype and the supported external-coach handoff
-      where available. Measure navigation steps, re-entry of context, mistakes
-      and lost context on the same tasks; report unsupported handoff or return
-      behavior honestly. Do not imply external coaching is equivalent to an
-      embedded assistant or that a mobile Codex install URL already exists.
-    - Show request → concrete proposed exercises/sets/loads with reasons →
-      explicit Apply/Cancel and return. Clearly distinguish today's session from
-      the saved workout/recurring routine before any mutation. A proposal is not
-      a write, and the prototype must not send a live write request.
-  - [ ] **(b) Deliver the selected contextual coaching path**
-    - After prototype evaluation and an explicit delivery decision, implement
-      only the selected path. Before writes, define the proposal payload, scope,
-      account, plan ID/version, session ID/attempt and relevant swap revision.
-      Read-only explanations can use the current coach brief without new AI
-      execution in the Worker.
-    - Resolve the one-session adjustment contract before labeling an action
-      Adjust today: the existing MCP `adjust_today` changes reusable template
-      targets (and without a workout selector may affect the whole plan).
-      It must not masquerade as a session-only change. Reuse the delivered
-      session-swap contract for supported swaps; broader one-session set/target
-      changes require an explicit shared REST/MCP service contract, not a
-      client-only workout copy or a silently edited recurring prescription.
-    - Require reviewed proposal identity/version at Apply, atomic writes and
-      audit, completed-set preservation, compatible group/rep/timed semantics,
-      uncertain-response recovery and safe stale-proposal rejection. Cancel or
-      rejected requests make no change; a deliberate recurring edit uses the
-      existing plan-version/snapshot path. Session edits retain attempt-scoped
-      recovery and never rewrite historical sets.
-    - Verify a shorter-session request through proposal, explicit application
-      and return to the intended workout, plus equipment replacement and an
-      explanation requiring no write. Cover completed work, concurrent plan or
-      swap changes, account switches, retries and cancellation. Real-provider
-      and physical-device handoff evidence stays separate from synthetic tests.
-      If a supported provider cannot honor review-before-write, keep that action
-      read-only until a suitable delivery path exists.
-    - Embedded coaching remains a separate owner decision covering provider,
-      model, health-data disclosure/retention, per-user usage limits, measured
-      cost and any paid entitlement. This plan adds no API key storage, token
-      spend, background inference, model selection or billing authorization.
 
 - [ ] **P6 — List Très Fort in Claude's Connectors Directory**
   - Chosen by the owner on 2026-11-08 as the next step for members connecting
@@ -288,25 +234,22 @@ Repository delivery and actual provider connection/release evidence remain disti
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
-| P2 | gated_by | external:owner-byo-coach-device-verification | Production and internal TestFlight release are complete; the real-provider connection requires the owner's signed-in iPhone and AI account. |
 | P4 | gated_by | external:owner-coach-plugin-publication | The Worker and website release, OpenAI identity verification, the demo video and the portal submission need the owner; approval must produce a real listing URL. |
-| P5(a) | gated_by | external:owner-sensai-followup-implementation | September 18 approval adds this prototype to the plan; it does not activate implementation. |
-| P5(b) | gated_by | external:owner-contextual-coach-delivery-choice | Choose the supported handoff or separately scoped embedded service after reviewing evidence, write contracts and cost/privacy implications. |
-| P5 | coordinates_with | plan:workout-library#P0.5 | Exercise sheets, swap discovery and contextual coach entry share workout surfaces. |
 | P6 | gated_by | external:owner-claude-directory-submission | The website release and the portal submission need the owner's accounts and authority. |
 | P7 | gated_by | external:owner-coach-apple-approval-release | The Worker, web app and iOS releases and the real-provider check need the owner. |
 | P8 | gated_by | external:owner-coach-setup-device-check | A TestFlight build and the check on a real iPhone with a Claude account need the owner. |
-| P10 | gated_by | external:owner-coach-connect-link-release | The Worker release, a TestFlight build and the check on a real iPhone with the Claude app need the owner. |
+| P10 | gated_by | external:owner-coach-connect-link-release | The Worker was released on 2026-11-22 and TestFlight 86 and later carry it; the check on a real iPhone with the Claude app needs the owner. |
 
 ## Next step
 
-**Now (@owner):** P10. Release the Worker from main after the PR merges, then
-a TestFlight build, and try **Allow and connect Claude** on an iPhone with the
-Claude app: it should come back connected with no Très Fort page. If a Très
+**Now (@owner):** P10. The Worker was released on 2026-11-22 (public
+[PR #28](https://github.com/namarks/tres-fort-training/pull/28)) and
+TestFlight 86 and later carry it. On TestFlight 89, try **Allow and connect
+Claude** on an iPhone with the Claude app: it should come back connected with no Très Fort page. If a Très
 Fort page still appears, Claude dropped the link; the connection still works
 through the page, and Option A is the next step.
 
-**Also now (@owner):** P8 on TestFlight 1.2 (83), which carries the shorter
+**Also now (@owner):** P8 on TestFlight 89, which carries the shorter
 setup: Profile → set up coach → Allow and connect Claude → confirm in Claude
 → review access in Très Fort → Allow and return to Claude. Also send the logo
 permission requests to Anthropic and OpenAI if they have not gone yet.
@@ -322,7 +265,7 @@ OpenAI Platform, set the domain token and submit, using the ChatGPT
 submission worksheet. P7's real approval with Apple can be checked during
 the same ChatGPT session.
 
-**Also now (@owner):** On TestFlight 83 or later, complete the real-provider
+**Also now (@owner):** On TestFlight 89, complete the real-provider
 connection, coaching read, reversible edit, iOS sync and disconnect/reconnect
 checks. Claude's install link and native approval are released, but their full
 physical-iPhone round trip has not been verified. ChatGPT's custom plugin is the
@@ -353,6 +296,68 @@ Codex install still does. P3 landed in PR #191;
 P3.1 landed in PR #207.
 
 ## Notes / open questions
+
+- Dropped phases (owner, 2026-12-14, December plan audit). P2, a direct
+  Codex check: Codex moved to Advanced setup in
+  [PR #35](https://github.com/namarks/tres-fort-training/pull/35), and
+  ChatGPT's plugin is the shared OpenAI route. P5, asking the coach from a
+  workout: a September idea that was never prototyped. Their text, for the
+  record:
+
+  - **P2 — Release and verify a real Codex connection**
+    - Worker and iOS 1.0 (42) released under explicit owner authority on
+      2026-09-14 Pacific; the private release receipt
+      records exact source, production traffic and internal TestFlight availability.
+    - Owner completes Codex sign-in using their own code, verifies a read and one
+      reversible plan change in iOS, then disconnects/reconnects.
+  - **P5 — Request a coaching change from its workout context**
+    - **(a) Prototype the request, proposal and return journey**
+      - Planning approved after the SensAI inspection.
+        Prototype Adjust today from the workout and a coach request from a specific
+        exercise; keep the deterministic Swap exercise path directly available.
+        Use a few concrete jobs: 20 minutes available, equipment busy, explain this
+        exercise, and an easier session before a ride. Preserve the selected
+        workout/exercise identity so the member need not re-explain it.
+      - Start with a synthetic prototype and the supported external-coach handoff
+        where available. Measure navigation steps, re-entry of context, mistakes
+        and lost context on the same tasks; report unsupported handoff or return
+        behavior honestly. Do not imply external coaching is equivalent to an
+        embedded assistant or that a mobile Codex install URL already exists.
+      - Show request → concrete proposed exercises/sets/loads with reasons →
+        explicit Apply/Cancel and return. Clearly distinguish today's session from
+        the saved workout/recurring routine before any mutation. A proposal is not
+        a write, and the prototype must not send a live write request.
+    - **(b) Deliver the selected contextual coaching path**
+      - After prototype evaluation and an explicit delivery decision, implement
+        only the selected path. Before writes, define the proposal payload, scope,
+        account, plan ID/version, session ID/attempt and relevant swap revision.
+        Read-only explanations can use the current coach brief without new AI
+        execution in the Worker.
+      - Resolve the one-session adjustment contract before labeling an action
+        Adjust today: the existing MCP `adjust_today` changes reusable template
+        targets (and without a workout selector may affect the whole plan).
+        It must not masquerade as a session-only change. Reuse the delivered
+        session-swap contract for supported swaps; broader one-session set/target
+        changes require an explicit shared REST/MCP service contract, not a
+        client-only workout copy or a silently edited recurring prescription.
+      - Require reviewed proposal identity/version at Apply, atomic writes and
+        audit, completed-set preservation, compatible group/rep/timed semantics,
+        uncertain-response recovery and safe stale-proposal rejection. Cancel or
+        rejected requests make no change; a deliberate recurring edit uses the
+        existing plan-version/snapshot path. Session edits retain attempt-scoped
+        recovery and never rewrite historical sets.
+      - Verify a shorter-session request through proposal, explicit application
+        and return to the intended workout, plus equipment replacement and an
+        explanation requiring no write. Cover completed work, concurrent plan or
+        swap changes, account switches, retries and cancellation. Real-provider
+        and physical-device handoff evidence stays separate from synthetic tests.
+        If a supported provider cannot honor review-before-write, keep that action
+        read-only until a suitable delivery path exists.
+      - Embedded coaching remains a separate owner decision covering provider,
+        model, health-data disclosure/retention, per-user usage limits, measured
+        cost and any paid entitlement. This plan adds no API key storage, token
+        spend, background inference, model selection or billing authorization.
+
 
 - 2026-10-05: Meta Muse and ChatGPT Dots were requested as coaching hosts.
   Muse adds a remote MCP connector from a chat prompt and signs in from Meta's

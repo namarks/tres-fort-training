@@ -1,6 +1,6 @@
 # WHOOP data in Tres Fort
 
-Slug: whoop · Status: active · Updated: 2026-11-18 · Theme: connected-training
+Slug: whoop · Status: active · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -19,24 +19,7 @@ the plan, all in the app without an AI coach. Done means:
 
 ## Phases
 
-- [ ] **P0 — Check what a WHOOP wearer's data looks like**
-  - With a member who wears a WHOOP (and has allowed it to write to Apple
-    Health), look at their Apple Health export and at the Tres Fort rows it
-    produced: which WHOOP workouts arrive, with what activity type, heart
-    rate and energy, and how they line up with a watch or recorder copy of
-    the same session (WHOOP's auto-detected start and end usually differ by
-    minutes).
-  - Record the findings here and decide whether P1 is enough or P2 is
-    needed. No code.
-- [ ] **P1 — WHOOP workouts through Apple Health**
-  - Name WHOOP as the source of these rows, name the sport (from
-    sport-activities P0), and read heart-rate
-    samples for WHOOP workouts so they get a load.
-  - Dedup a WHOOP workout against a watch, recorder, `.fit` or
-    intervals.icu copy of the same session by overlapping time, not only
-    the two-minute start match, keeping the richer copy.
-  - Tests cover the overlap rule and the source naming.
-- [ ] **P2 — Direct WHOOP connection for workouts**
+- [x] **P2 — Direct WHOOP connection for workouts**
   - Profile → Connections → WHOOP connects and disconnects in the app.
     Credentials live in their own table (not more `users` columns), the
     rotating refresh token is claimed with a compare-and-swap so concurrent
@@ -50,7 +33,7 @@ the plan, all in the app without an AI coach. Done means:
     average-heart-rate method; nothing is invented when heart rate is
     missing.
   - Dedup ranks a WHOOP workout below intervals.icu, `.fit` and the
-    recorder, and above or level with Apple Health, using P1's overlap rule.
+    recorder, and above or level with Apple Health, by overlapping time.
   - Up to 10 members can connect before WHOOP approves the app.
   - **Built (2026-11-08), in review:** migration `0070_whoop.sql` adds a
     provider-neutral `provider_connections` table (sealed tokens,
@@ -66,8 +49,8 @@ the plan, all in the app without an AI coach. Done means:
     hourly cron re-syncs anyone not synced in 50 minutes. A WHOOP workout
     yields to a completed Tres Fort session, intervals.icu, `.fit` or a
     recording that covers half of the shorter span, and wins over an Apple
-    Health copy. Overlap dedup applies only to WHOOP rows; P1's general
-    overlap rule is still open. Not-training WHOOP activities (sauna,
+    Health copy. Overlap dedup applies only to WHOOP rows; a general
+    overlap rule for other sources is not planned here. Not-training WHOOP activities (sauna,
     meditation and the like) are skipped.
   - **Shipped (2026-11-08):** PR #377; migration 0070 applied, Worker, website with the WHOOP privacy text, and
     TestFlight beta 1.1 (72) (release 72).
@@ -77,7 +60,7 @@ the plan, all in the app without an AI coach. Done means:
     The server already serves the readings of the Apple Health copy that
     dedup keeps behind the WHOOP row, in either arrival order; with no
     such copy the card shows no chart. See "Detailed workout data" below.
-- [ ] **P3 — Recovery and sleep**
+- [x] **P3 — Recovery and sleep**
   - A new private daily record per member (migration): recovery score, HRV
     (rMSSD), resting heart rate, sleep duration and performance, from the
     WHOOP connection (and Apple Health sleep and resting heart rate for
@@ -97,31 +80,35 @@ the plan, all in the app without an AI coach. Done means:
     is the only reader. Today shows that morning's recovery, HRV, resting
     heart rate and sleep under the workout card, and nothing when WHOOP is
     not connected or has not scored today. Shipped 2026-11-08 with P2.
-    Left: the Activity → Progress trends, and the Apple Health floor if the
-    owner wants it.
+    Marked delivered in the December plan audit (2026-12-14). Recovery
+    trends on Activity → Progress and an Apple Health floor are later ideas,
+    not tracked work.
 - [ ] **P4 — WHOOP app approval past 10 members**
   - The owner submits the app for approval in WHOOP's developer dashboard
     with the privacy policy updated for WHOOP data.
+- [ ] **P5 — A WHOOP wearer's check**
+  - A member who wears a WHOOP, on TestFlight 89 or later, connects WHOOP,
+    then checks a workout, the next morning's recovery and a disconnect.
+    The owner connected a WHOOP account end to end on 2026-11-14, so this
+    is the wearer's view of real data, not the connection itself.
 
 ## Execution frontier
 
-- P2
-- P3
+- P4
+- P5
 
 ## Dependencies
 
 | Local phase | Relationship | Target | Reason |
 |---|---|---|---|
-| P0 | gated_by | external:owner-whoop-wearer | Needs a member who wears a WHOOP to share an export or try the import. |
-| P1 | coordinates_with | plan:activity-integration-integrity | Changes cross-source dedup, which that plan owns. |
-| P1 | coordinates_with | plan:sport-activities#P1 | Reuses that plan's sport names and heart-rate load for every sport. |
 | P2 | gated_by | external:owner-whoop-developer-app | The app is registered under a WHOOP membership in WHOOP's developer dashboard, with its secret set by `wrangler secret put`. |
 | P3 | gated_by | external:owner-whoop-developer-app | Recovery comes from the same WHOOP connection, so it needs the registered app and its secrets. |
 | P4 | gated_by | external:owner-whoop-developer-app | Approval is requested from the same developer app. |
+| P5 | gated_by | external:owner-whoop-wearer | Needs a member who wears a WHOOP. |
 
 ## Next step
 
-**Now (@owner):** a member who wears a WHOOP, on TestFlight 1.2 (83) or
+**Now (@owner):** P5: a member who wears a WHOOP, on TestFlight 89 or
 later, connects WHOOP under Profile → Connections and checks a workout, the
 next morning's recovery and a disconnect. They also turn on Apple Health in
 Tres Fort with WHOOP allowed to write workouts to Health, to check that a
@@ -175,6 +162,12 @@ Tres Fort matters more than recovery trends.
 
 ## Notes / open questions
 
+- Dropped phases (owner, 2026-12-14): P0 (look at a wearer's Apple Health
+  export) and P1 (WHOOP workouts through Apple Health) were the route before
+  the direct connection. The owner unparked P2 and P3 on 2026-11-08 and
+  they replaced that route, so both were removed. Apple Health copies of
+  WHOOP workouts still arrive as ordinary Apple Health workouts.
+
 - AI use: WHOOP's terms forbid training models on WHOOP data. Tres Fort
   trains nothing, but its coach tools pass a member's data to the member's
   own AI app. Until WHOOP says that is allowed, WHOOP-sourced fields stay out
@@ -188,7 +181,7 @@ Tres Fort matters more than recovery trends.
   member's threshold zones, so they are shown as WHOOP's zones and not used
   for load.
 - Related plans: the sport-activities plan names sports and scores heart
-  rate for every sport, which P1 reuses; Garmin's
+  rate for every sport, which P2 reuses; Garmin's
   Starter request (endurance-training-load P5) would be a second direct
   connector, so P2's credentials table should not be WHOOP-specific.
 - Without both WHOOP secrets the connection is dormant: `/auth/whoop/start`
