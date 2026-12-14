@@ -70,7 +70,7 @@ struct TodayOtherDayCard: View {
         let extras = isPast ? [] : sync.plannedExtras(on: dateString, today: today)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
-                // The date is the heading over the card (`TodayDayHeading`).
+                // The screen's title names the date (`TodayCard.title`).
                 TodaySectionLabel(text: TodayDays.status(day, workout: workout, isPast: isPast).uppercased())
                     .accessibilityIdentifier("today.otherDay.kicker")
                 Spacer(minLength: 8)

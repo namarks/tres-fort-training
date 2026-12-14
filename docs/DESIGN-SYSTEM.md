@@ -129,13 +129,22 @@ Rules:
   navy on Today always means "do this".
 - **Today's agenda**: on a finished day, `DayWorkoutsView` lists the day's
   workouts under the recap card.
+- **Today's title**: the screen's title is "Today", or the day the card
+  is swiped to ("Fri, Dec 11"), so no date sits over the card
+  (`TodayCard.title`).
 - **Section heading**: `TodaySectionLabel` with its link beside it, 28 pt
-  tall; the link reaches 44 pt through a taller hit shape. Today's sections
-  (the day, Today's agenda, This week, Coming up) all use it, 24 pt apart.
-- **Week chart**: `WeekFortView` on Today, on the page with no card. Every
+  tall; the link reaches 44 pt through a taller hit shape. Today's agenda
+  and This week use it, 24 pt apart. Every Today section is a box: the
+  day's card, then the week's card.
+- **Week card**: `TodayWeekSection` under THIS WEEK and its count. One
+  plain card (`todayCardShell()`) holds the week chart, the days coming up
+  under a thin rule, and a last row with the goal event's countdown and
+  Calendar.
+- **Week chart**: `WeekFortView` at the top of the week card. Every
   trained day is an orange tower (the only orange in it), a planned day a
-  quiet blue one (`weekPlanned`), a rest day stays low, and today's date
-  is ringed in `signal`. Activity's week card keeps the navy fort.
+  quiet blue one (`weekPlanned`), a rest day stays low, today's date is
+  ringed in `signal`, and the day the card is swiped to has its date
+  filled in `accent`. Activity's week card keeps the navy fort.
 - **Tab bar**: tinted `signal` (the selected tab is orange); each tab's
   content is re-tinted `accent`.
 - **iPad workout screen**: `WorkoutDisplayView` (the iPad runner and the

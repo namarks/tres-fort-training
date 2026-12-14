@@ -32,7 +32,7 @@ final class WeeklyScheduleJourneyTests: XCTestCase {
         for _ in 0..<4 where !(element.exists && element.isHittable) { app.swipeUp() }
     }
 
-    /// The calendar link heads Today's Coming up list.
+    /// The calendar link closes Today's week card, under Coming up.
     private func openCalendar(in app: XCUIApplication) {
         app.tabBars.buttons["Today"].tap()
         let calendar = app.buttons["today.calendar"]
