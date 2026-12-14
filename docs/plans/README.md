@@ -97,15 +97,13 @@ until their named authority, evidence, or activation condition is satisfied.
 
 ### Release (`release`)
 
-- [Public contribution preparation](public-repository/plan.md) — **gated**;
-  this repository is the single development repository, published `main`
-  passed the full hosted release check, and the owner archived the original
-  on 2026-11-16. Left: the first outside fork PR and confirming an official
-  build carries the licensed artwork.
 - [First App Store submission](app-store-submission/plan.md) — **active**;
-  Très Fort 1.1 (70) is live on the App Store (free, US-only) as of 2026-11-09.
-  1.2 waits for the run recorder (owner, 2026-11-16); TestFlight 1.2 (83) is
-  with testers. The waived device checks and the backend-compatibility
+  Très Fort 1.1 (70) is live on the App Store as of 2026-11-09. 1.2 waits
+  for the run recorder (owner, 2026-11-16) and is the owner's first focus
+  (2026-12-14): TestFlight 89 carries every recorder fix and needs the
+  owner's interval run, then the 1.2 build changes (recorder gate,
+  permission text, a WHOOP hide switch, the Garmin decision, privacy
+  answers). The waived device checks and the backend-compatibility
   obligation for live clients remain open.
 
 ### Coaching (`coaching`)
@@ -119,27 +117,21 @@ context. Physical iPhone feedback verification
 remains a separately authorized release follow-up.
 
 - [Bring your own AI coach](bring-your-own-ai-coach/plan.md) — **gated**;
-  complete real-provider verification and consumer linking. P5 plans contextual
-  workout/exercise requests, with delivery chosen after a measured prototype.
-  P6 lists Très Fort in Claude's Connectors Directory (submitted 2026-11-08).
+  complete real-provider verification and consumer linking. P6 lists Très Fort in Claude's Connectors Directory (submitted 2026-11-08).
   P4 lists it in ChatGPT's directory (demo video and submission left). P8
   shortens phone setup: one screen and one tap to open Claude, and approval
-  returns to Claude itself (device check on TestFlight 83).
+  returns to Claude itself (device check on TestFlight 89).
   P9 (done) found why Claude asked before every read: a connector added before
   the read-only labels; re-adding it fixes that. P10 connects Claude with one
   approval: Allow in the app hands Claude a one-time connect link, so Claude
-  comes back connected with no Très Fort page (Worker release and iPhone check left).
+  comes back connected with no Très Fort page (Worker released 2026-11-22;
+  iPhone check left). The direct Codex check (P2) and contextual coach
+  requests (P5) were dropped on 2026-12-14.
 
 ### Gym floor (`gym-floor`)
 
 Let a person create and execute a workout confidently, whether or not they use
 AI coaching.
-
-- [iPad workout station](ipad-workout-station/plan.md) — **gated**; camera
-  trial and large workout display; an opt-in iPhone link lets the iPad's
-  count log the current set instantly, with Undo, and a linked iPad can move
-  the iPhone's workout. The owner's paired-device trial and measured accuracy
-  come before relying on it beyond an opt-in trial.
 
 The selected [core lifting pass](../initiatives/gym-floor-experience.md) ordered
 session flexibility, unfinished programming and manual week progression; public
@@ -154,25 +146,30 @@ linked plan owns its phase status and acceptance evidence.
 - [Plan over blocks and cycles](progressive-plans/plan.md) — **gated**;
   blocks, per-week targets, native scheduling, run builders, the web designer
   and P6's week targets from the phone are delivered and released. P5 is the
-  owner's check on the phone, web, Today and calendar. P7 (in review) lets
-  the iPhone keep a block's own workouts beside Your week, as the web does.
+  owner's check on the phone, web, Today and calendar. P7 (merged, in
+  TestFlight 84 and later) lets the iPhone keep a block's own workouts
+  beside Your week, as the web does; its check remains.
 - [Plan without an AI coach](coach-free-planning/plan.md) — **active**;
   away dates, P2's reviewed lighter week and P1's iPhone event editor are
-  built. Next, P1's training phases, then P3's remaining coach-only edits.
-- [Partner training on one iPad](partner-training/plan.md) — **active**;
-  manual two-person training and accurate exercise instructions exist. The
-  physical trial remains open; P0.2, shared ending and invitation recovery, is
-  the next lifting candidate now that the core lifting pass has landed.
-  Camera counting stays separate.
+  built. P1 closed without training phases in the app (owner, 2026-12-14):
+  blocks and Train for an event cover what a member sees. Next, P3's
+  remaining coach-only edits.
+- [Partner training on one iPad](partner-training/plan.md) — **paused**
+  (owner, 2026-12-14); manual two-person training and accurate exercise
+  instructions exist. The physical trial and P0.2, shared ending and
+  invitation recovery, wait until the owner unpauses it. Camera counting
+  (P1, P2) was dropped.
 - [Member activation and adherence](member-activation-and-adherence/plan.md) —
-  **paused**; bounded onboarding, mixed-week setup, reminders and widget
-  implementation is delivered. P4 progress empty states needs activation;
-  date-only replacement of a scheduled extra remains a documented gap.
+  **gated**; bounded onboarding, mixed-week setup, reminders and widget
+  implementation is delivered. P8 is the owner's new-member check on
+  TestFlight 89; P4, empty progress views, was dropped (2026-12-14).
+  Date-only replacement of a scheduled extra remains a documented gap.
 - [Workouts and multi-session days](workouts-and-multi-session/plan.md) —
   **gated**; the owner retired legacy-client support. P0(c) removed old wire
   contracts and physical-schema adaptation, preserving historical data.
   Ordered sessions per date (P1) are live on the server and web (migration
-  0073, 2026-11-09) and in TestFlight 1.2 (83); the test-member check remains.
+  0073, 2026-11-09) and in TestFlight 83 and later; the test-member check on
+  TestFlight 89 remains.
 Supersets and circuits are retained
 as completed repository history: shared coach/member authoring, alternating
 round execution and recovery, separate transition/round rests, and compatible
@@ -204,7 +201,10 @@ integration or social breadth.
 - [Accountability buddies](accountability-buddies/plan.md) — **active**;
   a member picks a buddy from their groups who gets a push the morning
   after a missed workout and can answer with one tap (option B, owner
-  2026-12-13). P0, server push, is next.
+  2026-12-13). P0's server push is live (APNs keys set, TestFlight 89) and
+  needs the owner's test notification; P1 to P3, pairing, alerts and the
+  one-tap reply, are the owner's third focus (2026-12-14). It succeeds the
+  abandoned group plan for encouragement between members.
 - [Classes on the plan](classes-on-the-plan/plan.md) — **active**;
   booked yoga, pilates and other studio classes appear on the plan on
   their own from the phone's calendar, finished ones are marked done from
@@ -212,20 +212,16 @@ integration or social breadth.
   booking-platform connection (Mindbody first) brings completed classes if
   the platform agrees in writing (owner 2026-12-13). P0, the iPhone
   calendar, is next.
-- [Group experience and governance](group-experience-and-governance/plan.md) —
-  **planned**; deliver a correct feed, durable invites, lightweight reactions
-  and notifications, and essential group controls.
 - [Run recorder on iPhone](run-recorder/plan.md) — **active**; record
   outdoor runs in the app instead of Strava, save them to Apple Health and
   keep them in Tres Fort with their route, with intervals.icu an optional
   copy. P0 to P2 (upload, recorder, Lock Screen and spoken splits), P5's
   kept runs and routes, P6's maps for other runs, P7's summary and heart
-  rate recovery and P8's time left in the step are in TestFlight 1.2 (83).
-  P4's quicker auto-pause and P9's 3-2-1 beeps and short step cues merged on
-  2026-11-18 and need the next TestFlight build and one interval run with
-  stops and music. P4's auto-pause pauses sooner right after running
-  (2026-12-10 feedback) and now about a second after the footfalls stop
-  (2026-12-13). App Store 1.2 waits for this.
+  rate recovery and P8's time left in the step are released. TestFlight 89
+  (2026-12-13) carries P4's auto-pause about a second after the footfalls
+  stop, P8's pace-first display and P9's 3-2-1 beeps and short step cues;
+  one interval run with stops and music checks them. App Store 1.2 waits
+  for this.
 - [Run detail charts](run-detail-charts/plan.md) — **gated**; pace, heart
   rate and elevation charts for a run in the app and on the web, the map
   following the chart, and a ride's power, cadence, best efforts and time in
@@ -239,15 +235,14 @@ integration or social breadth.
   with spoken on/off-target cues. P0 to P3 and P5 to P9 (format, app
   display, guidance, cues, step editor, watch-style layout, finished run,
   "New run" from a weekday, laps per step) are released and in TestFlight
-  1.2 (83). P10, changing a day's run from its details, merged on
-  2026-11-18 and needs the next TestFlight build; P4 is the owner's
-  interval runs.
+  1.2 (83). P10, changing a day's run from its details, is in TestFlight 84
+  and later; P4 is the owner's interval run on TestFlight 89.
 - [Tres Fort on Apple Watch](apple-watch/plan.md) — **active**; a Watch
   app with Today and a complication (P4), then lifting from the wrist: the
   Watch drives the iPhone's runner the way a linked iPad does (P5). Runs on
   the wrist follow: planned runs sent to Apple's Workout app, then a Watch
   recorder with GPS, wrist heart rate and haptic step cues (P1 to P3),
-  gated on a member who runs with an Apple Watch. P0's wrist layouts are in
+  paused (owner, 2026-12-14) until a member runs with an Apple Watch. P0's wrist layouts are in
   the repository, and so is P4: the Watch app with Today on the wrist, the
   complication and its build in CI, and P5: the set on the wrist with Log,
   the crown and the rest, and Start from the wrist. TestFlight build 1.2
@@ -265,29 +260,28 @@ integration or social breadth.
   (migration 0066), are live, and so are P4's Apple Health swim detail and
   P5, Apple Watch's effort score (migration 0072, released 2026-11-09, in
   TestFlight 76 and later; the App Store privacy label already covers them);
-  P3, logging any sport by hand, is next.
+  P3, logging any sport by hand and keeping it in Tres Fort, is next and is
+  the owner's second focus (2026-12-14): today a run typed in by hand needs
+  intervals.icu.
 - [WHOOP data in Tres Fort](whoop/plan.md) — **active**; a direct WHOOP
   connection brings WHOOP workouts in once with a heart-rate load and
   WHOOP's strain, and each morning's recovery, HRV, resting heart rate and
   sleep onto Today, private to the member (owner, 2026-11-08). P2 and P3
   (migration 0070) shipped on 2026-11-08; connect was fixed on 2026-11-14
-  and works end to end. Next, an active WHOOP wearer checks a workout,
-  recovery and disconnect.
+  and works end to end. Left: P5, a wearer checks a workout, recovery and
+  disconnect, and P4, WHOOP's approval past 10 members. The Apple Health
+  route (P0, P1) was dropped.
 - [Garmin data in Tres Fort](garmin/plan.md) — **active**; a direct Garmin
   connection on the approved Starter app brings each new Garmin workout in
   once with its activity file's detail and a load, private and out of the
   coach until Garmin's terms are read (owner, 2026-11-08). P1 and P2
   (migration 0071) shipped on 2026-11-08 and the launch notice was sent;
-  members get Garmin no earlier than 2026-12-08. Next, the owner tests a
-  run, a ride and a disconnect.
+  members get Garmin no earlier than 2026-12-08, a date now passed; whether
+  1.2 shows it is the owner's call. Next, the owner tests a run, a ride and
+  a disconnect.
 
 ### Platform (`platform`)
 
-- [Positioning](positioning-and-open-source/plan.md) — **gated**; lead every
-  surface with "Everything you train. One plan." and AI as optional.
-  Repository, website and in-app copy are done, and 1.1 shipped the new
-  subtitle and keywords; the App Store description comes with 1.2. The
-  source was published as this repository on 2026-11-15.
 - [Share cards for Stories](share-cards/plan.md) — **active**; share a run,
   ride or lifting day as an Instagram Story: a stats sticker over your own
   photo first, then a plan sticker and card, with a link that opens the app
@@ -300,9 +294,10 @@ integration or social breadth.
   The Plan page's tabs, the repeating week as its first row and a training
   block beside it with its own Block tab were released on 2026-11-17, and the
   guided block start and adding to a day by type (public PR #13) on
-  2026-11-19. A three-step first-run setup and a Settings page that connects
-  intervals.icu and WHOOP and manages AI coach access are in review.
-  Running, Recovery and Records pages follow. Training stays on the iPhone.
+  2026-11-19, and a three-step first-run setup and a Settings page that
+  connects intervals.icu and WHOOP and manages AI coach access on
+  2026-11-22. Running, Recovery and Records pages follow, with no outside
+  gate. Training stays on the iPhone.
 
 - [Tres Fort on Android](android-app/plan.md) — **gated**; a native
   Kotlin and Jetpack Compose app on Google Play (owner, 2026-11-29) with
@@ -363,31 +358,13 @@ without adding provider accounts, server collection or new data stores.
   later, 83 current). Owner verification on a real iPhone with Health
   readings remains. P5 makes Progress lead with a consistency streak and day grid.
 
-### Review-driven ordering
+## Abandoned
 
-The September app review recommends
-coach-access and prescription integrity, runner prescription fidelity, and
-feedback before more authoring depth. Comparable metrics, accessible journeys
-and repeatable iOS checks complete that foundation. Library P0 remains a small
-independent presentation improvement; storage/wire rename, multiple sessions
-and engagement features follow their existing decisions and demonstrated need.
-This order does not activate planned work or replace canonical phase readiness.
-
-### SensAI follow-up ordering
-
-The September 18 hands-on comparison
-selects six improvements within existing plans. Start with library P0.5(a)/(b):
-shared exercise technique/history and consistent exercise/swap filtering. Next
-consider P0.5(c) preview thumbnails and member-activation P3 upcoming sessions,
-then P4 progress empty states. Evaluate BYO-coach P5(a)'s contextual request
-prototype separately before choosing P5(b)'s delivery architecture.
-
-The owner subsequently activated library P0.5(a), the shared Technique / History
-sheet, ahead of tags/archive, and then P0.5(b) shared search/filter behavior.
-P0.5(a)/(b) are merged and shipped in internal TestFlight 1.0 (43), with exact
-source and Apple evidence in the release record. The other new slices remain planning
-approval only; canonical frontiers and release gates remain authoritative. Already
-delivered runner, swap, catalog, starter and progress capabilities are reused.
+[Group experience and governance](abandoned/group-experience-and-governance/plan.md)
+stayed planned from 2026-09-18 and was abandoned on 2026-12-14; its
+encouragement and notifications now belong to accountability buddies. The
+[Connected Training](../initiatives/abandoned/connected-training.md)
+initiative that selected it was abandoned with it.
 
 ## Completed foundations
 
@@ -400,6 +377,19 @@ the recorder, `.fit` files and Garmin (completed 2026-11-18).
 delivered the follow-up to original PR #201: consistent workout edits,
 cohesive service and runner-recovery boundaries, certified offline start and
 the canonical cutover (completed 2026-11-18).
+
+[iPad workout station](completed/ipad-workout-station/plan.md) delivered the
+iPad workout display, standalone iPad workouts and the authenticated iPhone
+link with the iPad's guarded controls, which the Apple Watch app reuses.
+Camera counting was dropped (archived 2026-12-14).
+
+[Positioning](completed/positioning-and-open-source/plan.md) leads every
+surface with "Everything you train. One plan."; the 1.2 listing text is in
+the repository and ships with the App Store plan (archived 2026-12-14).
+
+[Public contribution preparation](completed/public-repository/plan.md) made
+this public repository the single development repository, with the fork
+path and licensed-artwork step in place (archived 2026-12-14).
 
 App quality and maintainability
 provides reproducible current-iPhone CI, basic usability improvements, measured

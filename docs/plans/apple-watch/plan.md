@@ -1,6 +1,6 @@
 # Tres Fort on Apple Watch
 
-Slug: apple-watch · Status: active · Updated: 2026-11-22 · Theme: connected-training
+Slug: apple-watch · Status: active · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -262,7 +262,6 @@ recorded on the iPhone.
 | P1 | coordinates_with | plan:planned-runs | Reads the planned-run step format and marks the slot done through planned-runs P7's path. |
 | P2 | coordinates_with | plan:run-recorder | Moves pure recorder logic into `ios/Shared` and saves Watch runs through the recorder's store and upload. |
 | P4 | coordinates_with | plan:app-store-submission | TestFlight builds carry the Watch app; it stays out of the App Store project until the owner says it ships, and then the project files, privacy answers and review notes change. |
-| P5 | coordinates_with | plan:ipad-workout-station | Reuses the Station link's display state and guarded commands over WatchConnectivity. |
 | P6 | gated_by | external:apple-watch-lifting-device-verification | Needs a member with an Apple Watch to run a lifting workout from the wrist on TestFlight build 1.2 (87) or later, which carries the Watch app; the owner has no Watch. |
 | P1 | gated_by | external:apple-watch-device-verification | Runs on the wrist (P1 to P3) wait for a member who runs with an Apple Watch to test them on an authorized TestFlight build; GPS, wrist heart rate and haptics can't be trusted from the simulator. |
 
@@ -281,8 +280,10 @@ any of it. Every TestFlight build carries the Watch app from now on, the
 owner's choice on 2026-11-24 (`TESTFLIGHT_WATCH=0` leaves it out), and App
 Store builds never do. The owner chose "the
 whole day, lifting first" on 2026-11-22 from three mocked options. Runs on
-the wrist (P1 to P3) stay gated on a member who runs with an Apple Watch,
-and P2 starts only after the recorder's device checks for version 1.2.
+the wrist (P1 to P3) are paused (owner, 2026-12-14, December plan audit):
+they wait on a member who runs with an Apple Watch, and P2 starts only
+after the recorder's device checks for version 1.2. No agent work on them
+until the owner unpauses them.
 
 ## Notes / open questions
 

@@ -1,6 +1,6 @@
 # Group Experience and Governance
 
-Slug: group-experience-and-governance · Status: planned · Updated: 2026-09-18 · Theme: connected-training
+Slug: group-experience-and-governance · Status: abandoned · Archived: abandoned · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -64,14 +64,19 @@ Done means:
 
 ## Dependencies
 
-| Local phase | Relationship | Target | Reason |
-|---|---|---|---|
-| P0 | coordinates_with | plan:activity-integration-integrity#P0 | Feed pagination, labels, and own-activity visibility can land independently; jointly verify the final cross-source feed result against its identity and civil-date rules. |
+None. (Before it was abandoned, P0 coordinated with activity integration
+integrity P0 on the cross-source feed.)
 
 ## Next step
 
-**Now (@owner):** None — keep this plan `planned`; when activated, implement P0
-before adding engagement features.
+**Abandoned (owner, 2026-12-14):** this plan stayed `planned` from
+2026-09-18 and none of it was started. Encouragement between members and
+push notifications now belong to its successor,
+[accountability buddies](../../accountability-buddies/plan.md), which built
+the Worker's push sender and notification log (migration 0082). Group
+invite links already work through `/join/:code`. If a feed, invite or
+group-control problem turns up, it gets a new, smaller plan scoped to that
+problem; the phases below are kept only as a record of the earlier idea.
 
 ## Notes / open questions
 

@@ -1,6 +1,6 @@
 # Capture every sport properly
 
-Slug: sport-activities · Status: active · Updated: 2026-11-18 · Theme: connected-training
+Slug: sport-activities · Status: active · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -174,7 +174,8 @@ means:
 
 ## Next step
 
-**Now (@agent):** P3, logging any sport by hand and keeping it in Tres Fort
+**Now (@agent):** P3, the owner's second focus from the December plan audit
+(2026-12-14): logging any sport by hand and keeping it in Tres Fort
 (intervals.icu an optional copy, owner's choice of 2026-11-03), with the
 effort rating among its fields. P0, P1, P2, P5 and P4's first two slices
 are live on the API and the web app (see Release; P2 since the 2026-11-04
@@ -182,7 +183,7 @@ release, run-recorder plan), and P4's swim detail and
 P5 are in TestFlight 1.2 (76). P4's `.fit`, intervals.icu and
 swim-threshold work follows P3.
 
-**Owner:** check an Apple Watch swim on build 76 or later (83 is current): the pool,
+**Owner:** check an Apple Watch swim on build 76 or later (89 is current): the pool,
 lengths, strokes and sets in the day view, an open-water swim's map, and a
 load from Apple Watch's effort score. Builds 55 and 70 keep working: they
 never send `swim` or `provider_effort`.

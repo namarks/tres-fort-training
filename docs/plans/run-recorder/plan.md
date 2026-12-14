@@ -1,6 +1,6 @@
 # Run recorder on iPhone
 
-Slug: run-recorder · Status: active · Updated: 2026-12-13 · Theme: connected-training
+Slug: run-recorder · Status: active · Updated: 2026-12-14 · Theme: connected-training
 
 ## Goal
 
@@ -638,21 +638,20 @@ mirrors P1's session.
 
 ## Next step
 
-**Now (@agent):** Complete review and CI for the P8 freestyle pace-first
-display, then on an authorized device build check pace and units,
-pause/resume, and a planned run's segment countdown with the phone locked.
-Auto-pause now pauses sooner right after running (P4, 2026-12-10): the
-diagnostics showed every reported stop paused, three to eight seconds late.
-P4 now pauses on footfalls stopping (2026-12-13), with finer motion in the
-diagnostics: the API deploy must come before the TestFlight build that
-sends it.
-
-**Existing device checks (@owner):** On the next TestFlight build (after 83, on the owner's
-go-ahead), run intervals with real stops and music playing. That one run
-checks P4's quicker pause once the phone is still and P9's 3-2-1 beeps and
-short step cues, both merged on 2026-11-18 (iOS only, no server change), and
-P8's Lock Screen card and pages with the phone locked. App Store 1.2 waits
-for the recorder (the owner's choice, 2026-11-16).
+**Now (@owner):** One interval run on TestFlight 89 with real stops and
+music playing, with the phone locked. TestFlight 89 (uploaded 2026-12-13)
+carries everything this plan has merged: P8's freestyle pace-first display
+([PR #56](https://github.com/namarks/tres-fort-training/pull/56)), P4's
+quicker pause right after running
+([PR #57](https://github.com/namarks/tres-fort-training/pull/57)) and its
+pause about a second after the footfalls stop
+([PR #69](https://github.com/namarks/tres-fort-training/pull/69)), whose
+API was deployed first on 2026-12-13, and P9's 3-2-1 beeps and short step
+cues. That one run checks P4, P8's Lock Screen card and pages, P9, and
+P7's summary and heart rate recovery; then delete a test recording on the
+device to close P5. App Store 1.2 waits for this run (the owner's choice,
+2026-11-16), and shipping 1.2 is the owner's first focus from the December
+plan audit (2026-12-14).
 
 Where the rest stands, as of 2026-11-18:
 
