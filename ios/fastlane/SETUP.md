@@ -115,8 +115,15 @@ the lane does not supply blanket declarations.
 Requires `ios/fastlane/metadata/` and `ios/fastlane/screenshots/` to be populated
 from the approved review package (historical maintainer record).
 `ios/fastlane/metadata/en-US/` holds only listing fields the owner approved
-(today the name, subtitle and keywords for 1.2); deliver uploads each file
-present and leaves the other fields as they are in App Store Connect.
-`test/app-store-metadata.test.py` checks them against Apple's limits.
+(for 1.2: name, subtitle, keywords, promotional text, description and What's
+New); deliver uploads each file present and leaves the other fields as they
+are in App Store Connect. `test/app-store-metadata.test.py` checks them
+against Apple's limits.
+
+Screenshots: `scripts/capture-app-store-screenshots.sh <new-dir> <iphone|iphone-large|ipad>`
+captures the set from fictional data on a Mac, then
+`node scripts/frame-app-store-screenshots.mjs <capture-dir> <new-dir>` puts
+each one under its caption from `ios/fastlane/screenshot-captions.json`, at the
+same size. Review the framed set before copying it into `ios/fastlane/screenshots/`.
 App Privacy answers are separate from `deliver` metadata. See the canonical
 submission plan (historical maintainer record) for remaining gates.
