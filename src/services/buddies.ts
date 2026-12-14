@@ -119,8 +119,8 @@ export async function writeBuddy(
       return await receipt() ?? (target.recent ? limited : { error: 'buddy_limit', status: 409 });
     }
     return save(db.prepare(`INSERT INTO buddy_pairs
-      (id,member_id,buddy_id,status,missed,upcoming,finished,names,hour,created_at,updated_at)
-      SELECT ?1,?2,?3,'pending',?5,?6,?7,?8,?9,?10,?10
+      (id,member_id,buddy_id,status,missed,upcoming,finished,names,hour,created_at,updated_at,finished_since)
+      SELECT ?1,?2,?3,'pending',?5,?6,?7,?8,?9,?10,?10,CASE WHEN ?7=1 THEN ?10 END
       WHERE ${eligible} AND ${fresh} AND ${count}<3 AND NOT ${recent}
       ON CONFLICT DO NOTHING`)
       .bind(action.id, userId, action.buddy_id, now - oneDay, ...preferences(action.settings), now),
@@ -142,7 +142,8 @@ export async function writeBuddy(
     if (!member) return unavailable;
     // Editing the time in a stale tab must not restore, for example, a
     // workout name that has since been hidden on another device.
-    return save(db.prepare(`UPDATE buddy_pairs AS p SET missed=?4,upcoming=?5,finished=?6,names=?7,hour=?8,updated_at=?9
+    return save(db.prepare(`UPDATE buddy_pairs AS p SET missed=?4,upcoming=?5,finished=?6,names=?7,hour=?8,updated_at=?9,
+      finished_since=CASE WHEN ?6=1 THEN COALESCE(p.finished_since,?9) END
       WHERE ${permitted} AND p.${live}
         AND (p.missed,p.upcoming,p.finished,p.names,p.hour)=(?10,?11,?12,?13,?14)`)
       .bind(action.id, pairId, userId, ...preferences(action.settings), now, ...preferences(action.expected)), conflict);

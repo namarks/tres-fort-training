@@ -8,12 +8,14 @@ CREATE TABLE buddy_pairs (
   missed INTEGER NOT NULL DEFAULT 1 CHECK (missed IN (0,1)),
   upcoming INTEGER NOT NULL DEFAULT 1 CHECK (upcoming IN (0,1)),
   finished INTEGER NOT NULL DEFAULT 0 CHECK (finished IN (0,1)),
+  finished_since INTEGER,
   names INTEGER NOT NULL DEFAULT 1 CHECK (names IN (0,1)),
   hour INTEGER NOT NULL DEFAULT 8 CHECK (hour BETWEEN 0 AND 23),
   created_at INTEGER NOT NULL,
   accepted_at INTEGER,
   updated_at INTEGER NOT NULL,
   CHECK (member_id <> buddy_id),
+  CHECK (finished = (finished_since IS NOT NULL)),
   CHECK (status <> 'active' OR accepted_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX buddy_pairs_live ON buddy_pairs(member_id,buddy_id)

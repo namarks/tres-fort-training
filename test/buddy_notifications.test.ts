@@ -132,6 +132,23 @@ describe('buddy updates', () => {
     expect(calls[0]).toContain('replied');
   });
 
+  it.each([false, true])('requires continuous finish consent, independent of other edits (interrupted=%s)', async interrupted => {
+    const enabled = { ...settings, finished: true };
+    const edited = { ...enabled, names: false, hour: 10, upcoming: false };
+    await write('member', { id: id(), action: 'settings', pair_id, expected: settings, settings: enabled }, now - hour);
+    await db.prepare(`INSERT INTO activities(id,user_id,date,type,title,logged_at,source)
+      VALUES ('done','member',?1,'yoga','Private',?2,'ios')`).bind(day, now).run();
+    if (interrupted) {
+      await write('member', { id: id(), action: 'settings', pair_id, expected: enabled, settings }, now + 1);
+    }
+    await write('member', { id: id(), action: 'settings', pair_id, expected: interrupted ? settings : enabled,
+      settings: edited }, now + 2);
+    await runBuddyCron(db, deps(now + hour));
+    expect(await kinds(now + hour)).toEqual(interrupted ? [] : ['finished']);
+    await runBuddyCron(db, deps(now + 6 * hour));
+    expect(calls).toHaveLength(interrupted ? 0 : 1);
+  });
+
   it('does not treat a nudge after completion as consent to keep a withdrawn finish', async () => {
     const enabled = { ...settings, finished: true };
     await write('member', { id: id(), action: 'settings', pair_id, expected: settings, settings: enabled }, now - hour);

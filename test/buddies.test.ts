@@ -85,6 +85,17 @@ describe('directional buddies', () => {
     expect((await read('Alex')).pairs.filter(p => p.role === 'buddy')).toHaveLength(1);
   });
 
+  it('records opt-in at invitation without moving it on acceptance or unrelated edits', async () => {
+    const pair_id = uuid();
+    const enabled = { ...settings, finished: true };
+    expect(await write('Alex', { id: pair_id, action: 'request', buddy_id: 'Bailey', settings: enabled })).toEqual(ok);
+    expect(await write('Bailey', { id: uuid(), action: 'accept', pair_id }, now + 1000)).toEqual(ok);
+    expect(await write('Alex', { id: uuid(), action: 'settings', pair_id, expected: enabled,
+      settings: { ...enabled, names: false } }, now + 2000)).toEqual(ok);
+    expect(await env.DB.prepare('SELECT finished_since,accepted_at,updated_at FROM buddy_pairs WHERE id=?1')
+      .bind(pair_id).first()).toEqual({ finished_since: now, accepted_at: now + 1000, updated_at: now + 2000 });
+  });
+
   it('only permits the requester to cancel and recipient to decline, and throttles re-requests', async () => {
     const a = request(), b = request('Casey');
     expect(await write('Alex', a)).toEqual(ok);

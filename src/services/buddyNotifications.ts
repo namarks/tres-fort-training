@@ -18,7 +18,7 @@ interface Pair {
   hour: number;
   missed: number;
   upcoming: number;
-  finished: number;
+  finished_since: number | null;
   encouraged: number;
 }
 
@@ -35,7 +35,7 @@ export function morningUpdate(
 async function checkPair(db: D1Database, p: Pair, now: number, pushEnabled: boolean) {
   const { date, hour } = buddyLocalTime(p.timezone, now);
   const morning = hour === p.hour && (p.missed || p.upcoming);
-  if (!morning && !p.finished && !p.encouraged) return;
+  if (!morning && p.finished_since === null && !p.encouraged) return;
   const yesterday = addDays(date, -1);
   const { calendar, completedAt, yesterdayCompletedAt } = await buddyCalendarEvidence(db, p.member_id, now, p.accepted_at);
   if (calendar.date !== date || calendar.hour !== hour) return; // zone changed during projection
@@ -65,7 +65,9 @@ async function checkPair(db: D1Database, p: Pair, now: number, pushEnabled: bool
   for (const [day, at] of [[date, completedAt], [yesterday, yesterdayCompletedAt]] as const) {
     if (at == null || at < p.accepted_at || at > now || at <= now - dayMs) continue;
     const encouraged = notes.results.some(n => n.day === day && n.kind === 'nudge' && n.created_at < at);
-    if ((p.finished && at >= p.updated_at) || encouraged) enqueue('finished', day, encouraged);
+    // Unrelated sharing edits do not interrupt continuous opt-in. The
+    // separate acceptance check above applies to preferences set on invite.
+    if ((p.finished_since !== null && at >= p.finished_since) || encouraged) enqueue('finished', day, encouraged);
   }
   if (writes.length) await db.batch(writes);
 }
@@ -73,7 +75,7 @@ async function checkPair(db: D1Database, p: Pair, now: number, pushEnabled: bool
 export async function runBuddyCron(db: D1Database, deps: PushDeps) {
   const now = deps.now ?? Date.now();
   const pairs = await db.prepare(`SELECT p.id,p.member_id,p.accepted_at,p.updated_at,p.hour,
-    p.missed,p.upcoming,p.finished,u.timezone,
+    p.missed,p.upcoming,p.finished_since,u.timezone,
     EXISTS (SELECT 1 FROM buddy_nudges n WHERE n.pair_id=p.id AND n.kind='nudge' AND n.created_at>=?1) AS encouraged
     FROM buddy_pairs p JOIN users u ON u.id=p.member_id WHERE p.status='active' AND ${BUDDY_ALLOWED}`)
     .bind(now - 2 * dayMs).all<Pair>();
