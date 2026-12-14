@@ -355,7 +355,9 @@ without adding provider accounts, server collection or new data stores.
   read as one unordered list. P27 makes Add to your week read top down,
   and P28 changes the weekday sheet in place instead of opening a new page.
   TestFlight 1.2 (83) carries everything through P27; P28 merged on
-  2026-11-18 and needs the next build.
+  2026-11-18 and needs the next build. P34 makes Today's title say Today
+  or the day swiped to, drops the date over the card, and puts the week
+  chart and Coming up in one card.
 - [Progress and Apple Health weight](apple-health-weight/plan.md) — **gated**;
   the private weight view and Progress tab are in TestFlight (build 42 and
   later, 83 current). Owner verification on a real iPhone with Health

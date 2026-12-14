@@ -310,7 +310,7 @@ struct TodayView: View {
                     RestOverlay(sync: sync) { restExpanded = false }
                 }
             }
-            .navigationTitle(sync.running ? "Workout" : "Today")
+            .navigationTitle(sync.running ? "Workout" : TodayCard.title(showing: otherDate))
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(isPresented: $showCalendar) {
                 // Starting or continuing today's workout from a date sheet
@@ -710,7 +710,7 @@ struct TodayView: View {
         } else if sync.running && !workoutFocused {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    daySection(sync.todayString) {
+                    daySection {
                         VStack(alignment: .leading, spacing: 0) {
                             VStack(alignment: .leading, spacing: 0) {
                                 TodaySectionLabel(text: "IN PROGRESS")
@@ -789,15 +789,13 @@ struct TodayView: View {
         } else if let other = otherDate {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        TodayDayHeading(sync: sync, dateString: other)
-                        TodayOtherDayCard(
-                            sync: sync, dateString: other,
-                            onBackToToday: { moveDay(-(TodayDays.offset(of: other, from: sync.todayString) ?? 0)) },
-                            onViewDay: { otherDayAgenda = IdentifiedString(id: other) },
-                            onChangeDay: { otherDayPicker = IdentifiedString(id: other) })
-                            .modifier(TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay))
-                    }
+                    // The title names the day; the card opens on what it holds.
+                    TodayOtherDayCard(
+                        sync: sync, dateString: other,
+                        onBackToToday: { moveDay(-(TodayDays.offset(of: other, from: sync.todayString) ?? 0)) },
+                        onViewDay: { otherDayAgenda = IdentifiedString(id: other) },
+                        onChangeDay: { otherDayPicker = IdentifiedString(id: other) })
+                        .modifier(TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay))
                     weekSection
                 }
                 .readableColumn()
@@ -811,7 +809,6 @@ struct TodayView: View {
                     // moves when WHOOP isn't connected.
                     VStack(alignment: .leading, spacing: 0) {
                         VStack(alignment: .leading, spacing: 4) {
-                            TodayDayHeading(sync: sync, dateString: sync.todayString)
                             TodayDayListView(rows: dayListRows, actions: rowActions,
                                              canAdd: canOfferBuildWorkout && sync.canAddAnotherWorkout,
                                              onAdd: { showAddWorkout = true },
@@ -854,7 +851,7 @@ struct TodayView: View {
                     // The recovery card adds its own top gap, so nothing
                     // moves when WHOOP isn't connected.
                     VStack(alignment: .leading, spacing: 0) {
-                        daySection(sync.todayString, agendaLeads: agendaOwnsActions) {
+                        daySection(agendaLeads: agendaOwnsActions) {
                             todayCard
                                 .modifier(TodayDaySwipe(state: daySwipe, canMove: canMoveDay, apply: applyDayMove, move: moveDay))
                         }
@@ -875,28 +872,22 @@ struct TodayView: View {
         }
     }
 
-    /// Today's first section: the date (with the goal event beside it) as
-    /// its heading over the day's card, then the day's agenda once it holds
-    /// more than one workout. The card leads so its action sits at the top
-    /// on every day. The agenda leads only when it holds the day's actions
-    /// (`agendaOwnsActions`) and the card has none of its own.
+    /// Today's first section: the day's card (the screen's title names the
+    /// day), then the day's agenda once it holds more than one workout. The
+    /// card leads so its action sits at the top on every day. The agenda
+    /// leads only when it holds the day's actions (`agendaOwnsActions`) and
+    /// the card has none of its own.
     @ViewBuilder
-    private func daySection<Card: View>(_ dateString: String, agendaLeads: Bool = false,
+    private func daySection<Card: View>(agendaLeads: Bool = false,
                                         @ViewBuilder card: () -> Card) -> some View {
         if agendaLeads {
-            VStack(alignment: .leading, spacing: 4) {
-                TodayDayHeading(sync: sync, dateString: dateString)
-                VStack(alignment: .leading, spacing: 12) {
-                    dayWorkouts(underCard: false)
-                    card()
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                dayWorkouts(underCard: false)
+                card()
             }
         } else {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    TodayDayHeading(sync: sync, dateString: dateString)
-                    card()
-                }
+                card()
                 dayWorkouts(underCard: true)
             }
         }
@@ -1509,7 +1500,8 @@ struct TodayView: View {
     }
 
     private var weekSection: some View {
-        TodayWeekSection(sync: sync, onOpenCalendar: { showCalendar = true }, onOpenActivity: onOpenActivity)
+        TodayWeekSection(sync: sync, onOpenCalendar: { showCalendar = true }, onOpenActivity: onOpenActivity,
+                         viewedDate: otherDate)
     }
 
     /// The day the card shows when it isn't today. A day left behind by
@@ -1680,7 +1672,6 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
                                                       extras: extras.map { (id: $0.id, done: isLogged($0)) })
                 let doneExtras = extras.filter { arrangement.done.contains($0.id) }
                 VStack(alignment: .leading, spacing: 4) {
-                    TodayDayHeading(sync: sync, dateString: sync.todayString)
                     Group {
                         if let lead = extras.first(where: { $0.id == arrangement.lead }) {
                             // An activity still to log leads on navy; the

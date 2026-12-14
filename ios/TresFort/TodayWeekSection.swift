@@ -1,21 +1,23 @@
 import SwiftUI
 
-/// Today's look ahead, as two sections under small headings like the day's
-/// own (app-design-pass P29). THIS WEEK: the count ("2 of 5 done") beside
-/// the heading, then a light chart with one tower per day
-/// (`WeekFortView`), opening on the current week and paging sideways into
-/// the next few. COMING UP: the next few days that carry a workout, an
-/// activity or a planned ride as one list, with the route to the full
-/// calendar beside the heading. This week's count and chart open the
-/// Activity tab, where the week is told in full; a later week's towers and
-/// each upcoming day open the same date sheet the calendar uses, so
-/// assigning or replacing a workout works from here too.
+/// Today's look ahead as one card under THIS WEEK (app-design-pass P34), so
+/// the week is a box like the day's card above it: the count ("2 of 5
+/// done") beside the heading, then in the card a light chart with one tower
+/// per day (`WeekFortView`), opening on the current week and paging
+/// sideways into the next few; under it the next few days that carry a
+/// workout, an activity or a planned ride, and last the goal event's
+/// countdown with the route to the full calendar. This week's count and
+/// chart open the Activity tab, where the week is told in full; a later
+/// week's towers and each upcoming day open the same date sheet the
+/// calendar uses, so assigning or replacing a workout works from here too.
 struct TodayWeekSection: View {
     @ObservedObject var sync: SyncModel
     let onOpenCalendar: () -> Void
     /// Shows the Activity tab. Nil where there is no tab bar (UI fixtures),
     /// and then this week's towers open their days like the later weeks.
     var onOpenActivity: (() -> Void)? = nil
+    /// The day Today's card is swiped to, marked in the chart. Nil on today.
+    var viewedDate: String? = nil
     @State private var selectedDate: IdentifiedString?
     /// The page on screen; 0 is the week containing today.
     @State private var visibleWeek: Int? = 0
@@ -23,6 +25,11 @@ struct TodayWeekSection: View {
     private var stacksRows: Bool { dynamicTypeSize >= .xxLarge }
     private var headingLayout: AnyLayout {
         stacksRows ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                   : AnyLayout(HStackLayout(spacing: 8))
+    }
+    /// The card's last row: the goal event's countdown, then Calendar.
+    private var footLayout: AnyLayout {
+        stacksRows ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                    : AnyLayout(HStackLayout(spacing: 8))
     }
 
@@ -64,64 +71,48 @@ struct TodayWeekSection: View {
             }
             .frame(minHeight: Self.headingHeight)
             .padding(.horizontal, 4)
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(weeks.indices, id: \.self) { index in
-                        // The week on screen as a fort: trained days rise in
-                        // orange. This week opens Activity as a whole; a
-                        // later week has nothing done yet, so each of its
-                        // towers opens its day for planning.
-                        let days = WeekFort.days(for: weeks[index], sync: sync)
-                        Group {
-                            if index == 0, let onOpenActivity {
-                                // The count in the heading is the button
-                                // VoiceOver reads; the chart is the same tap.
-                                WeekFortView(days: days)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(perform: onOpenActivity)
-                                    .accessibilityHidden(true)
-                            } else {
-                                WeekFortView(days: days) { ymd in
-                                    selectedDate = IdentifiedString(id: ymd)
+            VStack(alignment: .leading, spacing: 0) {
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(weeks.indices, id: \.self) { index in
+                            // The week on screen as a fort: trained days rise in
+                            // orange. This week opens Activity as a whole; a
+                            // later week has nothing done yet, so each of its
+                            // towers opens its day for planning.
+                            let days = WeekFort.days(for: weeks[index], sync: sync)
+                            Group {
+                                if index == 0, let onOpenActivity {
+                                    // The count in the heading is the button
+                                    // VoiceOver reads; the chart is the same tap.
+                                    WeekFortView(days: days, viewedDate: viewedDate)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture(perform: onOpenActivity)
+                                        .accessibilityHidden(true)
+                                } else {
+                                    WeekFortView(days: days, viewedDate: viewedDate) { ymd in
+                                        selectedDate = IdentifiedString(id: ymd)
+                                    }
                                 }
                             }
+                            .containerRelativeFrame(.horizontal)
+                            .id(index)
                         }
-                        .containerRelativeFrame(.horizontal)
-                        .id(index)
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $visibleWeek)
-            .scrollIndicators(.hidden)
-            .padding(.top, 8)
-            headingLayout {
-                TodaySectionLabel(text: "COMING UP")
-                if !stacksRows { Spacer(minLength: 8) }
-                Button(action: onOpenCalendar) {
-                    HStack(spacing: 4) {
-                        Text("Calendar")
-                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(minWidth: 44, minHeight: stacksRows ? 44 : Self.headingHeight, alignment: .trailing)
-                    .contentShape(Rectangle().inset(by: -Self.headingHitOutset))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("today.calendar")
-            }
-            .frame(minHeight: Self.headingHeight)
-            .padding(.horizontal, 4)
-            .padding(.top, 24).padding(.bottom, 4)
-            if upcoming.isEmpty {
-                Text("Nothing planned in the next two weeks.")
-                    .font(.footnote).foregroundStyle(Theme.muted)
-                    .padding(.horizontal, 4)
-                    .accessibilityIdentifier("today.upcoming.none")
-            } else {
-                VStack(spacing: 0) {
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $visibleWeek)
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 12)
+                Rectangle().fill(Theme.surface2).frame(height: 1).padding(.leading, 14)
+                if upcoming.isEmpty {
+                    Text("Nothing planned in the next two weeks.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 16).padding(.vertical, 14)
+                        .accessibilityIdentifier("today.upcoming.none")
+                } else {
+                    // Coming up: the next few days that hold something, the
+                    // detail under the chart's summary.
                     ForEach(Array(upcoming.enumerated()), id: \.element.id) { index, day in
                         if index > 0 {
                             Rectangle().fill(Theme.surface2).frame(height: 1).padding(.leading, 64)
@@ -133,9 +124,28 @@ struct TodayWeekSection: View {
                         .accessibilityIdentifier("today.upcoming.\(day.dateString)")
                     }
                 }
-                .background(Theme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                Rectangle().fill(Theme.surface2).frame(height: 1).padding(.leading, 14)
+                footLayout {
+                    EventTodayLine(sync: sync)
+                    if !stacksRows { Spacer(minLength: 8) }
+                    Button(action: onOpenCalendar) {
+                        HStack(spacing: 4) {
+                            Text("Calendar")
+                            Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("today.calendar")
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .todayCardShell()
+            .padding(.top, 6)
         }
         .sheet(item: $selectedDate) { d in
             NavigationStack {

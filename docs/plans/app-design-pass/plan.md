@@ -1,6 +1,6 @@
 # App design pass
 
-Slug: app-design-pass · Status: active · Updated: 2026-11-26 · Theme: member-experience
+Slug: app-design-pass · Status: active · Updated: 2026-12-14 · Theme: member-experience
 
 ## Goal
 
@@ -83,6 +83,13 @@ started, changed or set aside from Today. From mocks (project files
 today-together) the owner picked the day as one list, with the next item
 on navy, a little taller, its time in an Up next line and its figures on a
 line of their own. P30 builds that.
+On 2026-12-14 the owner found the date caption under Today's title took
+space for little, and asked that the title itself say Today or the day the
+card is swiped to. The week chart also sat unboxed between two boxed
+sections and read as an aside. From three mocks
+([options](today-design-options.png); project files today-design-pass)
+the owner picked C: two boxes, the day's card and then the week's card
+holding the chart and the days coming up. P34 builds that.
 
 ## Phases
 
@@ -845,6 +852,25 @@ line of their own. P30 builds that.
     run workout keeping its run, order and attribution. Needs a simulator
     capture and the owner's look on a TestFlight build like P5.
 
+- [ ] **P34 — Today's title names the day, and the week is one box**
+  - The screen's title is "Today", or the day the card is swiped to
+    ("Fri, Dec 11", `TodayCard.title`), so the date caption over the card
+    (`TodayDayHeading`) is gone, about 32 points of height on every day.
+    The ‹ Today button on another day's card is unchanged.
+  - THIS WEEK and its count stay as a heading; under it one plain card
+    holds the light week chart, the days coming up under a thin rule (the
+    COMING UP heading goes), and a last row with the goal event's
+    countdown (`EventTodayLine`, moved from beside the date) and Calendar.
+    Today is two boxes: the day, then the week.
+  - The day the card is swiped to has its date filled in navy in the
+    chart, with today still ringed in orange, so the title, the card and
+    the chart name the same day. VoiceOver marks it selected.
+  - No backend change. Unit tests cover the title and the chart's
+    contrast on the card; the swipe journey checks the title follows the
+    day and comes back. The mock kit's Today screens and the design system
+    show the new layout. Needs a simulator capture and the owner's look on
+    a TestFlight build like P5.
+
 ## Execution frontier
 
 - P5
@@ -876,6 +902,7 @@ line of their own. P30 builds that.
 - P31
 - P32
 - P33
+- P34
 
 ## Dependencies
 
@@ -885,10 +912,14 @@ line of their own. P30 builds that.
 
 ## Next step
 
-**Now (@owner):** Review and merge P33's PR once its exact head has a
-clean Codex review and all four required checks are green; then, on the
-next TestFlight build, check that a run recorded off the plan shows on
-Today as done under the day's rows and opens its record.
+**Now (@owner):** Review and merge P34's PR once its exact head has a
+clean Codex review and all required checks are green; then, on the next
+TestFlight build, look at Today's title on today and on a swiped day, and
+at the week's card (chart, coming up, event and Calendar).
+
+**Then (@owner):** On the next TestFlight build, check that a run
+recorded off the plan shows on Today as done under the day's rows and
+opens its record (P33, merged in PR #42).
 
 **Then (@agent):** Run the release check on P30's branch for the Today
 journeys (Details, Change for today and Not today now open from the

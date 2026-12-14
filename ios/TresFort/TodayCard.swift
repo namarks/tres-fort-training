@@ -1,11 +1,18 @@
 import SwiftUI
 
-/// The Today screen reads top to bottom as three sections, each under a
-/// small heading with a link beside it: the day and its card, the week, then
-/// what's coming up. These pieces keep them alike.
+/// The Today screen reads top to bottom as two boxes (app-design-pass P34):
+/// the day's card, then the week (its chart over the days coming up). The
+/// screen's title names the day the card shows, so no date sits over the
+/// card. These pieces keep them alike.
 enum TodayCard {
-    /// A date and a status in small capitals: "FRI, NOV 6 · REST DAY". With
-    /// no status it is the day's heading over the card, "FRI, NOV 6".
+    /// The screen's title: "Today", or the day the card is swiped to,
+    /// "Fri, Dec 11".
+    static func title(showing otherDate: String?) -> String {
+        otherDate.map(DateLabel.short) ?? "Today"
+    }
+
+    /// A date and a status in small capitals: "FRI, NOV 6 · REST DAY", or
+    /// "FRI, NOV 6" with no status.
     static func kicker(_ ymd: String, _ status: String) -> String {
         [DateLabel.short(ymd), status]
             .filter { !$0.isEmpty }
@@ -23,30 +30,6 @@ struct TodaySectionLabel: View {
         Text(text)
             .font(Theme.mono(11, .bold)).tracking(1.6)
             .foregroundStyle(color)
-    }
-}
-
-/// The date over the day's card, with the goal event's countdown beside it:
-/// the first of Today's section headings. The card under it opens straight
-/// on what the day holds.
-struct TodayDayHeading: View {
-    @ObservedObject var sync: SyncModel
-    let dateString: String
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            TodaySectionLabel(text: TodayCard.kicker(dateString, ""))
-                .fixedSize()
-                .accessibilityIdentifier("today.date")
-            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
-            EventTodayLine(sync: sync)
-        }
-        .frame(minHeight: 28)
-        .padding(.horizontal, 4)
     }
 }
 

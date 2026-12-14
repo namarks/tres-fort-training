@@ -68,8 +68,8 @@ struct EventPlanCard: View {
 }
 
 /// Today's countdown to the goal event (owner's pick, 2026-11-18): one quiet
-/// line beside the date over the day's card (`TodayDayHeading`), gone once
-/// the event has passed. Tapping it opens the same editor as the Plan tab's
+/// line at the foot of the week's card, beside Calendar (app-design-pass
+/// P34), gone once the event has passed. Tapping it opens the same editor as the Plan tab's
 /// card.
 struct EventTodayLine: View {
     @ObservedObject var sync: SyncModel

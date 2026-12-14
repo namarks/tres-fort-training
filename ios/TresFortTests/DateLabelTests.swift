@@ -20,4 +20,10 @@ final class DateLabelTests: XCTestCase {
         XCTAssertEqual(TodayCard.kicker("2026-11-06", "Rest day"), "FRI, NOV 6 · REST DAY")
         XCTAssertEqual(TodayCard.kicker("2026-11-07", ""), "SAT, NOV 7")
     }
+
+    /// Today's title names the day the card shows (app-design-pass P34).
+    func testTodayTitleNamesTheShownDay() {
+        XCTAssertEqual(TodayCard.title(showing: nil), "Today")
+        XCTAssertEqual(TodayCard.title(showing: "2026-12-11"), "Fri, Dec 11")
+    }
 }
