@@ -1,7 +1,11 @@
 import { newBlock, type ProgramBody } from './blocks';
 import { isBlockDraft } from './blockDrafts';
-import { applyingBuild, EASY_CHOICES, labelingEasyWeeks, usableBuild, weeksToEvent, type BuildRule, type EasyEvery } from './blockBuild';
-import { newLayeredBlock, suggestedBlockWorkouts } from './blockLayers';
+import {
+  applyingBuild, EASY_CHOICES, isToRule, labelingEasyWeeks, labelingEventWeek, peakWeek, settingBuildValue, settingWeekPace, setupRule,
+  weekRoles, weeksToEvent, type BuildRule, type BuildTarget, type EasyEvery, type ToRule,
+} from './blockBuild';
+import { MAX_DAY_WORKOUTS, newLayeredBlock, placingInWeek, suggestedBlockWorkouts } from './blockLayers';
+import { dayEntries } from '../../src/programLayers';
 import type { EventDraft } from './event';
 import { parseTags, tagsOf } from './editing';
 import { WEEKDAYS, type Weekday, type WeeklySchedule } from '../../src/types';
@@ -28,7 +32,22 @@ export interface NewBlockDraft {
   builds?: Record<string, BuildRule>;
   /** Every Nth week easier, null for none; left out, the block's default. */
   easy?: EasyEvery;
+  /** The program's workouts with the weekdays each is on. Once set, it
+   * replaces `picked` and `added`, which an older draft still carries. */
+  rows?: SetupRow[];
+  /** Whether the week of the event is a lighter one; left out, it is when
+   * the program is long enough to have one. */
+  eventWeek?: 'lighter' | 'same';
+  /** Weeks changed by hand on the last step, laid over what the rules fill. */
+  edits?: WeekEdit[];
 }
+/** One workout of a new program and the weekdays it is on every week. */
+export interface SetupRow { id: string; days: Weekday[] }
+/** One week of one workout changed by hand: what it builds or its pace
+ * (`onward`: the weeks after build on from it), or the days it is on. */
+export type WeekEdit =
+  | { kind: 'value'; workout: string; week: number; target: BuildTarget; amount?: number; pace?: number; onward: boolean }
+  | { kind: 'days'; workout: string; week: number; days: Weekday[] };
 export function newBlockDraft(schedule: WeeklySchedule | null | undefined, workouts: Workout[], start: string): NewBlockDraft {
   const source = newBlock(schedule, workouts, { start, weeks: 1, repeat: false });
   return { name: '', start, weeks: '6', repeat: false, source,
@@ -50,7 +69,24 @@ export function isNewBlockDraft(value: unknown): value is NewBlockDraft {
     && (d.event === undefined || isEventDraft(d.event))
     && (d.builds === undefined || (!!d.builds && typeof d.builds === 'object' && !Array.isArray(d.builds)
       && Object.values(d.builds).every(isBuildRule)))
-    && (d.easy === undefined || (EASY_CHOICES as readonly unknown[]).includes(d.easy));
+    && (d.easy === undefined || (EASY_CHOICES as readonly unknown[]).includes(d.easy))
+    && (d.rows === undefined || (Array.isArray(d.rows) && d.rows.every(row => !!row && typeof row === 'object'
+      && typeof row.id === 'string' && isDays(row.days))))
+    && (d.eventWeek === undefined || d.eventWeek === 'lighter' || d.eventWeek === 'same')
+    && (d.edits === undefined || (Array.isArray(d.edits) && d.edits.length <= MAX_WEEK_EDITS && d.edits.every(isWeekEdit)));
+}
+/** More hand changes than any program holds: 52 weeks of every workout. */
+const MAX_WEEK_EDITS = 2000;
+const isDays = (value: unknown): value is Weekday[] => Array.isArray(value)
+  && value.every((day, index) => (WEEKDAYS as readonly unknown[]).includes(day) && value.indexOf(day) === index);
+function isWeekEdit(value: unknown): value is WeekEdit {
+  if (!value || typeof value !== 'object') return false;
+  const edit = value as Record<string, unknown>;
+  if (typeof edit.workout !== 'string' || !Number.isInteger(edit.week) || (edit.week as number) < 0 || (edit.week as number) >= 52) return false;
+  if (edit.kind === 'days') return isDays(edit.days);
+  const number = (entry: unknown) => entry === undefined || (typeof entry === 'number' && Number.isFinite(entry));
+  return edit.kind === 'value' && BUILD_TARGETS.includes(edit.target as string) && typeof edit.onward === 'boolean'
+    && number(edit.amount) && number(edit.pace) && (edit.amount !== undefined || edit.pace !== undefined);
 }
 const EVENT_FIELDS = ['name', 'date', 'discipline', 'otherDiscipline', 'distanceChoice', 'customAmount', 'customUnit', 'distanceLabel', 'goal'] as const;
 function isEventDraft(value: unknown): value is EventDraft {
@@ -61,6 +97,7 @@ function isBuildRule(value: unknown): value is BuildRule {
   if (!value || typeof value !== 'object') return false;
   const rule = value as { kind?: unknown; target?: unknown; amount?: unknown };
   if (rule.kind === 'same' || rule.kind === 'manual') return true;
+  if (rule.kind === 'to') return isToRule(value);
   return rule.kind === 'add' && BUILD_TARGETS.includes(rule.target as string)
     && typeof rule.amount === 'number' && Number.isFinite(rule.amount) && rule.amount > 0;
 }
@@ -93,26 +130,94 @@ export function setupEasy(draft: NewBlockDraft, weeks: number): EasyEvery {
   const chosen = draft.easy === undefined ? 4 : draft.easy;
   return chosen != null && weeks >= chosen ? chosen : null;
 }
+/** Whether the week of the event is a lighter one: the member's choice,
+ * else it is in a program for an event of three weeks or more. */
+export function setupEventWeek(draft: NewBlockDraft, weeks: number): boolean {
+  if (draft.purpose !== 'event' || weeks < 2) return false;
+  return draft.eventWeek === undefined ? weeks >= 3 : draft.eventWeek === 'lighter';
+}
+/** The program's workouts and their weekdays: as set, else (an older draft)
+ * the ticked workouts on the days the usual week has them, then the added
+ * ones. Workouts that are gone are left out. */
+export function setupRows(draft: NewBlockDraft, live: readonly Workout[]): SetupRow[] {
+  const known = (id: string) => live.some(workout => workout.id === id);
+  if (draft.rows) return draft.rows.filter(row => known(row.id));
+  const week = draft.source.weeks[0]!;
+  const rows: SetupRow[] = [];
+  const put = (id: string, day: Weekday) => {
+    if (!known(id)) return;
+    const row = rows.find(entry => entry.id === id) ?? rows[rows.push({ id, days: [] }) - 1]!;
+    if (!row.days.includes(day)) row.days.push(day);
+  };
+  for (const id of draft.picked ?? []) for (const day of WEEKDAYS) if (dayEntries(week, day).includes(id)) put(id, day);
+  for (const entry of draft.added ?? []) put(entry.id, entry.day);
+  return rows.map(row => ({ id: row.id, days: WEEKDAYS.filter(day => row.days.includes(day)) }));
+}
+/** How each of the program's workouts builds, as the setup shows it. */
+export function setupRules(draft: NewBlockDraft, live: readonly Workout[], miles: boolean): Map<string, ToRule | { kind: 'same' }> {
+  const weeks = setupWeeks(draft) ?? 1;
+  const building = weekRoles(weeks, setupEasy(draft, weeks), setupEventWeek(draft, weeks)).filter(role => role === 'build').length;
+  return new Map(setupRows(draft, live).flatMap(row => {
+    const workout = live.find(entry => entry.id === row.id);
+    return workout ? [[row.id, setupRule(workout, draft.builds?.[row.id], miles, building)] as const] : [];
+  }));
+}
+/** The week a program peaks in (0-based): its last building week. */
+export function setupPeak(draft: NewBlockDraft, weeks: number): number {
+  return peakWeek(weeks, setupEasy(draft, weeks), setupEventWeek(draft, weeks));
+}
 /** The block the guided setup saves: its own workouts on their days for the
- * weeks asked for, each week filled by the workout's build. Null while a
- * step is unfinished. */
-export function setupBlockRequest(draft: NewBlockDraft, live: readonly Workout[], miles: boolean): ProgramBody | null {
+ * weeks asked for, each week filled by the workout's build, then the weeks
+ * changed by hand. Null while a step is unfinished. `edits: false` leaves
+ * the hand changes out, to tell them from what the rules fill. */
+export function setupBlockRequest(draft: NewBlockDraft, live: readonly Workout[], miles: boolean, options: { edits?: boolean } = {}): ProgramBody | null {
   const weeks = setupWeeks(draft);
   if (weeks == null) return null;
   const name = draft.name.trim() || (draft.purpose === 'event' ? draft.event?.name.trim() ?? '' : '');
-  const base = newBlockRequest({ ...draft, name, weeks: String(weeks) }, live);
+  const rows = setupRows(draft, live);
+  if (rows.some(row => row.days.length === 0)) return null;
+  if (WEEKDAYS.some(day => rows.filter(row => row.days.includes(day)).length > MAX_DAY_WORKOUTS)) return null;
+  const base = newBlockRequest({ ...draft, name, weeks: String(weeks), picked: [],
+    added: rows.flatMap(row => row.days.map(day => ({ id: row.id, day }))) }, live);
   if (!base) return null;
-  const easyEvery = setupEasy(draft, weeks);
-  let body = base, builds = false;
+  const easyEvery = setupEasy(draft, weeks), eventWeek = setupEventWeek(draft, weeks);
+  const rules = setupRules(draft, live, miles);
+  let body = base, dips = false;
   for (const id of base.workout_ids ?? []) {
-    const workout = live.find(entry => entry.id === id);
-    if (!workout) continue;
-    const rule = usableBuild(workout, draft.builds?.[id], miles);
-    builds ||= rule.kind === 'add';
-    body = applyingBuild(body, workout, rule, { easyEvery, miles });
+    const workout = live.find(entry => entry.id === id), rule = rules.get(id);
+    if (!workout || !rule) continue;
+    dips ||= rule.kind === 'to' && rule.shape !== 'mine'
+      && (rule.start !== rule.finish || (rule.aim?.type === 'pace' && rule.aim.start !== rule.aim.finish));
+    body = applyingBuild(body, workout, rule, { easyEvery, eventWeek, miles });
   }
-  body = labelingEasyWeeks(body, builds ? easyEvery : null);
+  body = labelingEventWeek(labelingEasyWeeks(body, dips ? easyEvery : null), dips && eventWeek);
+  if (options.edits !== false) {
+    for (const edit of draft.edits ?? []) {
+      const workout = live.find(entry => entry.id === edit.workout), rule = rules.get(edit.workout);
+      if (!workout || !rule || edit.week >= weeks || !base.workout_ids?.includes(edit.workout)) continue;
+      if (edit.kind === 'days') {
+        body = placingInWeek(body, edit.week, edit.workout, edit.days);
+        continue;
+      }
+      // A change typed for something the workout no longer builds is left out.
+      if (rule.kind !== 'to' || rule.target !== edit.target) continue;
+      if (edit.amount !== undefined) body = settingBuildValue(body, workout, edit.target, edit.week, edit.amount);
+      if (edit.pace !== undefined) body = settingWeekPace(body, workout, edit.week, edit.pace);
+      if (edit.onward) body = applyingBuild(body, workout, rule, { easyEvery, eventWeek, miles, from: edit.week });
+    }
+  }
   return isBlockDraft({ programId: 'creation', saved: body, draft: body, identities: {} }) ? body : null;
+}
+/** The draft with one week of one workout changed by hand; a second change
+ * of the same kind to that week replaces the first where it stood. */
+export function withWeekEdit(edits: readonly WeekEdit[] | undefined, edit: WeekEdit): WeekEdit[] {
+  const same = (other: WeekEdit) => other.kind === edit.kind && other.workout === edit.workout && other.week === edit.week;
+  const list = edits ?? [];
+  return list.some(same) ? list.map(other => (same(other) ? edit : other)) : [...list, edit];
+}
+/** The hand changes without the ones to one week of one workout. */
+export function withoutWeekEdits(edits: readonly WeekEdit[] | undefined, workout: string, week: number): WeekEdit[] {
+  return (edits ?? []).filter(edit => !(edit.workout === workout && edit.week === week));
 }
 
 export interface WorkoutDetails { name: string; tags: string; notes: string }

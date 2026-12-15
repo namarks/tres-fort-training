@@ -4,8 +4,8 @@ import { dayEntries } from '../../src/programLayers';
 import { WEEKDAYS, type Weekday } from '../../src/types';
 import type { StateResponse } from './api';
 import { BlockReview, BlockSettings, TargetsByWeek, useBlockEditor, type ActiveBlock } from './BlockEditor';
-import { applyingBuild, detectedBuild, EASY_CHOICES, labelingEasyWeeks, type BuildRule, type EasyEvery } from './blockBuild';
-import { BlockSetup, BuildsBy, listed } from './BlockSetup';
+import { applyingBuild, buildLabel, buildOptions, detectedBuild, EASY_CHOICES, labelingEasyWeeks, type BuildRule, type EasyEvery } from './blockBuild';
+import { BlockSetup, listed } from './BlockSetup';
 import { eventOf } from './event';
 import {
   addingToBlock,
@@ -600,5 +600,50 @@ function EndBlock({ block, busy, onClose }: { block: ActiveBlock; busy: boolean;
         <button type="button" className="ghost" onClick={onClose}>Cancel</button>
       </div>
     </section>
+  );
+}
+
+/**
+ * How one workout builds: the same every week, a little more each week, or
+ * set by hand. The amount is typed beside the choice.
+ */
+function BuildsBy({ workout, rule, miles, disabled, onChange }: {
+  workout: Workout; rule: BuildRule; miles: boolean; disabled?: boolean; onChange: (rule: BuildRule) => void;
+}) {
+  const options = buildOptions(workout, miles);
+  const option = rule.kind === 'add' ? options.find((entry) => entry.target === rule.target) : undefined;
+  const [text, setText] = useState<string | null>(null);
+  const shown = text ?? (rule.kind === 'add' && option ? String(Math.round((rule.amount / option.scale) * 100) / 100) : '');
+  const value = rule.kind === 'add' ? `add:${rule.target}` : rule.kind;
+  if (options.length === 0) {
+    return <span className="muted">{workout.exercises.length === 0 ? 'An activity: the same every week' : 'The same every week'}</span>;
+  }
+  return (
+    <span className="builds-by">
+      <select aria-label={`${workout.name}: builds by`} title={buildLabel(rule, options)} value={value} disabled={disabled} onChange={(event) => {
+        setText(null);
+        const next = event.target.value;
+        if (next === 'same' || next === 'manual') { onChange({ kind: next }); return; }
+        const chosen = options.find((entry) => `add:${entry.target}` === next);
+        if (chosen) onChange({ kind: 'add', target: chosen.target, amount: chosen.amount });
+      }}>
+        {options.map((entry) => <option key={entry.target} value={`add:${entry.target}`}>Add {entry.name} each week</option>)}
+        <option value="same">The same every week</option>
+        <option value="manual">I’ll set each week myself</option>
+      </select>
+      {rule.kind === 'add' && option && (
+        <span className="builds-amount">
+          <span aria-hidden="true">+</span>
+          <input className="short" inputMode="decimal" aria-label={`${workout.name}: ${option.name} added each week, in ${option.unit}`} value={shown} disabled={disabled}
+            onChange={(event) => {
+              setText(event.target.value);
+              const amount = Number(event.target.value.trim().replace(',', '.'));
+              if (event.target.value.trim() && Number.isFinite(amount) && amount > 0) onChange({ kind: 'add', target: option.target, amount: amount * option.scale });
+            }}
+            onBlur={() => setText(null)} />
+          <span className="muted">{option.unit} a week</span>
+        </span>
+      )}
+    </span>
   );
 }

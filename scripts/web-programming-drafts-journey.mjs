@@ -34,7 +34,7 @@ export async function programmingDraftJourney({ page, origin, apiCall, width = 1
   await creation.getByText('Enter between 1 and 52 whole weeks.', { exact: true }).waitFor();
   await weeks.fill('3');
   await next.click();
-  assert.match(await creation.locator('.setup-lane.own').innerText(), /Strength draft/, 'A weekday’s main workout starts in the block.');
+  await creation.getByRole('region', { name: 'Strength draft', exact: true }).waitFor(); // A weekday's main workout starts in the block.
   await next.click();
   await start.waitFor();
   // The step reached is kept with the draft.
