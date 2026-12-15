@@ -160,6 +160,24 @@ describe('one build for the whole program', () => {
     expect(beside.get('easy')).toMatchObject({ start: 1800, finish: 2880 });
   });
 
+  it('counts a run inside a workout that builds a lift', () => {
+    // A lift first and a 30 minute run after it: the workout builds its lift, and its run stays as written.
+    const mixed = workout('mixed', 'Lift and run', [slot({ id: 'squat' }), { ...run('after', [{ kind: 'work', duration_s: 1800 }]), order_index: 1 }]);
+    const rules = sharedRules([row(easy, 1), row(mixed, 1)], { running: { kind: 'time', peak: 4800 }, lifting: 'same' }, true, building);
+    expect(rules.get('easy')).toMatchObject({ start: 1800, finish: 3000 });
+    expect(rules.get('mixed')).toMatchObject({ target: 'reps', start: 8, finish: 8 });
+  });
+
+  it('lets the runs that follow make up a week asked to come down', () => {
+    // Two 30 minute runs, one as written: 48 minutes at the peak leaves 18 for the one that follows.
+    const rows = [row(easy, 1), { ...row(easy, 1, 'same'), workout: { ...easy, id: 'steady' } }];
+    expect(sharedRules(rows, { running: { kind: 'time', peak: 2880 } }, true, building).get('easy')).toMatchObject({ start: 1800, finish: 1080 });
+    // Warm-ups and cool-downs hold too, so the main step comes down by more than the week does.
+    expect(sharedRules([row(tempo, 1)], { running: { ratio: 0.8 } }, true, building).get('tempo')).toMatchObject({ start: 1200, finish: 780 });
+    // A week asked for less than what holds leaves the least a run can be.
+    expect(sharedRules(rows, { running: { kind: 'time', peak: 600 } }, true, building).get('easy')).toMatchObject({ finish: 60 });
+  });
+
   it('never rounds a build into a step down', () => {
     // 500 m is under a quarter mile's step: a fifth more rounds to a quarter mile, which is less than it started.
     const short = workout('short', 'Strides', [run('short-slot', [{ kind: 'work', distance_m: 500 }])]);

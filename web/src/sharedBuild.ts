@@ -71,11 +71,9 @@ function runPart(workout: Workout): RunPart | null {
 }
 
 /** A planned run's steps as written, or null when it has none that read. */
-function runItems(workout: Workout): readonly RunPlanItem[] | null {
-  const slot = buildSlot(workout);
-  if (!slot || slot.exercise_id !== RUN_EXERCISE_ID || !slot.run_steps) return null;
-  const parsed = parseRunSteps(slot.run_steps);
-  return parsed.ok ? parsed.items : null;
+function runItems(slot: { run_steps?: string | null }): readonly RunPlanItem[] | null {
+  const parsed = slot.run_steps ? parseRunSteps(slot.run_steps) : null;
+  return parsed?.ok ? parsed.items : null;
 }
 
 /** What a run comes to, as a week's running counts it: its time when every
@@ -140,31 +138,38 @@ export function sharedRules(rows: readonly SharedRow[], overall: OverallBuild, m
   }
   if (runs.length === 0) return rules;
 
-  // Every run of the program, to add the week up: now and at the peak. A run that follows the program is its
-  // steps as written; one with a target of its own is what its rule makes of it, which can be the other measure.
-  const all = rows.flatMap((row) => { const part = runPart(row.workout); return part ? [{ row, part }] : []; });
-  const ends = all.map(({ row, part }) => {
-    if (row.stance === 'shared') return { row, part, shared: true as const, kind: part.kind, start: part.fixed + part.per * part.value, finish: 0 };
-    const written = runItems(row.workout) ?? [];
-    const own = row.stance === 'own' && row.own.kind === 'to' ? row.own : null;
+  // Every run of the program, to add the week up as the chart does: now and at the peak. A run that follows the
+  // program is its steps as written; one with a target of its own is what its rule makes of it, which can be the
+  // other measure; a run inside a workout that builds a lift stays as written.
+  type End = { row: SharedRow; part: RunPart | null; kind: 'time' | 'distance' | null; start: number; finish: number };
+  const ends = rows.flatMap((row): End[] => {
+    const part = runPart(row.workout);
+    if (part && row.stance === 'shared') return [{ row, part, kind: part.kind, start: part.fixed + part.per * part.value, finish: 0 }];
+    const slot = row.workout.exercises.find((entry) => entry.exercise_id === RUN_EXERCISE_ID);
+    if (!slot) return [];
+    const written = runItems(slot);
+    if (!written) return [{ row, part: null, kind: null, start: 0, finish: 0 }];
+    const own = part && row.stance === 'own' && row.own.kind === 'to' ? row.own : null;
     // A run set week by week holds its start until the member types the weeks, whatever finish it kept.
     const at = (value: number) => (own ? measure(withAmount(written, own.target, value) ?? written) : measure(written));
     const start = at(own ? own.start : 0), finish = at(own ? (own.shape === 'mine' ? own.start : own.finish) : 0);
     const kind = start && finish && start.kind === finish.kind ? start.kind : null;
-    return { row, part, shared: false as const, kind, start: start?.amount ?? 0, finish: finish?.amount ?? 0 };
+    return [{ row, part: null, kind, start: start?.amount ?? 0, finish: finish?.amount ?? 0 }];
   });
   const kind = ends.every((entry) => entry.kind === 'time') ? 'time' : ends.every((entry) => entry.kind === 'distance') ? 'distance' : null;
   const asked = overall.running;
   let share = asked && 'ratio' in asked ? asked.ratio : 1;
+  // A run never shrinks in a program asked to build; in one asked to come down, the runs that follow come down
+  // as far as it takes, since the others hold.
   let floor = Math.min(1, share);
   if (kind) {
     const now = ends.reduce((total, entry) => total + entry.row.days * entry.start, 0);
     const peak = !asked ? now : 'ratio' in asked ? now * asked.ratio : asked.kind === kind ? asked.peak : null;
     const grows = runs.reduce((total, { row, part }) => total + row.days * part.per * part.value, 0);
     if (peak != null && grows > 0) {
-      const held = ends.reduce((total, entry) => total + entry.row.days * (entry.shared ? entry.part.fixed : entry.finish), 0);
+      const held = ends.reduce((total, entry) => total + entry.row.days * (entry.part ? entry.part.fixed : entry.finish), 0);
       share = (peak - held) / grows;
-      floor = Math.min(1, now > 0 ? peak / now : 1);
+      floor = peak >= now ? 1 : 0;
     }
   }
   share = Math.min(MOST, Math.max(floor, share));
