@@ -136,6 +136,24 @@ describe('one build for the whole program', () => {
     expect(sharedRules([row(bare, 1)], { lifting: 'steady' }, true, building).get('bare'))
       .toEqual({ kind: 'to', target: 'reps', start: 8, finish: 8 + building - 1, shape: 'even' });
   });
+  it('counts a run set week by week at the amount it holds', () => {
+    // The tempo run kept a 20 to 30 minute target, then was set week by week: every week is 20 minutes until typed.
+    const mine: ToRule = { kind: 'to', target: 'run_time', start: 1200, finish: 1800, shape: 'mine' };
+    const rules = sharedRules([row(easy, 2), row(tempo, 1, 'own', mine)], { running: { kind: 'time', peak: 8400 } }, true, building);
+    expect(rules.get('tempo')).toEqual(mine);
+    // 8400 less the tempo run's 2100 leaves 3150 for each easy run, 52 or 53 minutes.
+    expect(rules.get('easy')).toMatchObject({ start: 1800, finish: 3180 });
+  });
+
+  it('never rounds a build into a step down', () => {
+    // 500 m is under a quarter mile's step: a fifth more rounds to a quarter mile, which is less than it started.
+    const short = workout('short', 'Strides', [run('short-slot', [{ kind: 'work', distance_m: 500 }])]);
+    expect(sharedRules([row(short, 1)], { running: { ratio: 1.2 } }, true, building).get('short')).toMatchObject({ start: 500, finish: 500 });
+    expect(sharedRules([row(short, 1)], { running: { ratio: 1.6 } }, true, building).get('short')).toMatchObject({ start: 500, finish: 0.5 * MILE });
+    // A week asked to come down still does.
+    expect(sharedRules([row(easy, 2)], { running: { kind: 'time', peak: 3000 } }, true, building).get('easy')).toMatchObject({ start: 1800, finish: 1500 });
+  });
+
   it('reads a week of running as it is typed', () => {
     for (const text of ['2h 20', '2h20', '2:20', '2h 20m', '140', '140 min', ' 2H 20 ']) expect(parseWeekAmount(text, true, true)).toBe(8400);
     expect(parseWeekAmount('2h', true, true)).toBe(7200);

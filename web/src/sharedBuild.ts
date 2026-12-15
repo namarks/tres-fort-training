@@ -132,8 +132,9 @@ export function sharedRules(rows: readonly SharedRow[], overall: OverallBuild, m
   const counted = all.every(({ row, part }) => row.stance !== 'own' || row.own.kind === 'same' || row.own.target === part.target);
   if (kind && counted) {
     const week = (part: RunPart, days: number, value: number) => days * (part.fixed + part.per * value);
+    // A run set week by week holds its start until the member types the weeks, whatever finish it kept.
     const ownAt = (entry: { row: SharedRow; part: RunPart }, end: 'start' | 'finish') =>
-      (entry.row.stance === 'own' && entry.row.own.kind === 'to' ? entry.row.own[end] : entry.part.value);
+      (entry.row.stance === 'own' && entry.row.own.kind === 'to' ? entry.row.own[entry.row.own.shape === 'mine' ? 'start' : end] : entry.part.value);
     const now = all.reduce((total, entry) => total + week(entry.part, entry.row.days, ownAt(entry, 'start')), 0);
     const peak = !asked ? now : 'ratio' in asked ? now * asked.ratio : asked.kind === kind ? asked.peak : null;
     const grows = runs.reduce((total, { row, part }) => total + row.days * part.per * part.value, 0);
@@ -146,7 +147,9 @@ export function sharedRules(rows: readonly SharedRow[], overall: OverallBuild, m
   }
   share = Math.min(MOST, Math.max(floor, share));
   for (const { row, part } of runs) {
-    const finish = share === 1 ? part.value : typed(part.target, part.value * share, miles);
+    // Rounding to what a member would type never turns a build into a step down.
+    const rounded = share === 1 ? part.value : typed(part.target, part.value * share, miles);
+    const finish = share >= 1 ? Math.max(part.value, rounded) : rounded;
     rules.set(row.workout.id, { kind: 'to', target: part.target, start: part.value, finish, shape: 'even' });
   }
   return rules;
