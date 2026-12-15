@@ -240,8 +240,12 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   assert.match(await page.locator('.block-head').innerText(), /for Spring 10k on/);
   assert.equal(await page.getByRole('combobox', { name: 'Easier week', exact: true }).inputValue(), '4');
 
-  // A rule changed on the running block fills the weeks from this one on, and waits for Save changes.
-  await page.getByRole('textbox', { name: /^Strength A: reps added each week/ }).fill('2');
+  // A build changed on the running program fills the weeks from this one on, and waits for Save changes.
+  const liftBuild = page.getByRole('region', { name: 'How it builds', exact: true }).getByRole('region', { name: 'Strength A', exact: true });
+  await liftBuild.getByRole('button', { name: 'Change Strength A', exact: true }).click();
+  await liftBuild.getByRole('textbox', { name: 'Strength A: reps by week 5, in reps', exact: true }).fill(String(bench.target_reps + 6));
+  assert.equal(await page.getByText('Unsaved changes to your program.', { exact: true }).count(), 0, 'A typed build writes nothing until it is filled.');
+  await liftBuild.getByRole('button', { name: 'Fill weeks 1 to 5', exact: true }).click();
   await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor();
   assert.equal((await apiCall('GET', '/api/state')).plan.version, state.plan.version);
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
@@ -249,26 +253,26 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   const changed = meta(await apiCall('GET', '/api/state')).program;
   assert.equal(changed.weeks[1].targets[bench.id].target_reps, bench.target_reps + 2);
   assert.equal(changed.weeks[4].targets[bench.id].target_reps, bench.target_reps + 6);
-  await fits('The Block tab');
+  assert.equal(changed.weeks[3].label, 'Easier week');
+  assert(changed.weeks[3].targets[bench.id].target_reps < bench.target_reps + 4, 'The easier week stays lighter.');
+  await fits('The Training program tab');
 
-  // A small amount rounds to the steps a load moves in, so the weeks alone no
-  // longer say which rule filled them. The choice stays as picked while typed.
+  // What builds can be the load instead. A start and a finish stay as typed while they are typed,
+  // and the weeks between round to the steps a load moves in.
   state = await apiCall('GET', '/api/state');
   await apiCall('PATCH', `/api/workouts/${made.id}/exercises/${bench.id}`, { target_weight: 100, expected_version: state.plan.version });
   await page.reload();
   await page.getByRole('heading', { name: 'Week by week', exact: true }).waitFor();
-  const buildsBy = page.getByRole('combobox', { name: 'Strength A: builds by', exact: true });
-  await buildsBy.selectOption('add:load');
-  const loadAmount = page.getByRole('textbox', { name: /^Strength A: load added each week/ });
-  assert.equal(await loadAmount.inputValue(), '5');
-  await loadAmount.fill('2');
-  assert.equal(await buildsBy.inputValue(), 'add:load', 'A typed amount keeps the rule that was picked.');
-  await loadAmount.pressSequentially('.5');
-  assert.equal(await loadAmount.inputValue(), '2.5');
-  assert.equal(await buildsBy.inputValue(), 'add:load');
-  page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Discard', exact: true }).click();
-  await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
+  await liftBuild.getByRole('button', { name: 'Change Strength A', exact: true }).click();
+  await liftBuild.getByRole('combobox', { name: 'Strength A: what builds', exact: true }).selectOption('load');
+  assert.equal(await liftBuild.getByRole('textbox', { name: 'Strength A: load in week 1, in lb', exact: true }).inputValue(), '100');
+  const loadFinish = liftBuild.getByRole('textbox', { name: 'Strength A: load by week 5, in lb', exact: true });
+  await loadFinish.fill('112');
+  await loadFinish.pressSequentially('.5');
+  assert.equal(await loadFinish.inputValue(), '112.5');
+  assert.match(await liftBuild.getByRole('list', { name: 'Strength A, weeks 1 to 5 as they would be filled', exact: true }).innerText(), /@ 100 lb.*@ 105 lb.*@ 112\.5 lb/s);
+  assert.equal(await page.getByText('Unsaved changes to your program.', { exact: true }).count(), 0);
+  await liftBuild.getByRole('button', { name: 'Done', exact: true }).click();
 
   // The block places its own workouts, so a date's "every week" choice can't take one.
   await page.goto(`${origin}/#plan`);

@@ -35,16 +35,24 @@ export function kindTag(workout: Workout): string {
 }
 
 /** A field that keeps what is typed while it is being typed, and passes on
- * each value that can be used. */
-export function TypedField({ label, shown, commit, disabled, mode = 'decimal' }: {
-  label: string; shown: string; commit: (text: string) => boolean; disabled?: boolean; mode?: 'decimal' | 'numeric' | 'text';
+ * each value that can be used. `lazy` passes a value on once, when the
+ * field is left or Enter is pressed, for a change that builds on the last
+ * one; a value that can't be used then stays in the field, marked. */
+export function TypedField({ label, shown, commit, disabled, mode = 'decimal', lazy = false }: {
+  label: string; shown: string; commit: (text: string) => boolean; disabled?: boolean; mode?: 'decimal' | 'numeric' | 'text'; lazy?: boolean;
 }) {
   const [text, setText] = useState<string | null>(null);
   const [bad, setBad] = useState(false);
+  const settle = () => {
+    if (lazy && text != null && text.trim() !== shown && !commit(text)) { setBad(true); return; }
+    setText(null);
+    setBad(false);
+  };
   return (
     <input className="short" inputMode={mode} aria-label={label} aria-invalid={bad || undefined} value={text ?? shown} disabled={disabled}
-      onChange={(event) => { setText(event.target.value); setBad(!commit(event.target.value)); }}
-      onBlur={() => { setText(null); setBad(false); }} />
+      onChange={(event) => { setText(event.target.value); setBad(lazy ? false : !commit(event.target.value)); }}
+      onKeyDown={lazy ? (event) => { if (event.key === 'Enter') { event.preventDefault(); settle(); } } : undefined}
+      onBlur={settle} />
   );
 }
 
@@ -86,7 +94,7 @@ const unitOf = (option: BuildOption) => (option.counted ? option.name : option.u
 const TARGET_LABELS: Record<string, string> = { reps: 'Reps', load: 'Load', sets: 'Sets', time: 'Time', repeats: 'Repeats', run_time: 'Time', run_distance: 'Distance' };
 
 /** Small bars, one a week, of what a workout builds. */
-function BuildBars({ values, roles }: { values: readonly number[]; roles: readonly WeekRole[] }) {
+export function BuildBars({ values, roles }: { values: readonly number[]; roles: readonly WeekRole[] }) {
   const low = Math.min(...values, 0);
   const span = Math.max(...values) - low || 1;
   return (
@@ -339,10 +347,15 @@ export function BuildStep({ state, accountId, catalog, write, busy, miles, draft
   );
 }
 
-/** One workout's start, finish, aim and shape. */
-function RuleFields({ workout, rule, miles, busy, peak, building, onChange }: {
+/** One workout's start, finish, aim and shape. In a program that is already
+ * running, `from` is the week the rule fills from and `startOf` what that
+ * week asks for, so a different choice of what builds starts from there. */
+export function RuleFields({ workout, rule, miles, busy, peak, building, onChange, from = 0, now = false, startOf }: {
   workout: Workout; rule: ToRule; miles: boolean; busy: boolean; peak: number; building: number; onChange: (rule: ToRule) => void;
+  from?: number; now?: boolean; startOf?: (target: BuildOption['target']) => number | null;
 }) {
+  const first = `week ${from + 1}`;
+  const single = from > 0 && peak <= from;
   const choices = buildChoices(workout, miles);
   const option = choices.find((entry) => entry.target === rule.target) ?? choices[0]!;
   const isRun = option.target === 'repeats' || option.target === 'run_time' || option.target === 'run_distance';
@@ -357,7 +370,9 @@ function RuleFields({ workout, rule, miles, busy, peak, building, onChange }: {
   const choose = (target: string) => {
     const next = choices.find((entry) => entry.target === target);
     if (!next || next.target === rule.target) return;
-    onChange({ ...toRuleFor(workout, next, miles, building), shape: rule.shape, ...(rule.aim ? { aim: rule.aim } : {}) });
+    const fresh = toRuleFor(workout, next, miles, building);
+    const asked = startOf?.(next.target);
+    onChange({ ...(asked == null ? fresh : { ...fresh, start: asked, finish: asked + (fresh.finish - fresh.start) }), shape: rule.shape, ...(rule.aim ? { aim: rule.aim } : {}) });
   };
   // What the run aims for today, until the member says otherwise.
   const held = isRun ? weekAim({ start: '', repeat: false, weeks: [] }, 0, workout) : undefined;
@@ -397,13 +412,13 @@ function RuleFields({ workout, rule, miles, busy, peak, building, onChange }: {
         <span className="build-label">{isRun && option.target !== 'repeats' ? 'Run' : label}</span>
         <span className="build-range">
           <span className="build-end">
-            <span className="kicker">Week 1</span>
+            <span className="kicker">Week {from + 1}{now ? ' · now' : ''}</span>
             <span className="build-input">
-              <TypedField label={`${workout.name}: ${label.toLowerCase()} in week 1, in ${unitOf(option)}`} shown={amountText(option, rule.start)} commit={set('start')} disabled={busy} />
+              <TypedField label={`${workout.name}: ${label.toLowerCase()} in ${first}, in ${unitOf(option)}`} shown={amountText(option, rule.start)} commit={set('start')} disabled={busy} />
               <span className="muted">{unitOf(option)}</span>
             </span>
           </span>
-          {rule.shape !== 'mine' && (
+          {rule.shape !== 'mine' && !single && (
             <>
               <span className="build-arrow" aria-hidden="true">→</span>
               <span className="build-end">
@@ -434,10 +449,10 @@ function RuleFields({ workout, rule, miles, busy, peak, building, onChange }: {
           {aim.type === 'pace' && (
             <span className="build-range">
               <span className="build-input">
-                <TypedField mode="text" label={`${workout.name}: pace in week 1, per ${unit}`} shown={paceText(aim.start, miles)} commit={setPace('start')} disabled={busy} />
+                <TypedField mode="text" label={`${workout.name}: pace in ${first}, per ${unit}`} shown={paceText(aim.start, miles)} commit={setPace('start')} disabled={busy} />
                 <span className="muted">/{unit}</span>
               </span>
-              {rule.shape !== 'mine' && (
+              {rule.shape !== 'mine' && !single && (
                 <>
                   <span className="build-arrow" aria-hidden="true">→</span>
                   <span className="build-input">
@@ -465,11 +480,13 @@ function RuleFields({ workout, rule, miles, busy, peak, building, onChange }: {
       {isRun && aim.type === 'pace' && (
         <p className="muted build-note">The run keeps a small range around each pace, as wide as the one it has now. Easier weeks keep the pace of the week before.</p>
       )}
-      <div className="build-field">
-        <span className="build-label">In between</span>
-        <Segmented label={`${workout.name}: the weeks in between`} value={rule.shape} disabled={busy}
-          onChange={(shape) => onChange({ ...rule, shape })} choices={BUILD_SHAPES.map((entry) => ({ value: entry.shape, label: entry.label }))} />
-      </div>
+      {!single && (
+        <div className="build-field">
+          <span className="build-label">In between</span>
+          <Segmented label={`${workout.name}: the weeks in between`} value={rule.shape} disabled={busy}
+            onChange={(shape) => onChange({ ...rule, shape })} choices={BUILD_SHAPES.map((entry) => ({ value: entry.shape, label: entry.label }))} />
+        </div>
+      )}
     </>
   );
 }

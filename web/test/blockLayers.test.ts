@@ -7,7 +7,10 @@ import {
   blockDays,
   blockWorkouts,
   dayFull,
+  daysFrom,
+  daysIn,
   fullDays,
+  fullFrom,
   daysLabel,
   hasWeekTargets,
   headlineName,
@@ -15,6 +18,7 @@ import {
   newBlockDay,
   newLayeredBlock,
   ownForm,
+  placingFrom,
   placingOn,
   removingFromBlock,
   sortingBlock,
@@ -204,5 +208,21 @@ describe('a block beside the repeating week', () => {
     expect(weekHeadline(long, block, 0, false)).toBe('10.46 km');
     expect(hasWeekTargets(lift)).toBe(true);
     expect(hasWeekTargets(soccer)).toBe(false);
+  });
+
+  it('moves a workout from one week on and leaves the weeks before it', () => {
+    const block = newLayeredBlock(usual, all, { start: '2026-11-16', weeks: 4, repeat: false, picked: ['lift', 'tempo'], added: [] });
+    const moved = placingFrom(block, 2, 'lift', ['mon', 'thu']);
+    expect([0, 1, 2, 3].map(index => daysIn(moved, index, 'lift'))).toEqual([['tue'], ['tue'], ['mon', 'thu'], ['mon', 'thu']]);
+    expect(moved.weeks.map(week => week.week.fri)).toEqual(['tempo', 'tempo', 'tempo', 'tempo']);
+    expect(daysFrom(moved, 2, 'lift')).toEqual({ days: ['mon', 'thu'], varies: false });
+    expect(daysFrom(moved, 1, 'lift')).toEqual({ days: ['mon', 'tue', 'thu'], varies: true });
+    // A day with five workouts in a week still ahead has no room; one in a week already done does not count.
+    const crowd = { ...none, wed: 'a' };
+    const full: ProgramBody = { ...block, weeks: block.weeks.map((week, index) => index === 0 ? { week: { ...week.week, ...crowd }, extras: { wed: ['b', 'c', 'd', 'e'] } } : week) };
+    expect(fullFrom(full, 0, 'lift')).toEqual(['wed']);
+    expect(fullFrom(full, 1, 'lift')).toEqual([]);
+    const squeezed = placingFrom(full, 0, 'lift', ['tue', 'wed']);
+    expect([daysIn(squeezed, 0, 'lift'), daysIn(squeezed, 1, 'lift')]).toEqual([['tue'], ['tue', 'wed']]);
   });
 });

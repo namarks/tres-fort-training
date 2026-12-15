@@ -45,8 +45,9 @@ export async function liftingPrescriptionJourney({ page, origin, apiCall }) {
   await openBlock();
   await page.getByRole('button', { name: 'Change the setup', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Reviewed strength block');
-  // A week's target opens that workout's numbers week by week.
-  await page.getByRole('button', { name: /^Upper body, week 1:/ }).click();
+  // A workout's week on the calendar opens that week, and from it each exercise's numbers week by week.
+  await page.getByRole('button', { name: /^Upper body, week 1, Monday:/ }).click();
+  await page.getByRole('region', { name: 'Upper body, week 1', exact: true }).getByRole('button', { name: 'Set each exercise, week by week', exact: true }).click();
   const weeklyLoad = page.getByRole('textbox', { name: 'Week 1 Load', exact: true });
   await weeklyLoad.fill('145.');
   const weeklySets = page.getByRole('textbox', { name: 'Week 1 Sets', exact: true });

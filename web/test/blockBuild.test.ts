@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  amountText, applyingBuild, buildChoices, buildLabel, buildOptions, buildValue, defaultBuild, detectedBuild, EASY_LABEL, EVENT_LABEL,
-  labelingEasyWeeks, labelingEventWeek, paceMiddle, paceTarget, parseAmount, peakWeek, previewing, settingBuildValue, settingWeekPace, setupRule,
-  toValues, usableBuild, weekAim, weekRoles, weeksToEvent,
+  amountText, applyingBuild, backToBuild, buildChoices, buildingOnFrom, buildOptions, buildValue, defaultBuild, EASY_LABEL, EVENT_LABEL,
+  labelingEasyWeeks, labelingEventWeek, paceMiddle, paceTarget, parseAmount, peakWeek, previewing, readBuild, refilling, savedEasy, savedRoles,
+  settingBuildValue, settingWeekPace, setupRule, toValues, usableBuild, weekAim, weekRoles, weeksToEvent,
   type BuildRule, type ToRule,
 } from '../src/blockBuild';
 import { weekHeadline, weekRunning } from '../src/blockLayers';
@@ -54,8 +54,6 @@ describe('how a block workout builds', () => {
     expect(buildOptions(soccer, true)).toEqual([]);
     expect(defaultBuild(lift, true)).toEqual(add('reps', 1));
     expect(defaultBuild(soccer, true)).toEqual({ kind: 'same' });
-    expect(buildLabel(add('reps', 2), buildOptions(lift, true))).toBe('+ 2 reps a week');
-    expect(buildLabel(add('run_time', 120), buildOptions(tempo, true))).toBe('+ 2 min a week');
   });
 
   it('falls back to the same every week when a rule no longer fits the workout', () => {
@@ -83,39 +81,10 @@ describe('how a block workout builds', () => {
     expect(typeof steps === 'string' ? JSON.parse(steps) : steps).toEqual([{ kind: 'warmup', duration_s: 600 }, { kind: 'work', duration_s: 1440 }, { kind: 'cooldown', duration_s: 300 }]);
   });
 
-  it('reads each rule back from the weeks it wrote', () => {
-    const options = { easyEvery: 4 as const, miles: true };
-    const rules: Array<[Workout, BuildRule]> = [
-      [lift, add('reps', 1)], [intervals, add('repeats', 1)], [tempo, add('run_time', 120)], [long, add('run_distance', MILE / 2)],
-    ];
-    let program = block(6);
-    for (const [entry, rule] of rules) program = applyingBuild(program, entry, rule, options);
-    for (const [entry, rule] of rules) {
-      const detected = detectedBuild(program, entry, true);
-      expect(detected.easyEvery).toBe(4);
-      expect(detected.rule.kind).toBe('add');
-      if (detected.rule.kind === 'add' && rule.kind === 'add') {
-        expect(detected.rule.target).toBe(rule.target);
-        expect(detected.rule.amount).toBeCloseTo(rule.amount, 6);
-      }
-    }
-    expect(detectedBuild(block(6), lift, true).rule).toEqual({ kind: 'same' });
-    // A block too short for an easier week reads as having none.
-    expect(detectedBuild(applyingBuild(block(3), lift, add('load', 5), { easyEvery: 4, miles: true }), lift, true))
-      .toMatchObject({ rule: add('load', 5), easyEvery: null });
-  });
-
-  it('calls weeks set by hand the member’s own', () => {
-    const byHand = applyingBuild(block(6), lift, add('reps', 1), { easyEvery: null, miles: true });
-    byHand.weeks[4] = { ...byHand.weeks[4]!, targets: { ...byHand.weeks[4]!.targets, swing: { target_reps: 20 } } };
-    expect(detectedBuild(byHand, lift, true).rule).toEqual({ kind: 'manual' });
-  });
-
   it('changes a running block from this week on and leaves earlier weeks alone', () => {
     const started = applyingBuild(block(6), lift, add('reps', 1), { easyEvery: null, miles: true });
     const changed = applyingBuild(started, lift, add('reps', 2), { easyEvery: null, from: 2, miles: true });
     expect(headlines(changed, lift)).toEqual(['3 × 8 @ 53 lb', '3 × 9 @ 53 lb', '3 × 10 @ 53 lb', '3 × 12 @ 53 lb', '3 × 14 @ 53 lb', '3 × 16 @ 53 lb']);
-    expect(detectedBuild(changed, lift, true, 2)).toMatchObject({ rule: add('reps', 2), from: 2 });
     const flat = applyingBuild(started, lift, { kind: 'same' }, { easyEvery: null, from: 2, miles: true });
     expect(headlines(flat, lift).slice(2)).toEqual(Array(4).fill('3 × 10 @ 53 lb'));
     expect(applyingBuild(started, lift, { kind: 'manual' }, { easyEvery: 4, miles: true })).toBe(started);
@@ -157,7 +126,6 @@ describe('how a block workout builds', () => {
     const pull = workout('pull', 'Pull-ups', [slot({ id: 'pull-slot', exercise_id: 'ex_pullup', exercise_name: 'Pull-Up', exercise_modality: 'bw', target_weight: -40 })]);
     const program = applyingBuild({ ...block(6), workout_ids: ['pull'] }, pull, add('load', 5), { easyEvery: 4, miles: true });
     expect(program.weeks.map((week) => week.targets?.['pull-slot']?.target_weight ?? -40)).toEqual([-40, -35, -30, -35, -25, -20]);
-    expect(detectedBuild(program, pull, true)).toMatchObject({ rule: add('load', 5), easyEvery: 4 });
     // Past bodyweight it becomes added load.
     const far = applyingBuild({ ...block(4), workout_ids: ['pull'] }, { ...pull, exercises: [{ ...pull.exercises[0]!, target_weight: -5 }] }, add('load', 5), { easyEvery: null, miles: true });
     expect(far.weeks.map((week) => week.targets?.['pull-slot']?.target_weight ?? -5)).toEqual([-5, 0, 5, 10]);
@@ -175,7 +143,8 @@ describe('how a block workout builds', () => {
     // 5 lb is about 2.3 kg, on the 2.5 kg steps a kilogram load moves in: never 5 kg a week.
     expect(loads('squat', 50)).toEqual([50, 52.5, 55, 57.5]);
     expect(program.weeks.every((week) => week.targets?.squat?.target_weight_unit === undefined)).toBe(true);
-    expect(detectedBuild(program, mixed, true)).toMatchObject({ rule: add('load', 5) });
+    // Read back, the weeks are one build from the first week's load to the last's.
+    expect(readBuild(program, mixed, true)).toMatchObject({ rule: { kind: 'to', target: 'load', start: 100, finish: 115, shape: 'even' }, apart: [], follows: true });
   });
 
   describe('from a start to a finish', () => {
@@ -330,6 +299,121 @@ describe('how a block workout builds', () => {
       const seconds = { target: 'time' as const, name: 'seconds', unit: 'sec', scale: 1, amount: 5, counted: false };
       expect(parseAmount(seconds, '12.5')).toBe(13);
       expect(parseAmount(seconds, '0.4')).toBeNull();
+    });
+
+    describe('read back from a saved program', () => {
+      const named = (program: ProgramBody) => labelingEventWeek(labelingEasyWeeks(program, 4), true);
+      const tempoRule = to('run_time', 1200, 1800, { aim: { type: 'pace', start: perMile('7:50'), finish: perMile('7:20') } });
+      const saved = () => {
+        let program = named(block(8));
+        program = applyingBuild(program, tempo, tempoRule, eight);
+        program = applyingBuild(program, lift, to('reps', 8, 12), eight);
+        return program;
+      };
+
+      it('names the weeks from their labels', () => {
+        expect(savedRoles(saved())).toEqual(weekRoles(8, 4, true));
+        expect(savedRoles(block(3))).toEqual(['build', 'build', 'build']);
+        expect(savedEasy(saved())).toBe(4);
+        expect(savedEasy(block(8))).toBeNull();
+        expect(savedEasy(labelingEasyWeeks(block(10), 5))).toBe(5);
+        // Only the weeks still ahead count, so a program past its last easier week reads as none.
+        expect(savedEasy(saved(), 3)).toBeNull();
+        expect(savedEasy(labelingEasyWeeks(block(12), 4), 5)).toBe(4);
+      });
+
+      it('reads each workout as this week to the peak week, with the shape that filled it', () => {
+        const program = saved();
+        const read = readBuild(program, tempo, true)!;
+        expect(read).toMatchObject({ from: 0, peak: 6, apart: [], follows: true });
+        expect(read.rule).toMatchObject({ kind: 'to', target: 'run_time', start: 1200, finish: 1800, shape: 'even' });
+        expect(read.rule.aim?.type === 'pace' && [paceText(read.rule.aim.start, true), paceText(read.rule.aim.finish, true)]).toEqual(['7:50', '7:20']);
+        expect(readBuild(program, lift, true)).toMatchObject({ rule: to('reps', 8, 12), peak: 6, apart: [] });
+        // In week 3 the start is what week 3 asks for, and nothing stands apart.
+        const later = readBuild(program, tempo, true, 2)!;
+        expect(later).toMatchObject({ from: 2, peak: 6, apart: [], follows: true });
+        expect(later.rule).toMatchObject({ start: 1440, finish: 1800 });
+        expect(later.rule.aim?.type === 'pace' && paceText(later.rule.aim.start, true)).toBe('7:40');
+        // Held, then stepped up reads as that.
+        const held = applyingBuild(named(block(8)), tempo, { ...tempoRule, shape: 'hold' }, eight);
+        expect(readBuild(held, tempo, true)).toMatchObject({ rule: { shape: 'hold' }, apart: [] });
+        expect(readBuild(held, tempo, true, 4)).toMatchObject({ rule: { shape: 'hold', start: buildValue(held, 4, tempo, 'run_time') }, apart: [] });
+        // Nothing to build reads as nothing; a level workout as level.
+        expect(readBuild(program, soccer, true)).toBeNull();
+        expect(readBuild(program, intervals, true)).toMatchObject({ rule: { target: 'repeats', start: 4, finish: 4, aim: { type: 'none' } }, apart: [] });
+        expect(readBuild(program, long, true)).toMatchObject({ rule: { target: 'run_distance' }, apart: [] });
+        // A run a week switched to distance is read by distance.
+        const byDistance = applyingBuild(named(block(8)), tempo, to('run_distance', 3 * MILE, 5 * MILE), eight);
+        expect(readBuild(byDistance, tempo, true)).toMatchObject({ rule: { target: 'run_distance', start: 3 * MILE, finish: 5 * MILE }, apart: [] });
+        expect(readBuild(byDistance, tempo, true, 2)).toMatchObject({ apart: [] });
+      });
+
+      it('marks the weeks set apart, and stops calling it a build when most are', () => {
+        const one = settingBuildValue(saved(), tempo, 'run_time', 4, 2400);
+        expect(readBuild(one, tempo, true)).toMatchObject({ rule: { start: 1200, finish: 1800 }, apart: [4], follows: true });
+        // This week changed by hand is where the row now starts.
+        expect(readBuild(one, tempo, true, 4)).toMatchObject({ rule: { start: 2400, finish: 1800 }, apart: [4], follows: true });
+        // A pace a few seconds off the line is set apart too; a wider range around the same pace is not.
+        const faster = settingWeekPace(saved(), tempo, 2, perMile('7:33'));
+        expect(readBuild(faster, tempo, true)!.apart).toEqual([2]);
+        let wavy = saved();
+        for (const [index, seconds] of [[1, 900], [2, 2100], [4, 1000], [5, 2500]] as const) wavy = settingBuildValue(wavy, tempo, 'run_time', index, seconds);
+        const read = readBuild(wavy, tempo, true)!;
+        expect(read.follows).toBe(false);
+        expect(read.rule).toMatchObject({ start: 1200, finish: 1800 });
+        // The last week alone has nothing to follow.
+        expect(readBuild(wavy, tempo, true, 7)).toMatchObject({ from: 7, peak: 7, apart: [], follows: true });
+        // A week set apart goes back to what the build fills it with; nothing else moves.
+        const days = { ...one, weeks: one.weeks.map((week, index) => (index === 4 ? { ...week, week: { ...week.week, sat: 'tempo' }, label: 'Camp' } : week)) };
+        const back = backToBuild(days, tempo, true, 0, 4);
+        expect(headlines(back, tempo)).toEqual(headlines(saved(), tempo));
+        expect(back.weeks[4]).toMatchObject({ week: { sat: 'tempo' }, label: 'Camp' });
+        expect(headlines(back, lift)).toEqual(headlines(saved(), lift));
+        expect(backToBuild(days, tempo, true, 0, 5)).toBe(days);
+      });
+
+      it('refills from this week on, keeps the weeks before, and reads the same back in the weeks after', () => {
+        const program = saved();
+        const longer = to('run_time', 1500, 2400, { aim: { type: 'pace', start: perMile('7:45'), finish: perMile('7:00') } });
+        const refilled = refilling(program, tempo, longer, 2, true);
+        expect(headlines(refilled, tempo)).toEqual(['20 min', '22 min', '25 min', '20 min', '30 min', '35 min', '40 min', '24 min']);
+        expect(paces(refilled, tempo)).toEqual(['7:50', '7:45', '7:45', '7:45', '7:30', '7:15', '7:00', '7:00']);
+        expect(refilled.weeks.slice(0, 2)).toEqual(program.weeks.slice(0, 2));
+        // The other workouts and every week's days and label are as they were.
+        expect(headlines(refilled, lift)).toEqual(headlines(program, lift));
+        expect(refilled.weeks.map((week) => [week.week, week.label])).toEqual(program.weeks.map((week) => [week.week, week.label]));
+        // Read in the week it was refilled, and in each week after, nothing stands apart.
+        for (const week of [2, 3, 4, 5, 6]) expect(readBuild(refilled, tempo, true, week)).toMatchObject({ apart: [], follows: true });
+        expect(readBuild(refilled, tempo, true, 2)!.rule).toMatchObject({ start: 1500, finish: 2400 });
+        // Refilled with what was read, a program stays as it is.
+        const read = readBuild(program, lift, true, 2)!;
+        expect(refilling(program, lift, read.rule, 2, true, read)).toBe(program);
+        // Only what was changed is refilled: a new pace leaves each week's minutes, a new length each week's pace.
+        const tempoRead = readBuild(program, tempo, true, 1)!;
+        const aim = tempoRead.rule.aim as Extract<ToRule['aim'], { type: 'pace' }>;
+        const quicker = refilling(program, tempo, { ...tempoRead.rule, aim: { ...aim, finish: perMile('7:00') } }, 1, true, tempoRead);
+        expect(headlines(quicker, tempo)).toEqual(headlines(program, tempo));
+        expect(paces(quicker, tempo)).toEqual(['7:50', '7:45', '7:35', '7:35', '7:20', '7:10', '7:00', '7:00']);
+        const further = refilling(program, tempo, { ...tempoRead.rule, finish: 2400 }, 1, true, tempoRead);
+        expect(paces(further, tempo)).toEqual(paces(program, tempo));
+        expect(headlines(further, tempo)).toEqual(['20 min', '22 min', '27 min', '22 min', '31 min', '36 min', '40 min', '24 min']);
+        // A lift's first exercise takes the start as typed in a later week, and the others move with it.
+        const heavier = refilling(program, lift, to('load', 60, 70), 4, true);
+        expect(heavier.weeks.map((week) => week.targets?.swing?.target_weight ?? 53)).toEqual([53, 53, 53, 53, 60, 65, 70, 40]);
+        expect(heavier.weeks[4]!.targets).toMatchObject({ swing: { target_weight: 60 }, deadlift: { target_weight: 75 } });
+      });
+
+      it('builds the later weeks on from one changed by hand, up to the same finish', () => {
+        let program = settingBuildValue(saved(), tempo, 'run_time', 2, 1620);
+        program = settingWeekPace(program, tempo, 2, perMile('7:35'));
+        const onward = buildingOnFrom(program, tempo, 2, true);
+        expect(headlines(onward, tempo)).toEqual(['20 min', '22 min', '27 min', '22 min', '28 min', '29 min', '30 min', '18 min']);
+        expect(paces(onward, tempo)).toEqual(['7:50', '7:45', '7:35', '7:35', '7:30', '7:25', '7:20', '7:20']);
+        expect(readBuild(onward, tempo, true, 2)).toMatchObject({ apart: [] });
+        // The last week has no weeks after it.
+        expect(buildingOnFrom(program, tempo, 7, true)).toEqual(program);
+        expect(buildingOnFrom(program, soccer, 2, true)).toBe(program);
+      });
     });
 
     it('names the event week and adds up a week’s running', () => {

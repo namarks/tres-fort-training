@@ -11,7 +11,7 @@ import { CoachDraft } from './CoachHandoff';
 import { clockText } from './coachPrompt';
 import { DISCIPLINES, DISTANCE_PRESETS, draftKind, eventDraft, eventFromDraft, eventOf, planBlocks, type EventDraft } from './event';
 import { WEEKDAY_LABELS } from './model';
-import { ProgramCalendar } from './ProgramCalendar';
+import { ProgramCalendar, setupEditing } from './ProgramCalendar';
 import {
   isNewBlockDraft, NEW_BLOCK_DOCUMENT, newBlockDraft, setupBlockRequest, setupRows, setupRules, setupWeeks, validBlockWeeks, type NewBlockDraft,
 } from './programmingDrafts';
@@ -330,9 +330,10 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
             <p className="setup-lead">This is the whole program. Select any workout to change that week, or go back to change how it builds.</p>
             {!body ? <p role="alert" className="problem">{stepOneProblem ?? stepTwoProblem ?? 'Go back and finish the earlier steps.'}</p> : (
               <>
-                <ProgramCalendar body={body} usual={week} live={live} rules={setupRules(draft, live, miles)} edits={draft.edits ?? []}
+                <ProgramCalendar body={body} usual={week} live={live}
+                  editing={setupEditing(setupRules(draft, live, miles), draft.edits ?? [], (edits) => change({ edits }))}
                   event={draft.purpose === 'event' ? { name: event.name.trim(), date: event.date, goal: event.goal.trim() } : null}
-                  miles={miles} busy={busy} onEdits={(edits) => change({ edits })} />
+                  miles={miles} busy={busy} />
                 <p className="fine muted">
                   Starts {shortDate(draft.start)}{weeks != null ? ` and ends ${shortDate(addDays(draft.start, weeks * 7 - 1))}` : ''}.
                   {besideIds.length > 0 ? ` ${listed(besideIds.map(nameOf))} ${besideIds.length === 1 ? 'carries' : 'carry'} on every week.` : ''}
