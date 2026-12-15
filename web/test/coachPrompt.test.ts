@@ -67,7 +67,8 @@ describe('the prompt for a program still being set up', () => {
     // Kilometers, a workout held level, one the member sets week by week, and one with no days yet.
     const metric = draftPrompt(draft({ rows: [{ id: 'run', days: [] }, { id: 'w1', days: ['fri'] }],
       builds: { run: { kind: 'to', target: 'run_time', start: 1800, finish: 1800, shape: 'even' }, w1: { kind: 'to', target: 'reps', start: 8, finish: 12, shape: 'mine' } } }), all, false, '')!;
-    expect(metric).toContain('- Easy run, no days picked yet: the same every week.');
+    expect(metric).toContain('- Easy run, no days picked yet: 30 min every week.');
+    expect(metric).toMatch(/- KB Strength A, Fri: 3 × 8 .* in week 1\. I have not set the other weeks\./);
     const level = draftPrompt(draft({ builds: { run: { kind: 'to', target: 'run_time', start: 1800, finish: 1800, shape: 'even' }, w1: { kind: 'to', target: 'reps', start: 8, finish: 12, shape: 'mine' } } }), all, false, '')!;
     expect(level).toContain('- Easy run, Mon and Wed: 30 min every week.');
     expect(level).toMatch(/- KB Strength A, Fri: 3 × 8 .* in week 1\. I have not set the other weeks\./);
@@ -84,6 +85,31 @@ describe('the prompt for a program still being set up', () => {
     const text = draftPrompt(changed, all, true, '')!;
     expect(text).toMatch(/I changed some weeks by hand\. Week by week: W1 30 min at 9:15 \/mi; W2 .*; W3 40 min at .*; W8 /);
     expect(text.match(/I changed some weeks by hand/g)).toHaveLength(1);
+  });
+
+  it('says the days of a week moved or taken off by hand', () => {
+    const moved = draft({ edits: [{ kind: 'days', workout: 'run', week: 2, days: ['mon', 'thu'] }, { kind: 'days', workout: 'run', week: 4, days: [] },
+      { kind: 'days', workout: 'w1', week: 1, days: ['sat'] }] });
+    const text = draftPrompt(moved, all, true, '')!;
+    expect(text).toMatch(/- Easy run, Mon and Wed: .*\n  I changed some weeks by hand\. Week by week: W1 30 min at 9:15 \/mi; W2 33 min at [^;]*; W3 on Mon and Thu, 36 min at [^;]*; W4 [^;]*; W5 not on; W6 /);
+    expect(text).toMatch(/- KB Strength A, Fri: .*\n  I changed some weeks by hand\. Week by week: W1 3 × 8 [^;]*; W2 on Sat, 3 × 9 [^;]*; W3 3 × 10 /);
+  });
+
+  it('keeps how each workout builds while another has no days yet', () => {
+    const open = draft({ rows: [{ id: 'run', days: [] }, { id: 'w1', days: ['fri'] }],
+      edits: [{ kind: 'value', workout: 'w1', week: 1, target: 'reps', amount: 10, onward: false }, { kind: 'value', workout: 'run', week: 2, target: 'run_time', amount: 2400, onward: false }] });
+    expect(setupBlockRequest(open, all, true)).toBeNull();
+    const text = draftPrompt(open, all, true, '')!;
+    // The run can't be placed yet, but its start, finish and pace are still said.
+    expect(text).toContain('- Easy run, no days picked yet: 30 min at 9:15 /mi in week 1, building to 45 min at 8:45 /mi by week 7.');
+    expect(text).toContain('  I changed some of its weeks by hand too. They are not listed here, so ask me for them.');
+    // The lift keeps its build and its week changed by hand.
+    expect(text).toMatch(/- KB Strength A, Fri: 3 × 8 .* in week 1, building to 3 × 12 .* by week 7\.\n  I changed some weeks by hand\. Week by week: W1 3 × 8 [^;]*; W2 3 × 10 /);
+    expect(text).toContain('- An easier week every 4th week');
+    // With no workout placed at all, each still reads from its own rule.
+    const none = draftPrompt(draft({ rows: [{ id: 'run', days: [] }, { id: 'w1', days: [] }] }), all, true, '')!;
+    expect(none).toContain('- Easy run, no days picked yet: 30 min at 9:15 /mi in week 1, building to 45 min at 8:45 /mi by week 7.');
+    expect(none).toMatch(/- KB Strength A, no days picked yet: 3 × 8 .* in week 1, building to 3 × 12 /);
   });
 
   it('keeps the member’s words and when they copied with the draft, checked like the rest of it', () => {

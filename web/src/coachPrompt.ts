@@ -1,8 +1,8 @@
 import { addDays } from '../../src/calendarProjection';
 import { dayEntries } from '../../src/programLayers';
 import { WEEKDAYS, type Weekday } from '../../src/types';
-import { climbs, EASY_PERCENT, EVENT_PERCENT, EASY_LABEL, EVENT_LABEL, paceMiddle, weekAim } from './blockBuild';
-import { blockDays, blockWorkouts, weekHeadline } from './blockLayers';
+import { climbs, EASY_PERCENT, EVENT_PERCENT, EASY_LABEL, EVENT_LABEL, paceMiddle, previewing, weekAim } from './blockBuild';
+import { blockDays, blockWorkouts, daysIn, weekHeadline } from './blockLayers';
 import { shortDate, type ProgramBody } from './blocks';
 import { WEEKDAY_LABELS, type Workout } from './model';
 import {
@@ -60,8 +60,13 @@ export function draftPrompt(draft: NewBlockDraft, live: readonly Workout[], mile
 
   const rows = setupRows(draft, live);
   const rules = setupRules(draft, live, miles);
-  const body = setupBlockRequest(draft, live, miles);
+  // The program as it would be saved, hand changes included. While a
+  // workout still has no days it is the program without that workout.
+  const placed = rows.filter((row) => row.days.length > 0);
+  const body = setupBlockRequest(draft, live, miles)
+    ?? (placed.length > 0 && placed.length < rows.length ? setupBlockRequest({ ...draft, rows: placed }, live, miles) : null);
   const peak = setupPeak(draft, weeks);
+  const options = { easyEvery: setupEasy(draft, weeks), eventWeek: setupEventWeek(draft, weeks), miles };
   const known = (id: string) => live.find((workout) => workout.id === id);
   if (rows.length === 0) {
     lines.push('', 'I have not put any workouts in the program yet. Pick from the workouts in my plan, and ask me before you add a new one.');
@@ -73,23 +78,35 @@ export function draftPrompt(draft: NewBlockDraft, live: readonly Workout[], mile
       if (!workout || !rule) continue;
       const days = row.days.length > 0 ? dayList(row.days) : 'no days picked yet';
       const changed = (draft.edits ?? []).some((edit) => edit.workout === row.id);
+      // A workout the program can't hold yet still says how it builds, from its own rule.
+      const inBody = !!body?.workout_ids?.includes(row.id);
+      const program = inBody ? body! : previewing(workout, rule, weeks, options);
       let text: string;
-      if (!body || rule.kind === 'same') text = 'the same every week';
-      else if (rule.shape === 'mine') text = `${weekLine(workout, body, 0, miles)} in week 1. I have not set the other weeks`;
-      else if (!climbs(rule)) text = `${weekLine(workout, body, 0, miles)} every week`;
+      if (rule.kind === 'same') text = 'the same every week';
+      else if (rule.shape === 'mine') text = `${weekLine(workout, program, 0, miles)} in week 1. I have not set the other weeks`;
+      else if (!climbs(rule)) text = `${weekLine(workout, program, 0, miles)} every week`;
       else {
         building = true;
-        text = `${weekLine(workout, body, 0, miles)} in week 1, building to ${weekLine(workout, body, peak, miles)} by week ${peak + 1}${rule.shape === 'hold' ? ', holding each amount for a while before stepping up' : ''}`;
+        text = `${weekLine(workout, program, 0, miles)} in week 1, building to ${weekLine(workout, program, peak, miles)} by week ${peak + 1}${rule.shape === 'hold' ? ', holding each amount for a while before stepping up' : ''}`;
       }
       lines.push(`- ${workout.name}, ${days}: ${text}.`);
-      if (body && changed) {
-        lines.push(`  I changed some weeks by hand. Week by week: ${body.weeks.map((_, index) => `W${index + 1} ${weekLine(workout, body, index, miles) || 'not on'}`).join('; ')}.`);
+      if (changed && inBody) {
+        // A week changed by hand can hold other days, or none, as well as other numbers.
+        const week = (index: number) => {
+          const on = daysIn(program, index, row.id);
+          if (on.length === 0) return 'not on';
+          const moved = on.join() !== row.days.join() ? `on ${dayList(on)}` : '';
+          return [moved, weekLine(workout, program, index, miles)].filter(Boolean).join(', ') || 'as usual';
+        };
+        lines.push(`  I changed some weeks by hand. Week by week: ${program.weeks.map((_, index) => `W${index + 1} ${week(index)}`).join('; ')}.`);
+      } else if (changed) {
+        lines.push('  I changed some of its weeks by hand too. They are not listed here, so ask me for them.');
       }
     }
     if (building) {
-      const easy = setupEasy(draft, weeks);
+      const easy = options.easyEvery;
       const light = [easy ? `An easier week every ${easy === 3 ? '3rd' : `${easy}th`} week, about ${EASY_PERCENT}% of the week before.` : 'No easier weeks.',
-        setupEventWeek(draft, weeks) ? `The week of the event is lighter, about ${EVENT_PERCENT}% of the peak.` : ''].filter(Boolean);
+        options.eventWeek ? `The week of the event is lighter, about ${EVENT_PERCENT}% of the peak.` : ''].filter(Boolean);
       lines.push(`- ${light.join(' ')}`);
     }
   }
