@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // A training block beside the repeating week (docs/plans/web-app P2): the
 // Block tab starts one in three steps and a single plan version, fills its
-// weeks from each workout's rule, shapes its days and weeks without touching
+// weeks from each workout's start and finish, shapes its days and weeks without touching
 // what repeats every week, and ends it with one week carried on.
 export async function blockBesideWeekJourney({ page, origin, apiCall, width = 1280 }) {
   await page.setViewportSize({ width, height: 1000 });
@@ -45,30 +45,66 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
   await creation.getByRole('spinbutton', { name: 'Weeks', exact: true }).fill('3');
   await fits('Step 1 of the block setup');
   await creation.getByRole('button', { name: 'Continue', exact: true }).click();
-  // Step 2: one week. Main workouts start in the block; what sits beside them stays every week.
-  await creation.getByRole('heading', { name: 'Which workouts will change?', exact: true }).waitFor();
-  const own = creation.locator('.setup-lane.own'), besideLane = creation.locator('.setup-lane.beside');
-  assert.match(await own.innerText(), /Strength A/);
-  assert.match(await own.innerText(), /Tempo run/);
-  assert.doesNotMatch(await own.innerText(), /Evening core/);
-  assert.match(await besideLane.innerText(), /Evening core/);
-  // A workout is added to a block day by type, without leaving the setup.
-  await creation.getByRole('button', { name: 'Add to the program on Saturday', exact: true }).click();
-  const adding = creation.getByRole('region', { name: 'Add to the program on Saturdays', exact: true });
-  await adding.getByRole('button', { name: 'Other', exact: true }).click();
+  // Step 2: what the program builds. Main workouts start in it; what sits beside them stays every week.
+  await creation.getByRole('heading', { name: 'What will you build?', exact: true }).waitFor();
+  const liftRow = creation.getByRole('region', { name: 'Strength A', exact: true });
+  const runRow = creation.getByRole('region', { name: 'Tempo run', exact: true });
+  const besideRow = creation.getByRole('region', { name: 'Stays the same every week', exact: true });
+  const benchSlot = strength.exercises[0], baseReps = benchSlot.target_reps;
+  // A row says where the workout starts and where it gets to, before anything is opened.
+  assert.match(await liftRow.innerText(), new RegExp(`${baseReps}.*→.*${baseReps + 2}`, 's'));
+  assert.match(await runRow.innerText(), /20 min → 2\d min/);
+  assert.equal(await creation.getByRole('region', { name: 'Evening core', exact: true }).count(), 0);
+  assert.match(await besideRow.innerText(), /Evening core/);
+  // The run is set to stay level: its start and finish are typed, not picked from a rule.
+  await runRow.getByRole('button', { name: 'Change Tempo run', exact: true }).click();
+  assert.equal(await runRow.getByRole('textbox', { name: 'Tempo run: time in week 1, in min', exact: true }).inputValue(), '20');
+  await runRow.getByRole('textbox', { name: 'Tempo run: time by week 3, in min', exact: true }).fill('26');
+  assert.match(await runRow.getByRole('list', { name: 'Tempo run, week by week', exact: true }).innerText(), /20 min.*23 min.*26 min/s);
+  // A pace moves from a start to a finish with the weeks.
+  await runRow.getByRole('group', { name: 'Tempo run: aim for', exact: true }).getByRole('button', { name: 'Pace', exact: true }).click();
+  await runRow.getByRole('textbox', { name: /^Tempo run: pace in week 1, per / }).fill('8:00');
+  await runRow.getByRole('textbox', { name: /^Tempo run: pace by week 3, per / }).fill('7:40');
+  assert.match(await runRow.getByRole('list', { name: 'Tempo run, week by week', exact: true }).innerText(), /8:00.*7:50.*7:40/s);
+  await runRow.getByRole('group', { name: 'Tempo run: aim for', exact: true }).getByRole('button', { name: 'No target', exact: true }).click();
+  await runRow.getByRole('textbox', { name: 'Tempo run: time by week 3, in min', exact: true }).fill('20');
+  await runRow.getByRole('button', { name: 'Done', exact: true }).click();
+  assert.match(await runRow.innerText(), /20 min every week/);
+  // A workout is added to the program by type, without leaving the setup, and then given its days.
+  await creation.getByRole('group', { name: 'Add to the program', exact: true }).getByRole('button', { name: 'Other', exact: true }).click();
+  const adding = creation.getByRole('region', { name: 'Add to the program', exact: true });
   await adding.getByRole('textbox', { name: 'What is it?', exact: true }).fill('Hill walk');
-  await adding.getByRole('button', { name: 'Add to Saturday', exact: true }).click();
-  await own.getByText('Hill walk', { exact: true }).waitFor();
+  await adding.getByRole('button', { name: 'Add to the program', exact: true }).click();
+  const walkRow = creation.getByRole('region', { name: 'Hill walk', exact: true });
+  await walkRow.waitFor();
   state = await apiCall('GET', '/api/state');
   const walk = state.plan.workouts.find(workout => workout.name === 'Hill walk');
   assert(walk && walk.exercises.length === 0, 'The new activity is saved as a workout.');
   assert.equal(meta(state).program, undefined, 'Adding to the setup does not start the block.');
   await creation.getByRole('button', { name: 'Continue', exact: true }).click();
-  // Step 3: how each workout builds. The lift adds a rep a week; the run is kept the same.
-  await creation.getByRole('heading', { name: 'How should it build?', exact: true }).waitFor();
-  assert.equal(await creation.getByRole('combobox', { name: 'Strength A: builds by', exact: true }).inputValue(), 'add:reps');
-  await creation.getByRole('combobox', { name: 'Tempo run: builds by', exact: true }).selectOption('same');
-  assert.match(await creation.locator('.build-table').innerText(), /Hill walk/);
+  await creation.getByText('Pick at least one day for Hill walk.', { exact: true }).waitFor();
+  await walkRow.getByRole('group', { name: 'Hill walk: days in the program', exact: true }).getByRole('button', { name: 'Saturday', exact: true }).click();
+  await walkRow.getByRole('button', { name: 'Done', exact: true }).click();
+  await fits('Step 2 of the block setup');
+  await creation.getByRole('button', { name: 'Continue', exact: true }).click();
+  // Step 3: every week as a calendar. A week changed by hand is marked, and can go back to how it builds.
+  await creation.getByRole('heading', { name: 'Check each week', exact: true }).waitFor();
+  const calendar = creation.getByRole('table', { name: 'The program, week by week', exact: true });
+  assert.match(await calendar.innerText(), /Hill walk/);
+  assert.match(await calendar.innerText(), /Evening core/);
+  await calendar.getByRole('button', { name: /^Strength A, week 2, Monday: / }).click();
+  const weekTwo = calendar.getByRole('region', { name: 'Strength A, week 2', exact: true });
+  await weekTwo.getByRole('textbox', { name: 'Strength A, week 2: reps, in reps', exact: true }).fill(String(baseReps + 5));
+  await calendar.getByRole('button', { name: new RegExp(`^Strength A, week 2, Monday: .*${baseReps + 5}.*Changed by you`) }).waitFor();
+  await weekTwo.getByRole('button', { name: 'Back to how it builds', exact: true }).click();
+  await calendar.getByRole('button', { name: new RegExp(`^Strength A, week 2, Monday: [^.]*${baseReps + 1}[^.]*\\. Change this week$`) }).waitFor();
+  // One week's days are its own: the walk moves to Sunday in week 3 only.
+  await calendar.getByRole('button', { name: /^Hill walk, week 3, Saturday: / }).click();
+  const walkWeek = calendar.getByRole('group', { name: 'Hill walk: days in week 3', exact: true });
+  await walkWeek.getByRole('button', { name: 'Saturday', exact: true }).click();
+  await walkWeek.getByRole('button', { name: 'Sunday', exact: true }).click();
+  await calendar.getByRole('button', { name: /^Hill walk, week 3, Sunday: / }).waitFor();
+  await calendar.getByRole('region', { name: 'Hill walk, week 3', exact: true }).getByRole('button', { name: 'Done', exact: true }).click();
   if (width > 640) await fits('Step 3 of the block setup');
   const writes = [];
   page.on('request', request => {
@@ -83,11 +119,11 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
   let program = meta(after).program;
   assert.deepEqual(program.workout_ids, [strength.id, tempo.id, walk.id]);
   assert.equal(program.weeks.length, 3);
-  const benchSlot = strength.exercises[0], baseReps = benchSlot.target_reps;
   assert.equal(program.weeks[0].targets?.[benchSlot.id], undefined, 'Week 1 starts from the workout’s own targets.');
   assert.equal(program.weeks[1].targets[benchSlot.id].target_reps, baseReps + 1, 'The rule filled week 2.');
   assert.equal(program.weeks[2].targets[benchSlot.id].target_reps, baseReps + 2, 'The rule filled week 3.');
   assert.deepEqual(entries(program.weeks[1], 'sat'), [walk.id]);
+  assert.deepEqual([entries(program.weeks[2], 'sat'), entries(program.weeks[2], 'sun')], [[], [walk.id]], 'Week 3 has the walk on its own day.');
   // Stored weeks hold the whole day, so every app shows the block and the week together.
   assert.deepEqual(entries(program.weeks[0], 'mon'), [strength.id, core.id]);
   assert.deepEqual(entries(program.weeks[2], 'fri'), [tempo.id, core.id]);

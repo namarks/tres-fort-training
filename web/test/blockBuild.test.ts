@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyingBuild, buildLabel, buildOptions, defaultBuild, detectedBuild, EASY_LABEL, labelingEasyWeeks, usableBuild, weeksToEvent,
-  type BuildRule,
+  amountText, applyingBuild, buildChoices, buildLabel, buildOptions, buildValue, defaultBuild, detectedBuild, EASY_LABEL, EVENT_LABEL,
+  labelingEasyWeeks, labelingEventWeek, paceMiddle, paceTarget, parseAmount, peakWeek, previewing, settingBuildValue, settingWeekPace, setupRule,
+  toValues, usableBuild, weekAim, weekRoles, weeksToEvent,
+  type BuildRule, type ToRule,
 } from '../src/blockBuild';
-import { weekHeadline } from '../src/blockLayers';
+import { weekHeadline, weekRunning } from '../src/blockLayers';
+import { paceText } from '../src/runPlan';
 import type { ProgramBody } from '../src/blocks';
 import type { Slot, Workout } from '../src/model';
 
@@ -173,5 +176,174 @@ describe('how a block workout builds', () => {
     expect(loads('squat', 50)).toEqual([50, 52.5, 55, 57.5]);
     expect(program.weeks.every((week) => week.targets?.squat?.target_weight_unit === undefined)).toBe(true);
     expect(detectedBuild(program, mixed, true)).toMatchObject({ rule: add('load', 5) });
+  });
+
+  describe('from a start to a finish', () => {
+    const to = (target: ToRule['target'], start: number, finish: number, rest: Partial<ToRule> = {}): ToRule =>
+      ({ kind: 'to', target, start, finish, shape: 'even', ...rest });
+    const perMile = (text: string) => { const [m, sec] = text.split(':').map(Number); return (m! * 60 + sec!) * 1000 / MILE; };
+    const paces = (program: ProgramBody, entry: Workout) => program.weeks.map((_, index) => {
+      const aim = weekAim(program, index, entry);
+      return aim?.type === 'pace' ? paceText(paceMiddle(aim), true) : null;
+    });
+    const eight = { easyEvery: 4 as const, eventWeek: true, miles: true };
+
+    it('names each week: building, easier, or the lighter week of the event', () => {
+      expect(weekRoles(8, 4, true)).toEqual(['build', 'build', 'build', 'easy', 'build', 'build', 'build', 'event']);
+      expect(weekRoles(8, 4, false)).toEqual(['build', 'build', 'build', 'easy', 'build', 'build', 'build', 'easy']);
+      expect(weekRoles(1, 4, true)).toEqual(['build']);
+      // The week a rule fills from always builds.
+      expect(weekRoles(8, 4, true, 3)).toEqual(['build', 'build', 'build', 'build', 'event']);
+      expect(peakWeek(8, 4, true)).toBe(6);
+      expect(peakWeek(6, null, false)).toBe(5);
+    });
+
+    it('steps evenly or holds for two weeks, reaching the finish in the last building week', () => {
+      const whole = (value: number) => Math.round(value);
+      const roles = weekRoles(8, 4, true);
+      expect(toValues(20, 30, 'even', roles, whole, true)).toEqual([20, 22, 24, 19, 26, 28, 30, 18]);
+      expect(toValues(20, 32, 'hold', roles, whole, true)).toEqual([20, 20, 26, 21, 26, 32, 32, 19]);
+      expect(toValues(20, 30, 'hold', weekRoles(7, null, false), whole, true)).toEqual([20, 20, 23, 23, 27, 27, 30]);
+      expect(toValues(20, 30, 'mine', roles, whole, true)).toEqual(Array(8).fill(20));
+      // Without dips the lighter weeks repeat the week before; one week is the start.
+      expect(toValues(20, 30, 'even', weekRoles(4, 4, false), whole, false)).toEqual([20, 25, 30, 30]);
+      expect(toValues(20, 30, 'even', ['build'], whole, true)).toEqual([20]);
+    });
+
+    it('builds a run’s time and pace together, with pace held through the lighter weeks', () => {
+      const rule = to('run_time', 1200, 1800, { aim: { type: 'pace', start: perMile('7:50'), finish: perMile('7:20') } });
+      const program = applyingBuild(block(8), tempo, rule, eight);
+      expect(headlines(program, tempo)).toEqual(['20 min', '22 min', '24 min', '19 min', '26 min', '28 min', '30 min', '18 min']);
+      expect(paces(program, tempo)).toEqual(['7:50', '7:45', '7:40', '7:40', '7:30', '7:25', '7:20', '7:20']);
+      // The warm-up and cool-down stay around the part that builds, and the pace is a range around the one typed.
+      const steps = JSON.parse(program.weeks[6]!.targets!['tempo-slot']!.run_steps as string);
+      expect(steps[0]).toEqual({ kind: 'warmup', duration_s: 600 });
+      expect(steps[1]).toMatchObject({ kind: 'work', duration_s: 1800, target: { type: 'pace' } });
+      expect([12, 13]).toContain(steps[1].target.slowest_s_per_km - steps[1].target.fastest_s_per_km);
+      expect(steps[2]).toEqual({ kind: 'cooldown', duration_s: 300 });
+    });
+
+    it('reads a typed pace back to the second, per mile and per kilometer', () => {
+      for (let seconds = 300; seconds <= 720; seconds += 1) {
+        const text = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        const target = paceTarget(seconds * 1000 / MILE);
+        expect(target.type === 'pace' && paceText(paceMiddle(target), true)).toBe(text);
+        const metric = paceTarget(seconds);
+        expect(metric.type === 'pace' && paceText(paceMiddle(metric), false)).toBe(text);
+      }
+    });
+
+    it('starts where the member says, switches a run to distance, and keeps one heart rate range', () => {
+      const rule = to('run_distance', 3 * MILE, 5 * MILE, { aim: { type: 'heart_rate', min: 140, max: 152 } });
+      const program = applyingBuild(block(5), tempo, rule, { easyEvery: null, miles: true });
+      expect(headlines(program, tempo)).toEqual(['3 mi', '3.5 mi', '4 mi', '4.5 mi', '5 mi']);
+      expect(program.weeks.every((_, index) => {
+        const aim = weekAim(program, index, tempo);
+        return aim?.type === 'heart_rate' && aim.min_bpm === 140 && aim.max_bpm === 152;
+      })).toBe(true);
+      // No target takes the pace or heart rate off; no aim leaves the run's own.
+      const plain = applyingBuild(program, tempo, { ...rule, aim: { type: 'none' } }, { easyEvery: null, miles: true });
+      expect(weekAim(plain, 2, tempo)).toBeUndefined();
+      const started = applyingBuild(block(4), tempo, to('run_time', 900, 1500), { easyEvery: null, miles: true });
+      expect(headlines(started, tempo)).toEqual(['15 min', '18 min', '22 min', '25 min']);
+    });
+
+    it('builds every exercise of a lift by what its first one gains', () => {
+      const program = applyingBuild(block(8), lift, to('reps', 8, 12), eight);
+      expect(headlines(program, lift)).toEqual(['3 × 8 @ 53 lb', '3 × 9 @ 53 lb', '3 × 10 @ 53 lb', '3 × 8 @ 53 lb', '3 × 10 @ 53 lb', '3 × 11 @ 53 lb', '3 × 12 @ 53 lb', '3 × 7 @ 53 lb']);
+      expect(program.weeks[6]!.targets).toMatchObject({ swing: { target_reps: 12 }, deadlift: { target_reps: 12 } });
+      expect(program.weeks[0]!.targets).toBeUndefined();
+      // A start the workout doesn't have is written into week 1, and the other exercises move by the same amount.
+      const heavier = applyingBuild(block(3), lift, to('load', 60, 70), { easyEvery: null, miles: true });
+      expect(heavier.weeks.map((week) => [week.targets?.swing?.target_weight, week.targets?.deadlift?.target_weight])).toEqual([[60, 75], [65, 80], [70, 85]]);
+      // A level rule is the same every week: no dips, no targets.
+      const level = applyingBuild(block(8), lift, to('reps', 8, 8), eight);
+      expect(level.weeks.every((week) => week.targets === undefined)).toBe(true);
+      // A superset shares its sets: both exercises take the start and the finish as typed, once.
+      const paired = workout('paired', 'Superset', [slot({ id: 'row', group_id: 'g1' }), slot({ id: 'press', order_index: 1, group_id: 'g1' })]);
+      const rounds = applyingBuild(block(3), paired, to('sets', 4, 6), { easyEvery: null, miles: true });
+      expect(rounds.weeks.map((week) => [week.targets?.row?.target_sets, week.targets?.press?.target_sets])).toEqual([[4, 4], [5, 5], [6, 6]]);
+      const repeats = applyingBuild(block(4), intervals, to('repeats', 4, 8), { easyEvery: null, miles: true });
+      expect(headlines(repeats, intervals)).toEqual(['4 × 800 m', '5 × 800 m', '7 × 800 m', '8 × 800 m']);
+    });
+
+    it('builds on from a week changed by hand and leaves the weeks before it', () => {
+      const rule = to('run_time', 1200, 1800, { aim: { type: 'pace', start: perMile('8:00'), finish: perMile('7:30') } });
+      const options = { easyEvery: null, miles: true };
+      let program = applyingBuild(block(6), tempo, rule, options);
+      expect(headlines(program, tempo)).toEqual(['20 min', '22 min', '24 min', '26 min', '28 min', '30 min']);
+      program = settingBuildValue(program, tempo, 'run_time', 2, 1500);
+      program = settingWeekPace(program, tempo, 2, perMile('7:55'));
+      expect(headlines(program, tempo)).toEqual(['20 min', '22 min', '25 min', '26 min', '28 min', '30 min']);
+      const onward = applyingBuild(program, tempo, rule, { ...options, from: 2 });
+      expect(headlines(onward, tempo)).toEqual(['20 min', '22 min', '25 min', '27 min', '28 min', '30 min']);
+      expect(paces(onward, tempo)).toEqual(['8:00', '7:55', '7:55', '7:45', '7:40', '7:30']);
+      expect(buildValue(onward, 2, tempo, 'run_time')).toBe(1500);
+      // A lift's other exercises move with the first when one week is set by hand.
+      const lifted = settingBuildValue(applyingBuild(block(4), lift, to('reps', 8, 11), options), lift, 'reps', 1, 12);
+      expect(lifted.weeks[1]!.targets).toMatchObject({ swing: { target_reps: 12 }, deadlift: { target_reps: 12 } });
+    });
+
+    it('shows a start and a finish for every rule, and falls back when one no longer fits', () => {
+      // A new program builds by about half again, in the steps an "add" rule would take.
+      expect(setupRule(lift, undefined, true, 6)).toEqual(to('reps', 8, 12));
+      expect(setupRule(tempo, undefined, true, 6)).toEqual(to('run_time', 1200, 1800));
+      expect(setupRule(tempo, undefined, true, 2)).toEqual(to('run_time', 1200, 1320));
+      expect(setupRule(soccer, undefined, true, 6)).toEqual({ kind: 'same' });
+      // Older rules read as a start and a finish.
+      expect(setupRule(lift, { kind: 'same' }, true, 6)).toEqual(to('reps', 8, 8));
+      expect(setupRule(lift, { kind: 'manual' }, true, 6)).toEqual(to('reps', 8, 8, { shape: 'mine' }));
+      expect(setupRule(lift, { kind: 'add', target: 'load', amount: 5 }, true, 6)).toEqual(to('load', 53, 78));
+      const own = to('run_distance', 3 * MILE, 5 * MILE, { shape: 'hold' });
+      expect(setupRule(tempo, own, true, 6)).toEqual(own);
+      expect(usableBuild(lift, to('run_time', 1200, 1800), true)).toEqual({ kind: 'same' });
+      expect(usableBuild(lift, to('reps', 8, 0), true)).toEqual({ kind: 'same' });
+      expect(usableBuild(lift, to('reps', 8, 12, { aim: { type: 'none' } }), true)).toEqual(to('reps', 8, 12));
+      expect(usableBuild(tempo, { ...own, aim: { type: 'pace', start: 10, finish: 300 } }, true)).toEqual({ kind: 'same' });
+      expect(buildChoices(tempo, true).map((option) => option.target)).toEqual(['run_time', 'run_distance']);
+      expect(buildChoices(long, true).map((option) => option.target)).toEqual(['run_distance', 'run_time']);
+      expect(buildChoices(intervals, true).map((option) => option.target)).toEqual(['repeats']);
+    });
+
+    it('reads typed amounts in the unit shown', () => {
+      const [minutes, distance] = buildChoices(tempo, true);
+      expect(parseAmount(minutes!, '22.5')).toBe(1350);
+      expect(amountText(minutes!, 1350)).toBe('22.5');
+      expect(parseAmount(distance!, '3')).toBeCloseTo(3 * MILE, 6);
+      expect(parseAmount(minutes!, '0')).toBeNull();
+      expect(parseAmount(minutes!, '400')).toBeNull();
+      expect(parseAmount(minutes!, 'soon')).toBeNull();
+      const [reps, load] = buildOptions(lift, true);
+      expect(parseAmount(reps!, '10')).toBe(10);
+      expect(parseAmount(reps!, '9.5')).toBeNull();
+      // Only a bodyweight exercise or a hold takes a load below zero (assistance).
+      expect(parseAmount(load!, '-20')).toBeNull();
+      expect(parseAmount(load!, '0')).toBe(0);
+      const pullups = workout('pull', 'Pull-ups', [slot({ id: 'pullup', exercise_modality: 'bw', target_weight: -40 })]);
+      const assisted = buildOptions(pullups, true).find((option) => option.target === 'load')!;
+      expect(parseAmount(assisted, '-20')).toBe(-20);
+      expect(usableBuild(pullups, to('load', -40, -10), true)).toEqual(to('load', -40, -10));
+      expect(usableBuild(lift, to('load', 53, -10), true)).toEqual({ kind: 'same' });
+      expect(settingBuildValue(block(3), lift, 'load', 1, -10)).toEqual(block(3));
+      expect(settingBuildValue(block(3), pullups, 'load', 1, -30).weeks[1]!.targets!.pullup!.target_weight).toBe(-30);
+      // A hold in seconds is whole seconds, as a week keeps it.
+      const seconds = { target: 'time' as const, name: 'seconds', unit: 'sec', scale: 1, amount: 5, counted: false };
+      expect(parseAmount(seconds, '12.5')).toBe(13);
+      expect(parseAmount(seconds, '0.4')).toBeNull();
+    });
+
+    it('names the event week and adds up a week’s running', () => {
+      const labeled = labelingEventWeek(labelingEasyWeeks(block(8), 4), true);
+      expect(labeled.weeks.map((week) => week.label ?? null)).toEqual([null, null, null, EASY_LABEL, null, null, null, EVENT_LABEL]);
+      expect(labelingEventWeek(labeled, false).weeks[7]!.label).toBeUndefined();
+      const preview = previewing(tempo, to('run_time', 1200, 1800), 3, { easyEvery: null, miles: true });
+      expect(headlines(preview, tempo)).toEqual(['20 min', '25 min', '30 min']);
+      // Tempo run on Friday: its warm-up, the part that builds and its cool-down.
+      const timed: ProgramBody = { ...block(3), weeks: preview.weeks.map((week) => ({ ...week, week: { ...none, fri: 'tempo', mon: 'tempo' } })) };
+      expect(weekRunning(timed, 2, [tempo])).toEqual({ kind: 'time', seconds: 2 * (600 + 1800 + 300) });
+      expect(weekRunning(block(3), 0, [lift, intervals, tempo, long])).toBeNull();
+      expect(weekRunning({ ...block(2), weeks: block(2).weeks.map(() => ({ week: { ...none, sun: 'long' } })) }, 0, [long]))
+        .toMatchObject({ kind: 'distance' });
+    });
   });
 });

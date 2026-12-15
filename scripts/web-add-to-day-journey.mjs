@@ -202,12 +202,20 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   await setup.getByLabel('When', { exact: true }).fill(eventDay);
   await setup.getByText(/^That is 5 weeks from /).waitFor();
   await setup.getByRole('button', { name: 'Continue', exact: true }).click();
-  await setup.getByRole('heading', { name: 'Which workouts will change?', exact: true }).waitFor();
-  assert.match(await setup.locator('.setup-lane.own').innerText(), /Strength A/);
-  assert.match(await setup.locator('.setup-lane.beside').innerText(), /Soccer/);
+  await setup.getByRole('heading', { name: 'What will you build?', exact: true }).waitFor();
+  await setup.getByRole('region', { name: 'Strength A', exact: true }).waitFor();
+  assert.match(await setup.getByRole('region', { name: 'Stays the same every week', exact: true }).innerText(), /Soccer/);
+  // The week of an event is a lighter one unless the member says otherwise.
+  const eventWeek = setup.getByRole('combobox', { name: 'Event week', exact: true });
+  assert.equal(await eventWeek.inputValue(), 'lighter');
+  await setup.getByRole('button', { name: 'Continue', exact: true }).click();
+  await setup.getByRole('rowheader', { name: /Week 5.*Event week/s }).waitFor();
+  await setup.getByRole('button', { name: 'Back', exact: true }).click();
+  await eventWeek.selectOption('same');
   await setup.getByRole('button', { name: 'Continue', exact: true }).click();
   // Five weeks have an easier fourth week by default.
-  await setup.getByRole('columnheader', { name: /Week 4.*Easier week/s }).waitFor();
+  await setup.getByRole('rowheader', { name: /Week 4.*Easier week/s }).waitFor();
+  assert.equal(await setup.getByRole('rowheader', { name: /Event week/ }).count(), 0);
   const writes = [];
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname;

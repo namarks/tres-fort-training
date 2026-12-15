@@ -1,6 +1,6 @@
 # Plan on the web
 
-Slug: web-app · Status: active · Updated: 2026-12-14 · Theme: platform
+Slug: web-app · Status: active · Updated: 2026-12-15 · Theme: platform
 
 ## Goal
 
@@ -347,6 +347,58 @@ partner training are not web features.
       the current one and reads as set by hand afterwards; so does an
       amount smaller than the steps a load moves in (2 lb on a 5 lb
       step), once the block is saved and opened again.
+  - Then (owner, 2026-12-15, on the released guided start: the second
+    step read as picking a run for each weekday and did not say the
+    program could build over its weeks, and the third only let an amount
+    go up by a fixed step; the owner asked for days such as Monday,
+    Wednesday and Friday, a target to build to, and a starting and an
+    ending pace, "less rigid, but still intuitive", and picked the
+    mocked "start and finish, then check" option): the second and third
+    steps of building a program are rebuilt. Web only, no API change,
+    nothing new stored.
+    - Step 2, "What will you build?" (`web/src/BuildStep.tsx`): one row
+      per workout in the program with its days as toggles, where it
+      starts and where it should be by the last building week (time or
+      distance for a planned run, with an optional pace or heart rate
+      that moves from a start to a finish too; reps, load, sets or time
+      for a lift or a timed routine), and how the weeks in between go:
+      even steps, hold two weeks then step up, or set each week by hand.
+      Each row shows its weeks as it is typed, and a chart beside the
+      rows shows the running in each week. Across the program: an easier
+      week every third, fourth or fifth week, and for an event a lighter
+      last week (about 60% of the peak, the default from three weeks up)
+      or the last week kept in the build. What repeats every week sits
+      in its own strip, and "Build this too" moves one into the program.
+      New workouts are added by type with the Add box.
+    - The rule (`web/src/blockBuild.ts`, kind `to`, pure): the first
+      building week is the start as typed and the last one the finish as
+      typed; an easier week is 80% of the building week before it and
+      keeps that week's pace; a pace is kept as a small range around the
+      typed pace, as wide as the run's own, rounded to 5 seconds a mile
+      or kilometer. It writes ordinary week targets and run steps, like
+      the rules before it.
+    - Step 3, "Check each week" (`web/src/ProgramCalendar.tsx`): the
+      whole program as a calendar, weeks down and days across (a list by
+      week on a phone), with what repeats every week shown dashed and
+      the event on its date. A workout opens that week: its amount and
+      pace, for that week only or with the weeks after building on from
+      it, and its days in that week. Weeks changed by hand carry a dot,
+      stay in the retained draft (`web/src/programmingDrafts.ts`) and
+      are laid over what the rules fill, so going back to step 2 does
+      not lose them.
+    - Known limits: a week's numbers belong to the workout, so the same
+      run on two days of one week shares them (two different runs need
+      two workouts); a week opens from its workout, with no dragging
+      between days; a lift's other exercises move by the same amount as
+      its first, and one exercise's own weeks are still changed on the
+      Training program tab after starting, as is "Edit all steps" for a
+      run; that tab still reads a rule back in the old way, so a program
+      built from a start to a finish reads there as an added amount when
+      its steps are even and as set by hand otherwise.
+    - Not in this change, each its own pull request: handing the same
+      rows to an AI coach as a ready prompt, and bringing the calendar
+      and the start-to-finish rows to the Training program tab of a
+      running program.
 - [ ] **P3 — Trends and progress**
   - Equal in importance to plan editing; it can run alongside P2 once P1 is
     in.
@@ -536,6 +588,12 @@ was released on 2026-11-22, the API first and then `tres-fort-web`.
 **Next (@agent):** P3's Running, Recovery and Records pages, then the rest
 of P4 (profile, units, training profile, export, deletion). Both need no
 outside gate.
+
+The rebuilt second and third steps of building a program (P2, owner's pick
+of 2026-12-15: a start and a finish for each workout, then a calendar to
+check each week) are in review and not released; they are web only and need
+no API release first. Next for them: the coach prompt and the same calendar
+on the Training program tab.
 
 The guided block start and the Add box by type (P2, public PR #13) were
 released on 2026-11-19. Released on 2026-11-17 with the owner's go-ahead (API first, then the web

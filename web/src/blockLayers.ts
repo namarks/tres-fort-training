@@ -124,6 +124,18 @@ export function placingOn<P extends ProgramBody>(program: P, workoutId: string, 
   return { ...program, weeks };
 }
 
+/** A workout put on exactly these weekdays in one week (own form); the
+ * other weeks keep theirs. A day with no room for it is left as it is. */
+export function placingInWeek<P extends ProgramBody>(program: P, index: number, workoutId: string, days: readonly Weekday[]): P {
+  const weeks = program.weeks.map((week, at) => at !== index ? week : WEEKDAYS.reduce((next, day) => {
+    const entries = dayEntries(next, day);
+    const has = entries.includes(workoutId);
+    if (days.includes(day) === has || (!has && entries.length > MAX_SCHEDULE_EXTRAS)) return next;
+    return withDay(next, day, has ? entries.filter((id) => id !== workoutId) : [...entries, workoutId]);
+  }, week));
+  return { ...program, weeks };
+}
+
 /** One more workout in the block, on these weekdays in every week. */
 export function addingToBlock<P extends ProgramBody>(program: P, workoutId: string, days: readonly Weekday[]): P {
   const listed = Array.isArray(program.workout_ids) && !program.workout_ids.includes(workoutId)
@@ -344,4 +356,40 @@ export function isPlannedRun(slot: Slot | undefined): slot is Slot {
 /** Whether the workout has anything a week can change on the web. */
 export function hasWeekTargets(workout: Workout): boolean {
   return (workout.exercises as Slot[]).some((slot) => isPlannedRun(slot) || editableFields(slot).length > 0);
+}
+
+/** How much running a week of the block's own workouts asks for: the time
+ * when every planned run in it is set by time, the distance when every one
+ * is set by distance, counted once for each day it is on. Null when the week
+ * mixes the two, holds a run without steps, or has no run at all. */
+export function weekRunning(
+  program: ProgramBody, index: number, workouts: readonly Workout[],
+): { kind: 'time'; seconds: number } | { kind: 'distance'; meters: number } | null {
+  const week = program.weeks[index];
+  if (!week) return null;
+  const live = liveWorkouts(workouts);
+  let seconds = 0, meters = 0, timed = 0, measured = 0;
+  for (const day of WEEKDAYS) {
+    for (const id of dayEntries(week, day)) {
+      const workout = live.get(id);
+      const slot = workout ? (workout.exercises as Slot[]).find((entry) => entry.exercise_id === RUN_EXERCISE_ID) : undefined;
+      if (!slot) continue;
+      const applied = applySlotTargets(slot, week.targets?.[slot.id]);
+      const parsed = applied.run_steps ? parseRunSteps(applied.run_steps) : null;
+      if (!parsed?.ok) return null;
+      const steps = parsed.items.flatMap((item) => ('repeat' in item ? Array.from({ length: item.repeat }, () => item.steps).flat() : [item]));
+      if (steps.every((step) => step.duration_s !== undefined)) { timed += 1; seconds += steps.reduce((sum, step) => sum + step.duration_s!, 0); }
+      else if (steps.every((step) => step.distance_m !== undefined)) { measured += 1; meters += steps.reduce((sum, step) => sum + step.distance_m!, 0); }
+      else return null;
+    }
+  }
+  if (timed > 0 && measured === 0) return { kind: 'time', seconds };
+  if (measured > 0 && timed === 0) return { kind: 'distance', meters };
+  return null;
+}
+
+/** "45 min", "1h 40": a week's running time in a few characters. */
+export function shortHours(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}`;
 }
