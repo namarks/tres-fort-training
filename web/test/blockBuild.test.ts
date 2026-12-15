@@ -372,6 +372,24 @@ describe('how a block workout builds', () => {
         expect(backToBuild(days, tempo, true, 0, 5)).toBe(days);
       });
 
+      it('reads a workout by the number that builds, whatever one week changed beside it', () => {
+        // A load that climbs with level reps: this week's reps changed by hand is one week apart, not a new build.
+        const loaded = applyingBuild(named(block(8)), lift, to('load', 55, 75), eight);
+        const loads = (program: ProgramBody) => program.weeks.map((week) => week.targets?.swing?.target_weight ?? 53);
+        const reps = (program: ProgramBody) => program.weeks.map((week) => week.targets?.swing?.target_reps ?? 10);
+        const changed = settingBuildValue(loaded, lift, 'reps', 2, 14);
+        const read = readBuild(changed, lift, true, 2)!;
+        expect(read).toMatchObject({ rule: { target: 'load', start: loads(loaded)[2], finish: 75 }, apart: [2], follows: true });
+        expect(backToBuild(changed, lift, true, 2, 2)).toEqual(loaded);
+        // Built on from that week, the load still climbs to its finish and the reps typed carry on.
+        const onward = buildingOnFrom(changed, lift, 2, true);
+        expect(loads(onward)).toEqual([55, 60, 65, 50, 70, 70, 75, 45]);
+        expect(reps(onward).slice(2)).toEqual([14, 14, 14, 14, 14, 14]);
+        expect(reps(onward).slice(0, 2)).toEqual(reps(loaded).slice(0, 2));
+        // A workout whose weeks are all level still reads by its first number.
+        expect(readBuild(named(block(8)), lift, true, 2)).toMatchObject({ rule: { target: 'reps' }, apart: [] });
+      });
+
       it('refills from this week on, keeps the weeks before, and reads the same back in the weeks after', () => {
         const program = saved();
         const longer = to('run_time', 1500, 2400, { aim: { type: 'pace', start: perMile('7:45'), finish: perMile('7:00') } });

@@ -814,7 +814,10 @@ export interface SavedBuild {
 }
 
 /** The rule that fills the most of a workout's weeks from `at` on as they
- * stand, with the program it would fill and the weeks that then differ. */
+ * stand, with the program it would fill and the weeks that then differ.
+ * Every number the workout could build by is tried, so one week's changed
+ * reps never hide a load that builds: what moves between this week and the
+ * peak is tried first and kept on a tie. */
 function fitting(program: ProgramBody, workout: Workout, miles: boolean, from: number): {
   at: number; peak: number; rule: ToRule; apart: number[]; filled: ProgramBody;
 } | null {
@@ -826,40 +829,43 @@ function fitting(program: ProgramBody, workout: Workout, miles: boolean, from: n
   const peak = peakFrom(at);
   const value = (index: number, target: BuildTarget) => buildValue(program, index, workout, target);
   const choices = buildChoices(workout, miles).filter((option) => value(at, option.target) != null && value(peak, option.target) != null);
-  const option = choices.find((entry) => value(at, entry.target) !== value(peak, entry.target)) ?? choices[0];
-  if (!option) return null;
+  const moves = (option: BuildOption) => value(at, option.target) !== value(peak, option.target);
+  const ordered = [...choices.filter(moves), ...choices.filter((option) => !moves(option))];
+  if (ordered.length === 0) return null;
   const unit = miles ? METERS_PER_MILE / 1000 : 1;
   // A typed pace is whole seconds a mile or kilometer; a week keeps it to half a second a kilometer.
   const typedPace = (target: Extract<RunStepTarget, { type: 'pace' }>) => Math.round(paceMiddle(target) * unit) / unit;
-  // A typed distance is hundredths of a mile or kilometer; a week keeps it to a tenth of a meter.
-  const typed = (amount: number | null) => (amount == null || option.target !== 'run_distance' ? amount
-    : Math.round(amount / option.scale * 100) / 100 * option.scale);
-  const run = option.target === 'repeats' || option.target === 'run_time' || option.target === 'run_distance';
-  const ruleFrom = (start: number, shape: BuildShape): ToRule | null => {
+  const ruleFrom = (option: BuildOption, start: number, shape: BuildShape): ToRule | null => {
+    // A typed distance is hundredths of a mile or kilometer; a week keeps it to a tenth of a meter.
+    const typed = (amount: number | null) => (amount == null || option.target !== 'run_distance' ? amount
+      : Math.round(amount / option.scale * 100) / 100 * option.scale);
     const top = peakFrom(start);
     const first = typed(value(start, option.target)), last = typed(value(top, option.target));
     if (first == null || last == null) return null;
     const rule: ToRule = { kind: 'to', target: option.target, start: first, finish: last, shape };
-    if (!run) return rule;
+    if (option.target !== 'repeats' && option.target !== 'run_time' && option.target !== 'run_distance') return rule;
     const held = weekAim(program, start, workout), reached = weekAim(program, top, workout);
     if (held?.type === 'pace') return { ...rule, aim: { type: 'pace', start: typedPace(held), finish: reached?.type === 'pace' ? typedPace(reached) : typedPace(held) } };
     if (held?.type === 'heart_rate') return { ...rule, aim: { type: 'heart_rate', min: held.min_bpm, max: held.max_bpm } };
     return { ...rule, aim: { type: 'none' } };
   };
   const now = Array.from({ length: count }, (_, index) => weekReading(program, index, workout, miles));
-  let best: { shape: BuildShape; apart: number[]; filled: ProgramBody } | null = null;
+  let best: { option: BuildOption; shape: BuildShape; apart: number[]; filled: ProgramBody } | null = null;
   if (at < count - 1) {
-    for (let start = 0; start <= at && !(best && best.apart.length === 0); start += 1) {
-      for (const shape of ['even', 'hold'] as const) {
-        const rule = ruleFrom(start, shape);
-        if (!rule) continue;
-        const filled = applyingBuild(program, workout, rule, { easyEvery: null, roles, from: start, miles, keep: false });
-        const apart = now.flatMap((reading, index) => (index >= at && reading !== weekReading(filled, index, workout, miles) ? [index] : []));
-        if (!best || apart.length < best.apart.length) best = { shape, apart, filled };
+    search: for (const option of ordered) {
+      for (let start = 0; start <= at; start += 1) {
+        for (const shape of ['even', 'hold'] as const) {
+          const rule = ruleFrom(option, start, shape);
+          if (!rule) continue;
+          const filled = applyingBuild(program, workout, rule, { easyEvery: null, roles, from: start, miles, keep: false });
+          const apart = now.flatMap((reading, index) => (index >= at && reading !== weekReading(filled, index, workout, miles) ? [index] : []));
+          if (!best || apart.length < best.apart.length) best = { option, shape, apart, filled };
+          if (best.apart.length === 0) break search;
+        }
       }
     }
   }
-  const rule = ruleFrom(at, best?.shape ?? 'even');
+  const rule = ruleFrom(best?.option ?? ordered[0]!, at, best?.shape ?? 'even');
   return rule ? { at, peak, rule, apart: best?.apart ?? [], filled: best?.filled ?? program } : null;
 }
 
