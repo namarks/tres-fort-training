@@ -131,30 +131,64 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
   for (const day of ['mon', 'fri']) assert.deepEqual(entries(after.plan.schedule, day), [core.id], 'The block’s workouts left the repeating week.');
   assert.equal(after.plan.schedule.times.mon[strength.id], '06:30', 'A block workout keeps its time of day.');
 
-  // The Block tab: the block's own workouts by week, and what carries on beside it.
-  const table = page.locator('.block-table');
-  assert.equal(await table.getByRole('row').count(), 4, 'Only the block’s own workouts have rows.');
+  // The Training program tab: each of the program's workouts as one row, read back from the weeks it filled,
+  // then every week as the same calendar, with what carries on beside it.
+  const builds = page.getByRole('region', { name: 'How it builds', exact: true });
+  assert.equal(await builds.locator('.build-row').count(), 3, 'Only the program’s own workouts have rows.');
   const beside = page.locator('.block-beside-line');
   assert.match(await beside.innerText(), /Evening core/);
   assert.doesNotMatch(await beside.innerText(), /Strength A/);
-  // Each rule is read back from the weeks it filled.
-  assert.equal(await page.getByRole('combobox', { name: 'Strength A: builds by', exact: true }).inputValue(), 'add:reps');
-  assert.equal(await page.getByRole('combobox', { name: 'Tempo run: builds by', exact: true }).inputValue(), 'same');
-  await fits('The Block tab');
+  const strengthRow = builds.getByRole('region', { name: 'Strength A', exact: true });
+  const tempoRow = builds.getByRole('region', { name: 'Tempo run', exact: true });
+  assert.match(await strengthRow.innerText(), new RegExp(`${baseReps}[^→]*→[^→]*${baseReps + 2}`, 's'));
+  assert.match(await tempoRow.innerText(), /20 min every week/);
+  assert.match(await builds.getByRole('region', { name: 'Hill walk', exact: true }).innerText(), /Days vary by week.*An activity: the same every week/s);
+  const program3 = page.getByRole('table', { name: 'The program, week by week', exact: true });
+  await program3.getByRole('rowheader', { name: /Week 1 · now/ }).waitFor();
+  assert.match(await program3.innerText(), /Evening core/);
+  await fits('The Training program tab');
 
-  // Moving a block workout changes every week of the block and nothing else.
-  await page.getByRole('button', { name: /^Strength A: days, Mon\./ }).click();
-  const days = page.getByRole('group', { name: 'Strength A: days in every week of the program', exact: true });
-  await days.getByRole('checkbox', { name: 'Thursday', exact: true }).check();
-  assert(await days.getByRole('checkbox', { name: 'Thursday', exact: true }).isChecked());
-  // One week of the planned run asks for more.
-  await page.getByRole('button', { name: /^Tempo run, week 2: 20 min\./ }).click();
+  // Moving a program workout changes every week from this one on and nothing else.
+  await strengthRow.getByRole('button', { name: 'Change Strength A', exact: true }).click();
+  const days = strengthRow.getByRole('group', { name: 'Strength A: days in every week of the program', exact: true });
+  await days.getByRole('button', { name: 'Thursday', exact: true }).click();
+  assert.equal(await days.getByRole('button', { name: 'Thursday', exact: true }).getAttribute('aria-pressed'), 'true');
+  await program3.getByRole('button', { name: /^Strength A, week 3, Thursday: / }).waitFor();
+  // A new finish is shown as the weeks it would fill, and is written only when chosen.
+  const fill = strengthRow.getByRole('button', { name: 'Fill weeks 1 to 3', exact: true });
+  assert(await fill.isDisabled(), 'Nothing to fill until the build is changed.');
+  await strengthRow.getByRole('textbox', { name: 'Strength A: reps by week 3, in reps', exact: true }).fill(String(baseReps + 4));
+  assert.match(await strengthRow.getByRole('list', { name: /^Strength A, weeks 1 to 3 as they would be filled$/ }).innerText(),
+    new RegExp(`× ${baseReps}\\b.*× ${baseReps + 2}\\b.*× ${baseReps + 4}\\b`, 's'));
+  await program3.getByRole('button', { name: new RegExp(`^Strength A, week 3, Monday: [^.]*${baseReps + 2}[^.]*\\.`) }).waitFor();
+  await fill.click();
+  await program3.getByRole('button', { name: new RegExp(`^Strength A, week 3, Monday: [^.]*${baseReps + 4}[^.]*\\.`) }).waitFor();
+  assert.match(await strengthRow.innerText(), new RegExp(`${baseReps}[^→]*→[^→]*${baseReps + 4}`, 's'));
+  // One week typed in the calendar is that week's alone, and is marked as set apart from the build.
+  await program3.getByRole('button', { name: /^Strength A, week 2, Monday: / }).click();
+  const liftWeek = program3.getByRole('region', { name: 'Strength A, week 2', exact: true });
+  const weekReps = liftWeek.getByRole('textbox', { name: 'Strength A, week 2: reps, in reps', exact: true });
+  await weekReps.fill(String(baseReps + 1));
+  await weekReps.press('Enter');
+  await program3.getByRole('button', { name: new RegExp(`^Strength A, week 2, Monday: [^.]*${baseReps + 1}[^.]*\\. Set apart from how it builds\\.`) }).waitFor();
+  await program3.getByRole('button', { name: new RegExp(`^Strength A, week 3, Monday: [^.]*${baseReps + 4}[^.]*\\. Change this week$`) }).waitFor();
+  assert.match(await strengthRow.innerText(), /1 week differs/);
+  await liftWeek.getByRole('button', { name: 'Done', exact: true }).click();
+  // One week of the planned run asks for more: every step of it can be opened from its week.
+  await program3.getByRole('button', { name: /^Tempo run, week 2, Friday: 20 min\./ }).click();
+  await program3.getByRole('region', { name: 'Tempo run, week 2', exact: true }).getByRole('button', { name: 'Edit every step of week 2’s run', exact: true }).click();
   const run = page.getByRole('form', { name: 'Plan Outdoor Run', exact: true });
   await run.getByRole('heading', { name: 'Tempo run, week 2', exact: true }).waitFor();
   await run.getByRole('textbox', { name: 'Step 2: time', exact: true }).fill('25:00');
   await run.getByRole('button', { name: 'Use for week 2', exact: true }).click();
   await run.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: /^Tempo run, week 2: 25 min\./ }).waitFor();
+  await program3.getByRole('button', { name: /^Tempo run, week 2, Friday: 25 min\./ }).waitFor();
+  // A week's own tools open under it.
+  await program3.getByRole('button', { name: 'Edit week 3', exact: true }).click();
+  await program3.getByRole('region', { name: 'Week 3', exact: true }).getByRole('textbox', { name: 'Week 3 label', exact: true }).fill('Peak');
+  await program3.getByRole('rowheader', { name: /Week 3.*Peak/s }).waitFor();
+  await program3.getByRole('region', { name: 'Week 3', exact: true }).getByRole('button', { name: 'Done', exact: true }).click();
+  if (width > 640) await fits('The Training program tab with changes');
   assert.equal((await apiCall('GET', '/api/state')).plan.version, after.plan.version, 'Nothing is saved until Save changes.');
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();
   await page.getByText('Unsaved changes to your program.', { exact: true }).waitFor({ state: 'hidden' });
@@ -164,6 +198,9 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
     assert.deepEqual(entries(week, 'mon'), [strength.id, core.id]);
     assert.deepEqual(entries(week, 'thu'), [strength.id]);
   }
+  assert.deepEqual(program.weeks.map(week => week.targets?.[benchSlot.id]?.target_reps ?? baseReps), [baseReps, baseReps + 1, baseReps + 4],
+    'The refilled build, with week 2 as typed.');
+  assert.equal(program.weeks[2].label, 'Peak');
   assert.deepEqual(JSON.parse(program.weeks[1].targets[tempoSlot].run_steps)[1], { kind: 'work', duration_s: 1500 });
   assert.equal(program.weeks[0].targets?.[tempoSlot], undefined, 'Other weeks keep the workout’s own run.');
   assert.deepEqual(JSON.parse(after.plan.workouts.find(workout => workout.id === tempo.id).exercises[0].run_steps), ownSteps, 'The workout itself is unchanged.');

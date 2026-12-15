@@ -192,8 +192,8 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .cal-legend i.dot, .cal-dot { width: 0.45rem; height: 0.45rem; border-radius: 50%; border: 0; background: var(--accent); }
 .cal-wrap { container-type: inline-size; }
 .program-cal { min-width: 880px; background: var(--bg); }
-.cal-row { display: grid; grid-template-columns: 6.75rem repeat(7, minmax(0, 1fr)); }
-.program-cal.charted .cal-row { grid-template-columns: 6.75rem repeat(7, minmax(0, 1fr)) 5.5rem; }
+.cal-row { display: grid; grid-template-columns: 7.5rem repeat(7, minmax(0, 1fr)); }
+.program-cal.charted .cal-row { grid-template-columns: 7.5rem repeat(7, minmax(0, 1fr)) 5.5rem; }
 .cal-row + .cal-row { border-top: 1px solid var(--line); }
 .cal-row.head > div {
   padding: 0.45rem 0.55rem; font-family: JetBrains, monospace; font-size: 0.72rem; text-transform: uppercase;
@@ -224,6 +224,21 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .cal-track, .cal-track span { display: block; height: 5px; border-radius: 3px; background: var(--surface-2); }
 .cal-track span { background: var(--accent); }
 .cal-track.light span { background: color-mix(in srgb, var(--accent) 40%, var(--surface-2)); }
+.cal-row.now > .cal-week { box-shadow: inset 3px 0 0 var(--signal-fill), 1px 0 0 var(--line); }
+.cal-row.now > .cal-week .kicker { color: var(--signal); }
+.cal-row.now > .cal-week, .cal-row.now > .cal-day, .cal-row.now > .cal-total { background: var(--surface-2); }
+.cal-row.done > .cal-day, .cal-row.done > .cal-total { opacity: 0.6; }
+.cal-done { font-size: 0.75rem; }
+.cal-week .kicker { white-space: nowrap; }
+.week-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.week-tools .block-label { min-height: 44px; width: 14rem; max-width: 100%; }
+.week-tools button { min-height: 44px; }
+.week-editor-onward { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; }
+.week-editor-onward button { min-height: 44px; }
+.week-editor-onward .fine { margin: 0; }
+.week-editor-more { justify-self: start; }
+.block-builds .build-rows { display: grid; gap: 0.6rem; }
+.block-builds .build-across small { font-family: inherit; }
 .cal-row.editing { grid-template-columns: minmax(0, 1fr) !important; background: var(--surface); }
 .cal-editor { padding: 0.75rem; min-width: 0; }
 .week-editor { border: 1px solid var(--accent); border-radius: var(--radius); padding: 0.8rem 0.95rem; background: var(--surface); display: grid; gap: 0.7rem; max-width: min(46rem, calc(100cqw - 1.5rem)); position: sticky; left: 0.75rem; }
@@ -244,11 +259,6 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .setup-easy { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.6rem; margin: 0 0 0.75rem; }
 .setup-easy label { font-size: 0.8125rem; color: var(--muted); }
 .setup-easy .fine { margin: 0; }
-.builds-by { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
-.builds-by select { border-color: var(--accent); color: var(--accent); font-weight: 600; max-width: 14.5rem; }
-.builds-amount { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; font-size: 0.8125rem; }
-.builds-amount input.short { width: 3.75rem; }
-.build-table td:nth-child(2), .block-table td.builds-cell { min-width: 15.5rem; }
 .build-value { font-family: JetBrains, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .build-table .block-week { min-width: 7rem; }
 
@@ -263,9 +273,6 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .block-setup-change .check input { min-height: 0 !important; width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
 .block-targets .section-head { align-items: center; }
 .block-targets .section-head h2 { font-family: inherit; letter-spacing: 0; font-size: 1.2rem; font-weight: 650; margin: 0; }
-.block-table thead th.block-col {
-  font-family: JetBrains, monospace; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em;
-}
 
 @media (max-width: 640px) {
   .build-label { flex-basis: 100%; padding-bottom: 0; }

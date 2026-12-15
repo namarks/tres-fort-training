@@ -392,12 +392,7 @@ partner training are not web features.
       between days; a lift's other exercises move by the same amount as
       its first, and one exercise's own weeks are still changed on the
       Training program tab after starting, as is "Edit all steps" for a
-      run; that tab still reads a rule back in the old way, so a program
-      built from a start to a finish reads there as an added amount when
-      its steps are even and as set by hand otherwise.
-    - Not in this change, its own pull request: bringing the calendar
-      and the start-to-finish rows to the Training program tab of a
-      program that is already running.
+      run.
   - Then the coach handoff (owner, 2026-12-15: "for a lot of people,
     this might be easier to do with an AI and have this fill it in", with
     the builder still whole without one): the member copies a prompt into
@@ -434,6 +429,45 @@ partner training are not web features.
       ask is only offered for a saved program; and the wording of the
       `set_program` tool itself is unchanged, since that needs an API
       release.
+  - Then the same calendar and start-to-finish rows on the Training
+    program tab of a program that is running (`RunningBlock` in
+    `web/src/BlockPage.tsx`), in place of the table of weeks and its
+    "Builds by" column. Web only, no API change, nothing new stored.
+    - A saved program holds its weeks, not the rule that filled them, so
+      each workout is read back from them (`readBuild` in
+      `web/src/blockBuild.ts`, pure): this week's amount and pace as the
+      start, the last building week's as the finish, and even steps or
+      hold-then-step, whichever its weeks follow. A week that does not
+      follow is marked as set apart, and a workout most of whose weeks
+      are apart reads as set week by week.
+    - "How it builds" (`web/src/BlockBuilds.tsx`): a row per workout in
+      the program with its days and where it goes from this week to the
+      last building week. Change opens the same start, finish and "in
+      between" fields as the setup, shows the weeks as they would be
+      filled, and writes them only on "Fill weeks N to M": from this
+      week on, so the weeks already done keep what they asked for, and
+      only the amount or only the pace when just one was changed. Days
+      change from this week on, and the easier-week choice moves the
+      easier weeks still to come.
+    - "Week by week" (`web/src/ProgramCalendar.tsx`, shared with the
+      setup): this week marked, the weeks done dimmed, what repeats
+      every week dashed, the event on its date. A workout opens that
+      week: every number it has that week and its pace, its days in that
+      week, "Build weeks N+1 to M on from this week", and for a week set
+      apart, "Back to how it builds". "Edit every step" of a run and
+      each exercise's own weeks open from there. "Edit week" holds the
+      week's label, Make week lighter and the copies to later weeks.
+    - Nothing is written until Save changes, as before; Change the
+      setup, End program, sorting an older program and the coach's mark
+      and ask are unchanged.
+    - Known limits: easier and event weeks are told by their labels, so
+      a week whose label was changed reads as a building week; a fill
+      from a later week draws the line again from that week, so a
+      program read back and filled can differ by a rounding step from
+      the one first built; a program made on the iPhone or by the event
+      builder (no list of its own workouts) gets the calendar and the
+      week editor without the rows or a week's days; a week's numbers
+      still belong to the workout, with no dragging between days.
 - [ ] **P3 — Trends and progress**
   - Equal in importance to plan editing; it can run alongside P2 once P1 is
     in.
@@ -627,11 +661,14 @@ outside gate.
 The rebuilt second and third steps of building a program (P2, owner's pick
 of 2026-12-15: a start and a finish for each workout, then a calendar to
 check each week, public
-[PR #82](https://github.com/namarks/tres-fort-training/pull/82)) merged on
-2026-12-15 and are not released; the coach handoff after them (a prompt
-copied into the member's own AI app, and a mark on the program it saves)
-is in review. Both are web only and need no API release first. Next for
-them: the same calendar on the Training program tab.
+[PR #82](https://github.com/namarks/tres-fort-training/pull/82)) and the
+coach handoff after them (a prompt copied into the member's own AI app, and
+a mark on the program it saves, public
+[PR #83](https://github.com/namarks/tres-fort-training/pull/83)) merged on
+2026-12-15 and are not released. The same calendar and start-to-finish rows
+on the Training program tab of a running program are in review. All three
+are web only and need no API release first: one release of `tres-fort-web`
+with the owner's written go-ahead carries them.
 
 The guided block start and the Add box by type (P2, public PR #13) were
 released on 2026-11-19. Released on 2026-11-17 with the owner's go-ahead (API first, then the web

@@ -136,6 +136,28 @@ export function placingInWeek<P extends ProgramBody>(program: P, index: number, 
   return { ...program, weeks };
 }
 
+/** A workout put on exactly these weekdays from week `from` on (own form);
+ * the weeks before keep theirs, and a day with no room is left as it is. */
+export function placingFrom<P extends ProgramBody>(program: P, from: number, workoutId: string, days: readonly Weekday[]): P {
+  return program.weeks.reduce((next, _, index) => (index < from ? next : placingInWeek(next, index, workoutId, days)), program);
+}
+
+/** The weekdays a workout is on from week `from` on, and whether those weeks differ. */
+export function daysFrom(program: ProgramBody, from: number, workoutId: string): { days: Weekday[]; varies: boolean } {
+  const perWeek = program.weeks.map((_, index) => daysIn(program, index, workoutId)).slice(from);
+  const shapes = new Set(perWeek.map((days) => days.join(',')));
+  return { days: WEEKDAYS.filter((day) => perWeek.some((days) => days.includes(day))), varies: shapes.size > 1 };
+}
+
+/** The weekdays where some week from `from` on has no room for one more workout. */
+export function fullFrom(program: ProgramBody, from: number, workoutId: string): Weekday[] {
+  return WEEKDAYS.filter((day) => program.weeks.some((week, index) => {
+    if (index < from) return false;
+    const entries = dayEntries(week, day);
+    return !entries.includes(workoutId) && entries.length > MAX_SCHEDULE_EXTRAS;
+  }));
+}
+
 /** One more workout in the block, on these weekdays in every week. */
 export function addingToBlock<P extends ProgramBody>(program: P, workoutId: string, days: readonly Weekday[]): P {
   const listed = Array.isArray(program.workout_ids) && !program.workout_ids.includes(workoutId)

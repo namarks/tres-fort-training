@@ -17,10 +17,11 @@ export async function manualProgressionJourney({ page, origin, apiCall, width = 
     weeks: [{ week: { mon: created.id, wed: created.id } }, { week: { mon: created.id }, targets: { [slot.id]: { target_weight: 120 } } }] }, expected_version: state.plan.version });
   state = await apiCall('GET', '/api/state');
   const beforeProgram = JSON.parse(state.plan.meta).program;
-  // The block is shaped in its own tab; each week's tools are in its column.
+  // The program is shaped in its own tab; each week's tools open under it on the calendar.
   await page.goto(`${origin}/#block`);
-  const firstWeek = page.getByRole('columnheader').filter({ hasText: /^Week 1\b/ }).first();
-  await firstWeek.locator('summary').click();
+  const openTools = page.getByRole('button', { name: 'Edit week 1', exact: true });
+  const firstWeek = page.getByRole('region', { name: 'Week 1', exact: true });
+  await openTools.click();
   await firstWeek.getByRole('button', { name: 'Make week lighter', exact: true }).click();
   const preview = page.getByRole('region', { name: 'Make week lighter', exact: true });
   await preview.waitFor();
@@ -52,7 +53,7 @@ export async function manualProgressionJourney({ page, origin, apiCall, width = 
     { 'X-TresFort-Write-Protocol': 'attempt-v1' });
   const active = (await apiCall('GET', '/api/state')).sessions.find(s => s.id === session.id);
   assert.equal(active?.status, 'in_progress', 'The refusal check requires a genuinely active session.');
-  await firstWeek.locator('summary').click();
+  await openTools.click();
   await firstWeek.getByRole('button', { name: 'Make week lighter', exact: true }).click();
   await preview.getByRole('button', { name: 'Apply to program draft', exact: true }).click();
   await page.getByRole('button', { name: 'Save changes', exact: true }).first().click();

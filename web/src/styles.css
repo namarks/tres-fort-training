@@ -854,25 +854,13 @@ input.short { width: 5.5rem; }
 .block-head .kicker { color: var(--signal); margin-bottom: 0.2rem; }
 /* The week table scrolls inside its own box, never the page. */
 .block-page > * { min-width: 0; max-width: 100%; }
-.block-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 0.8125rem; }
-.block-table th, .block-table td { border-bottom: 1px solid var(--line); padding: 0.5rem 0.6rem; text-align: left; vertical-align: middle; }
-.block-table tbody tr:last-child > * { border-bottom: 0; }
-.block-table thead th { vertical-align: bottom; font-weight: 400; color: var(--muted); }
-.block-table thead th:first-child, .block-table thead th:nth-child(2) {
-  font-family: JetBrains, monospace; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em;
-}
 /* The workout's name stays in view while the weeks scroll sideways. */
-.block-table tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); min-width: 9.5rem; max-width: 14rem; }
-.block-table tbody th strong { display: block; font-weight: 650; font-size: 0.875rem; overflow-wrap: anywhere; }
-.block-table tbody th small { display: block; font-weight: 400; }
 .block-week { min-width: 8.5rem; border-top: 3px solid transparent; }
 .block-week > * { display: block; }
 .block-week strong { color: var(--text); font-size: 0.9375rem; font-weight: 650; }
 /* Orange marks where you are (DESIGN-SYSTEM.md): the week the block is in. */
 .block-week.now { border-top-color: var(--signal-fill); background: var(--surface-2); }
 .block-week.now .kicker { color: var(--signal); }
-.block-cell.now { background: var(--surface-2); }
-.block-week .week-menu summary { display: inline-flex; align-items: center; min-height: 44px; }
 button.target, button.day-pick {
   width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.3rem 0.6rem;
   font-family: JetBrains, monospace; font-size: 0.8125rem; font-variant-numeric: tabular-nums; text-align: center;
@@ -880,10 +868,6 @@ button.target, button.day-pick {
 button.day-pick { width: auto; min-width: 4.5rem; white-space: nowrap; }
 button.target:hover:not(:disabled), button.day-pick:hover:not(:disabled) { border-color: var(--accent); }
 button.day-pick[aria-expanded='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.block-days-row > td { background: var(--bg); }
-.block-days { border: 0; margin: 0; padding: 0; min-width: 0; position: sticky; left: 0.6rem; display: inline-block; max-width: min(100%, calc(100vw - 64px)); }
-.block-days legend { padding: 0; font-weight: 600; font-size: 0.8125rem; margin-bottom: 0.4rem; }
-.block-day-toggles { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .day-toggle {
   position: relative; display: inline-grid; place-items: center; min-width: 48px; min-height: 44px; padding: 0 0.6rem;
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-weight: 600; cursor: pointer;
@@ -921,9 +905,6 @@ button.day-pick[aria-expanded='true'] { border-color: var(--accent); box-shadow:
 .block-run { scroll-margin-top: 16px; max-width: 820px; }
 .block-run .run-plan h3 { font-size: 1.2rem; }
 .block-targets { scroll-margin-top: 16px; }
-@media (max-width: 800px) {
-  .block-table tr > th:first-child { min-width: 7.5rem; max-width: 9rem; }
-}
 
 /* ---- diagnostics (owner only) ----------------------------------------- */
 .diagnostics { padding: 24px 16px; max-width: 1040px; margin: 0 auto; }
@@ -1046,10 +1027,6 @@ a.ghost { text-decoration: none; display: inline-block; }
 }
 .week-head strong { overflow-wrap: anywhere; }
 .week-row.current .week-head { box-shadow: inset 3px 0 0 var(--signal-fill); }
-.week-menu { margin-top: 0.15rem; }
-.week-menu summary { color: var(--accent); cursor: pointer; font-size: 0.78rem; font-weight: 600; }
-.week-menu-body { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; margin-top: 0.35rem; }
-.week-menu-body .block-label { width: 100%; }
 .weeks .block-end { grid-template-columns: minmax(0, 1fr); border-top: 1px dashed var(--line); }
 .block-end > div { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem 0.6rem; background: var(--surface); font-size: 0.8125rem; }
 .plan-page .day.today .day-number { width: auto; min-width: 1.6rem; padding: 0 0.35rem; }
@@ -1069,7 +1046,6 @@ a.ghost { text-decoration: none; display: inline-block; }
   .weeks .grid-row { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .weeks .week-col { display: none; }
   .weeks .week-head { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
-  .weeks .week-head .week-menu { flex-basis: 100%; }
   .weeks .week-row .day, .weeks .every-week .day { min-height: 64px; }
   .weeks .calendar-icon-chip { padding: 5px 2px; }
   .weeks .activity-icon { width: 22px; height: 22px; }

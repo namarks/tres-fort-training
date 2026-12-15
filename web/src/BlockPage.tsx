@@ -4,7 +4,8 @@ import { dayEntries } from '../../src/programLayers';
 import { WEEKDAYS, type Weekday } from '../../src/types';
 import type { StateResponse } from './api';
 import { BlockReview, BlockSettings, TargetsByWeek, useBlockEditor, type ActiveBlock } from './BlockEditor';
-import { applyingBuild, buildLabel, buildOptions, detectedBuild, EASY_CHOICES, labelingEasyWeeks, type BuildRule, type EasyEvery } from './blockBuild';
+import { HowItBuilds } from './BlockBuilds';
+import { backToBuild, buildChoices, buildingOnFrom, buildValue, readBuild, settingBuildValue, settingWeekPace } from './blockBuild';
 import { BlockSetup, listed } from './BlockSetup';
 import { AskCoach, CoachBanner, useCoachSave } from './CoachHandoff';
 import { eventOf } from './event';
@@ -14,22 +15,18 @@ import {
   blockDays,
   blockWorkouts,
   dayFull,
-  fullDays,
-  daysIn,
   daysLabel,
   hasWeekTargets,
-  headlineName,
   headlineSlot,
   isPlannedRun,
-  placingOn,
-  removingFromBlock,
+  placingInWeek,
   sortingBlock,
   suggestedSorting,
-  weekHeadline,
 } from './blockLayers';
 import { addingWeek, copyingDown, liveWorkouts, MAX_PROGRAM_WEEKS, relabeling, removingLastWeek, settingRunSteps, shortDate, weekStart, workoutsInBlock, type ProgramBody } from './blocks';
 import { applySlotTargets } from '../../src/programTargets';
-import { localToday, WEEKDAY_LABELS, type Slot, type Workout } from './model';
+import { formatClock, localToday, WEEKDAY_LABELS, type Slot, type Workout } from './model';
+import { ProgramCalendar, type WeekEditing } from './ProgramCalendar';
 import { RunPlanEditor } from './RunPlanEditor';
 import { isNewBlockDraft, NEW_BLOCK_DOCUMENT } from './programmingDrafts';
 import { useEditorDraft } from './useEditorDraft';
@@ -135,19 +132,6 @@ function blockPosition(block: ActiveBlock, today: string): string {
   return `Ended ${shortDate(addDays(draft.start, draft.weeks.length * 7 - 1))}`;
 }
 
-const ordinal = (n: number) => (n === 3 ? '3rd' : `${n}th`);
-
-/** A rule as the member picked it, and the weeks it filled for its workout. */
-interface Picked { rule: BuildRule; easyEvery: EasyEvery; weeks: string }
-
-/** One workout's targets in every week, as text: changes when any of them does. */
-function weeksOf(program: ProgramBody, workout: Workout): string {
-  return JSON.stringify(program.weeks.map((week) => workout.exercises.map((slot) => {
-    const targets = week.targets?.[slot.id];
-    return targets ? Object.entries(targets).sort(([a], [b]) => a.localeCompare(b)) : null;
-  })));
-}
-
 function RunningBlock({ block, state, today, busy, miles, accountId, reload }: {
   block: ActiveBlock; state: StateResponse; today: string; busy: boolean; miles: boolean; accountId: string; reload: () => Promise<void>;
 }) {
@@ -169,8 +153,6 @@ function RunningBlock({ block, state, today, busy, miles, accountId, reload }: {
     }
     return null;
   });
-  // Workouts the member chose to set week by week, until a rule is picked again.
-  const [byHand, setByHand] = useState<string[]>([]);
   const rows = blockWorkouts(draft, plan.workouts);
   const lastDay = addDays(draft.start, draft.weeks.length * 7 - 1);
   const [runFor, setRunFor] = useState<{ workoutId: string; index: number } | null>(null);
@@ -189,59 +171,35 @@ function RunningBlock({ block, state, today, busy, miles, accountId, reload }: {
   };
   const runWorkout = runFor ? rows.find((workout) => workout.id === runFor.workoutId) : undefined;
   const runSlot = runWorkout ? headlineSlot(runWorkout, draft) : undefined;
-  // A rule changed while the block runs fills from this week on; earlier weeks keep what they asked for.
+  // A change to how a workout builds fills from this week on; earlier weeks keep what they asked for.
   const from = block.thisWeek ?? 0;
   const draftKey = JSON.stringify(draft);
+  // How each workout builds, read from the weeks as they stand.
   const builds = useMemo(
-    () => new Map(rows.map((workout) => [workout.id, detectedBuild(draft, workout, miles, from)])),
+    () => new Map(rows.map((workout) => [workout.id, readBuild(draft, workout, miles, from)])),
     // The draft is a new object each render; its text says when it changed.
     [draftKey, plan.workouts, miles, from],
   );
-  // A rule picked here stays as picked while the weeks it filled stand. Read
-  // back from those weeks it can come out different: a small amount rounds
-  // to the steps a load moves in, so "+2" on the way to "+2.5" would
-  // otherwise turn into "set by hand" and take the field away mid-typing.
-  const [picked, setPicked] = useState<Record<string, Picked>>({});
-  const pickedFor = (workout: Workout): Picked | null => {
-    const entry = picked[workout.id];
-    return entry && entry.weeks === weeksOf(draft, workout) ? entry : null;
-  };
-  const standing = rows.map(pickedFor).find((entry) => entry?.rule.kind === 'add');
-  const easyEvery: EasyEvery = standing ? standing.easyEvery
-    : [...builds.values()].find((build) => build.rule.kind === 'add' && build.easyEvery != null)?.easyEvery ?? null;
-  const ruleOf = (workout: Workout): BuildRule => byHand.includes(workout.id) ? { kind: 'manual' }
-    : pickedFor(workout)?.rule ?? builds.get(workout.id)?.rule ?? { kind: 'manual' };
-  const setRule = (workout: Workout, rule: BuildRule) => {
-    if (rule.kind === 'manual') {
-      setByHand([...byHand.filter((id) => id !== workout.id), workout.id]);
-      openTargets(workout, from);
-      return;
-    }
-    setByHand(byHand.filter((id) => id !== workout.id));
-    const next = applyingBuild(draft, workout, rule, { easyEvery, from, miles });
-    setPicked({ ...picked, [workout.id]: { rule, easyEvery, weeks: weeksOf(next, workout) } });
-    setDraft(next);
-  };
-  const setEasy = (next: EasyEvery) => {
-    let changed = draft;
-    const kept: Record<string, Picked> = {};
-    for (const workout of rows) {
-      const rule = ruleOf(workout);
-      if (rule.kind === 'add') {
-        changed = applyingBuild(changed, workout, rule, { easyEvery: next, from, miles });
-        kept[workout.id] = { rule, easyEvery: next, weeks: weeksOf(changed, workout) };
-      } else {
-        const entry = pickedFor(workout);
-        if (entry) kept[workout.id] = entry;
-      }
-    }
-    setPicked(kept);
-    setDraft(labelingEasyWeeks(changed, next));
-  };
-  const anyBuilding = rows.some((workout) => ruleOf(workout).kind === 'add');
   const race = eventOf(state);
   const event = race && race.date >= draft.start && race.date <= lastDay ? race : null;
   const beside = block.layered ? besideBlock(draft, plan.schedule, plan.workouts) : [];
+  const done = (index: number) => !draft.repeat && addDays(weekStart(draft, index), 6) < today;
+  const editing: WeekEditing = {
+    fields: (workout, week) => buildChoices(workout, miles).map((option) => option.target).filter((target) => buildValue(draft, week, workout, target) != null),
+    marked: (id, week) => { const read = builds.get(id); return !!read && read.follows && read.apart.includes(week); },
+    mark: 'Set apart from how it builds',
+    lazy: true,
+    type: (workout, week, change) => setDraft('pace' in change
+      ? settingWeekPace(draft, workout, week, change.pace) : settingBuildValue(draft, workout, change.target, week, change.amount)),
+    ...(block.layered ? { days: (workout: Workout, week: number, days: Weekday[]) => setDraft(placingInWeek(draft, week, workout.id, days)) } : {}),
+    rebuild: (workout, week) => setDraft(buildingOnFrom(draft, workout, week, miles)),
+    reset: (workout, week) => setDraft(backToBuild(draft, workout, miles, from, week)),
+    more: (workout, week) => hasWeekTargets(workout) ? (
+      <button type="button" className="link week-editor-more" disabled={busy} onClick={() => openTargets(workout, week)}>
+        {isPlannedRun(headlineSlot(workout, draft)) ? `Edit every step of week ${week + 1}’s run` : 'Set each exercise, week by week'}
+      </button>
+    ) : null,
+  };
   return (
     <>
       {coach.save && <CoachBanner at={coach.save.at} onGood={coach.dismiss} onAsk={ask} />}
@@ -296,51 +254,31 @@ function RunningBlock({ block, state, today, busy, miles, accountId, reload }: {
       )}
       {ending && <EndBlock block={block} busy={busy} onClose={() => setEnding(false)} />}
       {!block.layered && <SortBlock block={block} state={state} busy={busy} />}
-      {lighterWeek != null && draft.weeks[lighterWeek]
-        && <WeekAdjustment key={`${block.programId}:${lighterWeek}`} block={block} index={lighterWeek} workouts={plan.workouts} onClose={() => setLighterWeek(null)} />}
+      {lighterWeek != null && draft.weeks[lighterWeek] && (
+        <div id="block-lighter" className="block-run">
+          <WeekAdjustment key={`${block.programId}:${lighterWeek}`} block={block} index={lighterWeek} workouts={plan.workouts} onClose={() => setLighterWeek(null)} />
+        </div>
+      )}
+
+      {block.layered && <HowItBuilds block={block} rows={rows} builds={builds} from={from} miles={miles} busy={busy} />}
 
       <section className="panel block-weeks" aria-labelledby="block-weeks-title">
         <div className="block-weeks-head">
           <div>
             <h2 id="block-weeks-title">Week by week</h2>
-            <p className="muted">Pick how each workout builds and its weeks fill in. Choose any week’s target to change just that week.</p>
+            <p className="muted">Choose a workout in any week to change that week.</p>
           </div>
-          {block.layered && (anyBuilding || easyEvery != null) && (
-            <div className="setup-easy">
-              <label htmlFor="block-easy">Easier week</label>
-              <select id="block-easy" value={easyEvery ?? 0} disabled={busy} onChange={(e) => setEasy((Number(e.target.value) || null) as EasyEvery)}>
-                {EASY_CHOICES.map((choice) => (
-                  <option key={choice ?? 0} value={choice ?? 0} disabled={choice != null && draft.weeks.length < choice}>
-                    {choice == null ? 'None' : `Every ${ordinal(choice)} week`}
-                  </option>
-                ))}
-              </select>
-            </div>
+        </div>
+        {rows.length === 0 && !block.layered
+          ? <p className="muted">This program has no workouts yet.</p>
+          : (
+            <ProgramCalendar body={draft} live={block.layered ? [...liveWorkouts(plan.workouts).values()] : rows}
+              usual={block.layered ? { week: plan.schedule.week, ...(plan.schedule.extras ? { extras: plan.schedule.extras } : {}) } : NO_WEEK}
+              own={rows.map((workout) => workout.id)} editing={editing} miles={miles} busy={busy}
+              event={event ? { name: event.name, date: event.date, goal: event.goal_time_s ? formatClock(event.goal_time_s) : '' } : null}
+              now={block.thisWeek ?? null} done={done}
+              weekTools={(index) => <WeekTools block={block} index={index} onLighten={(week) => { setLighterWeek(week); reveal('block-lighter'); }} />} />
           )}
-        </div>
-        <div className="block-grid-wrap">
-          <table className="block-table">
-            <thead>
-              <tr>
-                <th scope="col">Workout</th>
-                <th scope="col">Day</th>
-                {block.layered && <th scope="col" className="block-col">Builds by</th>}
-                {draft.weeks.map((week, index) => (
-                  <WeekColumn key={index} block={block} index={index} today={today} onLighten={setLighterWeek} />
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((workout) => (
-                <BlockRow key={workout.id} block={block} workout={workout} miles={miles} busy={busy} onTargets={openTargets}
-                  rule={ruleOf(workout)} onRule={(rule) => setRule(workout, rule)} />
-              ))}
-              {rows.length === 0 && (
-                <tr><td colSpan={draft.weeks.length + 3} className="muted">This program has no workouts yet. Choose Change the setup to add one.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
         {block.layered && (
           <p className="fine muted block-beside-line">
             {beside.length > 0
@@ -373,113 +311,31 @@ function RunningBlock({ block, state, today, busy, miles, accountId, reload }: {
   );
 }
 
-/** One week's column heading: its number, first day, label and tools. */
-function WeekColumn({ block, index, today, onLighten }: { block: ActiveBlock; index: number; today: string; onLighten: (index: number) => void }) {
+const NO_WEEK = { week: { mon: null, tue: null, wed: null, thu: null, fri: null, sat: null, sun: null } };
+
+/** One week's own tools, opened from its date on the calendar: its label, a
+ * lighter week, and a copy of it to the weeks after. */
+function WeekTools({ block, index, onLighten }: { block: ActiveBlock; index: number; onLighten: (index: number) => void }) {
   const draft = block.draft;
   const week = draft.weeks[index]!;
-  const monday = weekStart(draft, index);
-  const now = block.thisWeek === index;
-  const done = !draft.repeat && addDays(monday, 6) < today;
   return (
-    <th scope="col" className={['block-week', now ? 'now' : '', done ? 'done' : ''].filter(Boolean).join(' ')}>
-      <span className="kicker">Week {index + 1}{now ? ' · now' : ''}</span>
-      <strong>{shortDate(monday).slice(5)}</strong>
-      {week.label?.trim() ? <span className="muted">{week.label.trim()}</span> : done ? <span className="muted">Done</span> : null}
-      <details className="week-menu">
-        <summary>Edit week</summary>
-        <div className="week-menu-body">
-          <button type="button" className="ghost small" onClick={() => onLighten(index)}>Make week lighter</button>
-          <input aria-label={`Week ${index + 1} label`} className="block-label" maxLength={40}
-            value={week.label ?? ''} placeholder="Label, like Base or Easy"
-            onChange={(e) => block.setDraft(relabeling(draft, index, e.target.value))} />
-          {index < draft.weeks.length - 1 && (
-            <>
-              <button type="button" className="ghost small" onClick={() => block.setDraft(copyingDown(draft, index, 'next'))}
-                title="Copy this week's days and targets to the next week">Copy to next week</button>
-              <button type="button" className="ghost small" onClick={() => block.setDraft(copyingDown(draft, index, 'all'))}
-                title="Copy this week's days and targets to every later week">Copy to all later weeks</button>
-            </>
-          )}
-        </div>
-      </details>
-    </th>
-  );
-}
-
-/** One block workout: its weekdays, and what each week asks of it. */
-function BlockRow({ block, workout, miles, busy, onTargets, rule, onRule }: {
-  block: ActiveBlock; workout: Workout; miles: boolean; busy: boolean; onTargets: (workout: Workout, index: number) => void;
-  rule: BuildRule; onRule: (rule: BuildRule) => void;
-}) {
-  const draft = block.draft;
-  const { days, varies } = blockDays(draft, workout.id);
-  const detail = headlineName(workout, draft);
-  const editable = hasWeekTargets(workout);
-  const [daysOpen, setDaysOpen] = useState(false);
-  const daysText = varies ? 'Varies' : daysLabel(days);
-  // Days it is on in some weeks that are full in others.
-  const crowded = fullDays(draft, workout.id, days);
-  return (
-    <>
-      <tr>
-        <th scope="row">
-          <strong>{workout.name}</strong>
-          {detail ? <small className="muted">{detail}</small> : null}
-        </th>
-        <td>
-          {block.layered ? (
-            <button type="button" className="day-pick" aria-expanded={daysOpen}
-              aria-label={`${workout.name}: days, ${varies ? 'they differ by week' : daysText}. Change days`}
-              onClick={() => setDaysOpen(!daysOpen)}>{daysText}</button>
-          ) : <span>{daysText}</span>}
-        </td>
-        {block.layered && <td className="builds-cell"><BuildsBy workout={workout} rule={rule} miles={miles} disabled={busy} onChange={onRule} /></td>}
-        {draft.weeks.map((_, index) => {
-          const on = daysIn(draft, index, workout.id).length > 0;
-          const text = on ? weekHeadline(workout, draft, index, miles) : '';
-          const classes = ['block-cell', block.thisWeek === index ? 'now' : ''].filter(Boolean).join(' ');
-          return (
-            <td key={index} className={classes}>
-              {!on ? <span className="muted">Not this week</span>
-                : editable ? (
-                  <button type="button" className="target" aria-label={`${workout.name}, week ${index + 1}: ${text || 'no target'}. Change targets`}
-                    onClick={() => onTargets(workout, index)}>{text || 'Set a target'}</button>
-                ) : <span className="muted">{text || 'As saved'}</span>}
-            </td>
-          );
-        })}
-      </tr>
-      {block.layered && daysOpen && (
-        <tr className="block-days-row">
-          <td colSpan={draft.weeks.length + 3}>
-            <fieldset className="block-days" disabled={busy}>
-              <legend>{workout.name}: days in every week of the program</legend>
-              <div className="block-day-toggles">
-                {WEEKDAYS.map((day) => {
-                  const on = days.includes(day);
-                  // A change puts the workout on the same days in every week, so each of them needs room in each week.
-                  const next = on ? days.filter((d) => d !== day) : [...days, day];
-                  return (
-                    <label key={day} className={on ? 'day-toggle on' : 'day-toggle'}>
-                      <input type="checkbox" checked={on} aria-label={WEEKDAY_LABELS[day]}
-                        disabled={next.length === 0 || fullDays(draft, workout.id, next).length > 0}
-                        onChange={() => block.setDraft(placingOn(draft, workout.id, next))} />
-                      <span aria-hidden="true">{WEEKDAY_LABELS[day].slice(0, 3)}</span>
-                    </label>
-                  );
-                })}
-                <button type="button" className="ghost small" onClick={() => setDaysOpen(false)}>Done</button>
-                <button type="button" className="ghost small danger" disabled={busy} aria-label={`Remove ${workout.name} from the program`}
-                  onClick={() => block.setDraft(removingFromBlock(draft, workout))}>Remove from program</button>
-              </div>
-              {varies && <p className="fine muted">The weeks differ now. A change here puts it on the same days in all of them.</p>}
-              {crowded.length > 0 && <p role="status" className="fine muted">{crowded.map((day) => WEEKDAY_LABELS[day]).join(', ')} already {crowded.length === 1 ? 'has' : 'have'} five workouts in some weeks, so this can’t go there in every week. Untick {crowded.length === 1 ? 'it' : 'them'} to change the other days.</p>}
-              {days.length === 1 && <p className="fine muted">To take it out of the program, choose Remove from program.</p>}
-            </fieldset>
-          </td>
-        </tr>
+    <div className="week-tools">
+      <label className="build-input">
+        <span className="build-label">Label</span>
+        <input aria-label={`Week ${index + 1} label`} className="block-label" maxLength={40}
+          value={week.label ?? ''} placeholder="Like Base or Easy"
+          onChange={(e) => block.setDraft(relabeling(draft, index, e.target.value))} />
+      </label>
+      <button type="button" className="ghost small" onClick={() => onLighten(index)}>Make week lighter</button>
+      {index < draft.weeks.length - 1 && (
+        <>
+          <button type="button" className="ghost small" onClick={() => block.setDraft(copyingDown(draft, index, 'next'))}
+            title="Copy this week's days and targets to the next week">Copy to next week</button>
+          <button type="button" className="ghost small" onClick={() => block.setDraft(copyingDown(draft, index, 'all'))}
+            title="Copy this week's days and targets to every later week">Copy to all later weeks</button>
+        </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -612,50 +468,5 @@ function EndBlock({ block, busy, onClose }: { block: ActiveBlock; busy: boolean;
         <button type="button" className="ghost" onClick={onClose}>Cancel</button>
       </div>
     </section>
-  );
-}
-
-/**
- * How one workout builds: the same every week, a little more each week, or
- * set by hand. The amount is typed beside the choice.
- */
-function BuildsBy({ workout, rule, miles, disabled, onChange }: {
-  workout: Workout; rule: BuildRule; miles: boolean; disabled?: boolean; onChange: (rule: BuildRule) => void;
-}) {
-  const options = buildOptions(workout, miles);
-  const option = rule.kind === 'add' ? options.find((entry) => entry.target === rule.target) : undefined;
-  const [text, setText] = useState<string | null>(null);
-  const shown = text ?? (rule.kind === 'add' && option ? String(Math.round((rule.amount / option.scale) * 100) / 100) : '');
-  const value = rule.kind === 'add' ? `add:${rule.target}` : rule.kind;
-  if (options.length === 0) {
-    return <span className="muted">{workout.exercises.length === 0 ? 'An activity: the same every week' : 'The same every week'}</span>;
-  }
-  return (
-    <span className="builds-by">
-      <select aria-label={`${workout.name}: builds by`} title={buildLabel(rule, options)} value={value} disabled={disabled} onChange={(event) => {
-        setText(null);
-        const next = event.target.value;
-        if (next === 'same' || next === 'manual') { onChange({ kind: next }); return; }
-        const chosen = options.find((entry) => `add:${entry.target}` === next);
-        if (chosen) onChange({ kind: 'add', target: chosen.target, amount: chosen.amount });
-      }}>
-        {options.map((entry) => <option key={entry.target} value={`add:${entry.target}`}>Add {entry.name} each week</option>)}
-        <option value="same">The same every week</option>
-        <option value="manual">I’ll set each week myself</option>
-      </select>
-      {rule.kind === 'add' && option && (
-        <span className="builds-amount">
-          <span aria-hidden="true">+</span>
-          <input className="short" inputMode="decimal" aria-label={`${workout.name}: ${option.name} added each week, in ${option.unit}`} value={shown} disabled={disabled}
-            onChange={(event) => {
-              setText(event.target.value);
-              const amount = Number(event.target.value.trim().replace(',', '.'));
-              if (event.target.value.trim() && Number.isFinite(amount) && amount > 0) onChange({ kind: 'add', target: option.target, amount: amount * option.scale });
-            }}
-            onBlur={() => setText(null)} />
-          <span className="muted">{option.unit} a week</span>
-        </span>
-      )}
-    </span>
   );
 }

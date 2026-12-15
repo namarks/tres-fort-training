@@ -2,7 +2,7 @@
 // guided block setup): one choice per workout fills every week, with an
 // easier week every few weeks. A rule is a starting point: any week can
 // still be changed by hand. Pure; a rule writes ordinary week targets, so
-// nothing new is stored and the choice shown later is read back from them.
+// nothing new is stored and what a running program shows is read back from them.
 import { addDays } from '../../src/calendarProjection';
 import { applySlotTargets } from '../../src/programTargets';
 import { parseRunSteps, RUN_EXERCISE_ID, RUN_STEP_LIMITS, type RunPlanItem, type RunStep, type RunStepTarget } from '../../src/runSteps';
@@ -296,16 +296,6 @@ export function previewing(workout: Workout, rule: BuildRule, weeks: number, opt
   return applyingBuild(blank, workout, rule, options);
 }
 
-/** "+ 1 rep a week", "+ 2 min a week", "The same every week". */
-export function buildLabel(rule: BuildRule, options: readonly BuildOption[]): string {
-  if (rule.kind === 'same') return 'The same every week';
-  if (rule.kind === 'manual' || rule.kind === 'to') return 'Set week by week';
-  const option = options.find((entry) => entry.target === rule.target);
-  if (!option) return 'Set week by week';
-  const amount = rule.amount / option.scale;
-  return `+ ${trim(amount)} ${option.unit}${option.counted && amount !== 1 ? 's' : ''} a week`;
-}
-
 // ---- writing a rule into the weeks -----------------------------------------
 
 function withoutSlots(week: ProgramWeek, ids: ReadonlySet<string>): ProgramWeek {
@@ -330,7 +320,9 @@ function flattened<P extends ProgramBody>(program: P, workout: Workout, from: nu
   return { ...program, weeks };
 }
 
-const multipleOf = (value: number, grid: number) => Math.abs(value / grid - Math.round(value / grid)) < 1e-6;
+// A week keeps a distance to a tenth of a meter, so an amount read back from
+// two weeks is a multiple to within that.
+const multipleOf = (value: number, grid: number) => Math.abs(value / grid - Math.round(value / grid)) < 1e-3;
 
 /** Steps counted from the first week's value, so it keeps its own. */
 const snapped = (value: number, start: number, grid: number) => start + Math.round((value - start) / grid) * grid;
@@ -358,8 +350,13 @@ function series(start: number, amount: number, from: number, weeks: number, easy
 /** How a rule fills the weeks: which are easier, whether the last is a
  * lighter event week (start-to-finish rules only), and the week it fills
  * from. `keep` has a start-to-finish rule build on from what the first week
- * holds (a week the member changed) instead of the rule's own start. */
-export interface BuildOptions { easyEvery: EasyEvery; from?: number; miles: boolean; eventWeek?: boolean; keep?: boolean }
+ * holds (a week the member changed) instead of the rule's own start; left
+ * out, a rule filled from a later week keeps that week. `roles` names every
+ * week of a program that is already saved, in place of `easyEvery` and
+ * `eventWeek`. */
+export interface BuildOptions {
+  easyEvery: EasyEvery; from?: number; miles: boolean; eventWeek?: boolean; keep?: boolean; roles?: readonly WeekRole[];
+}
 
 /** What a week is to a start-to-finish rule: one that builds, an easier
  * one, or the lighter week of the event. */
@@ -506,11 +503,14 @@ export function climbs(rule: ToRule): boolean {
  * finishes the same) then stays at what that week has, never drifting back. */
 function applyingTo<P extends ProgramBody>(program: P, workout: Workout, rule: ToRule, options: BuildOptions & { from: number }): P {
   const { from, miles } = options;
-  const kept = from > 0 || !!options.keep;
+  const kept = options.keep ?? from > 0;
   // Lighter weeks stay lighter for a rule that builds, whatever a changed week now holds.
   const dips = climbs(rule);
   const count = program.weeks.length;
-  const roles = weekRoles(count, options.easyEvery, !!options.eventWeek, from);
+  // The week a rule fills from always builds, whatever it is named.
+  const roles = options.roles
+    ? Array.from({ length: count - from }, (_, offset): WeekRole => (offset === 0 ? 'build' : options.roles![from + offset] ?? 'build'))
+    : weekRoles(count, options.easyEvery, !!options.eventWeek, from);
   let next = flattened(program, workout, from);
   const field = FIELD_OF[rule.target];
   if (field) {
@@ -733,24 +733,7 @@ export function weekAim(program: ProgramBody, index: number, workout: Workout): 
   return items ? aimStep(items)?.target : undefined;
 }
 
-// ---- reading a rule back from the weeks -------------------------------------
-
-/** What one week asks of a workout, for telling two blocks apart. */
-function weekSignature(program: ProgramBody, index: number, workout: Workout): string {
-  const targets = program.weeks[index]?.targets;
-  return JSON.stringify((workout.exercises as Slot[]).map((slot) => {
-    const applied = applySlotTargets(slot, targets?.[slot.id]);
-    const steps = applied.run_steps ? parseRunSteps(applied.run_steps) : null;
-    return [applied.target_sets, applied.target_reps, applied.target_reps_max, applied.target_weight,
-      applied.target_weight == null ? null : applied.target_weight_unit ?? 'lb', applied.target_duration_s,
-      steps?.ok ? steps.items : applied.run_steps ?? null];
-  }));
-}
-
-function sameWeeks(a: ProgramBody, b: ProgramBody, workout: Workout): boolean {
-  return a.weeks.length === b.weeks.length
-    && a.weeks.every((_, index) => weekSignature(a, index, workout) === weekSignature(b, index, workout));
-}
+// ---- reading the weeks ------------------------------------------------------
 
 /** What a rule builds, read from a run's steps. */
 function buildValueOf(items: readonly RunPlanItem[], target: BuildTarget): number | null {
@@ -773,47 +756,182 @@ export function buildValue(program: ProgramBody, index: number, workout: Workout
   const items = runItems(slot, program.weeks[index]?.targets?.[slot.id]);
   return items ? buildValueOf(items, target) : null;
 }
-const optionValue = buildValue;
+// ---- a saved program read as a start and a finish ---------------------------
 
-/**
- * The rule the block's weeks follow for this workout, read back from them:
- * the same every week, a steady amount more each week (with which weeks are
- * easier), or the member's own. `from` is the week a rule was last applied
- * from in a running block; a rule from week 1 is tried first.
- */
-export function detectedBuild(
-  program: ProgramBody, workout: Workout, miles: boolean, from = 0,
-): { rule: BuildRule; easyEvery: EasyEvery; from: number } {
-  const starts = from > 0 && from < program.weeks.length - 1 ? [0, from] : [0];
-  for (const start of starts) {
-    if (sameWeeks(applyingBuild(program, workout, { kind: 'same' }, { easyEvery: null, from: start, miles }), program, workout)) {
-      return { rule: { kind: 'same' }, easyEvery: null, from: start };
-    }
+/** A saved program's weeks by their names: an easier week, the week of the
+ * event, or one that builds. */
+export function savedRoles(program: ProgramBody): WeekRole[] {
+  return program.weeks.map((week) => (week.label === EVENT_LABEL ? 'event' : week.label === EASY_LABEL ? 'easy' : 'build'));
+}
+
+/** How often the weeks after `from` are named easier: every 3rd, 4th or
+ * 5th, or null when they follow none of those. */
+export function savedEasy(program: ProgramBody, from = 0): EasyEvery {
+  for (const every of [3, 4, 5] as const) {
+    let any = false, fits = true;
+    program.weeks.forEach((week, index) => {
+      if (index <= from || week.label === EVENT_LABEL) return;
+      const due = (index + 1) % every === 0;
+      any ||= due;
+      if (due !== (week.label === EASY_LABEL)) fits = false;
+    });
+    if (any && fits) return every;
   }
-  for (const start of starts) {
-    for (const option of buildOptions(workout, miles)) {
-      const first = optionValue(program, start, workout, option.target);
-      const second = optionValue(program, start + 1, workout, option.target);
-      if (first == null || second == null || second <= first) continue;
-      const raw = Math.round((second - first) * 1000) / 1000;
-      // A distance is stored to a tenth of a meter, so the step between two
-      // weeks is read back as the tenth of a mile or kilometer it was typed as.
-      const tenth = (miles ? METERS_PER_MILE : 1000) / 10;
-      const typed = option.target === 'run_distance' && Math.abs(raw / tenth - Math.round(raw / tenth)) < 0.01
-        ? Math.round(raw / tenth) * tenth : raw;
-      for (const amount of typed === raw ? [raw] : [typed, raw]) {
-        const rule: BuildRule = { kind: 'add', target: option.target, amount };
-        for (const easyEvery of EASY_CHOICES) {
-          // A block too short to reach an easier week reads as having none.
-          if (easyEvery != null && program.weeks.length < easyEvery) continue;
-          if (sameWeeks(applyingBuild(program, workout, rule, { easyEvery, from: start, miles }), program, workout)) {
-            return { rule, easyEvery, from: start };
-          }
+  return null;
+}
+
+/** What one week asks of a workout as a member reads it: a pace is its
+ * middle in whole seconds a mile or kilometer, however wide its range, and
+ * a distance is in hundredths of one. */
+function weekReading(program: ProgramBody, index: number, workout: Workout, miles: boolean): string {
+  const unit = miles ? METERS_PER_MILE / 1000 : 1;
+  const read = (step: RunStep) => ({
+    ...step,
+    ...(step.distance_m !== undefined ? { distance_m: Math.round(step.distance_m / unit / 10) } : {}),
+    ...(step.target?.type === 'pace' ? { target: ['pace', Math.round(paceMiddle(step.target) * unit)] } : {}),
+  });
+  const targets = program.weeks[index]?.targets;
+  return JSON.stringify((workout.exercises as Slot[]).map((slot) => {
+    const applied = applySlotTargets(slot, targets?.[slot.id]);
+    const steps = applied.run_steps ? parseRunSteps(applied.run_steps) : null;
+    return [applied.target_sets, applied.target_reps, applied.target_reps_max, applied.target_weight,
+      applied.target_weight == null ? null : applied.target_weight_unit ?? 'lb', applied.target_duration_s,
+      steps?.ok ? steps.items.map((item) => ('repeat' in item ? { ...item, steps: item.steps.map(read) } : read(item))) : applied.run_steps ?? null];
+  }));
+}
+
+/** How a saved program builds one workout from week `from` on. */
+export interface SavedBuild {
+  /** From what week `from` asks for to what the peak week asks for. */
+  rule: ToRule;
+  from: number;
+  /** The last building week from `from` on, where the finish is read. */
+  peak: number;
+  /** Weeks from `from` on that hold something other than the rule fills. */
+  apart: number[];
+  /** Whether the weeks follow the rule: fewer than half stand apart. */
+  follows: boolean;
+}
+
+/** The rule that fills the most of a workout's weeks from `at` on as they
+ * stand, with the program it would fill and the weeks that then differ.
+ * Every number the workout could build by is tried, so one week's changed
+ * reps never hide a load that builds: what moves between this week and the
+ * peak is tried first and kept on a tie. */
+function fitting(program: ProgramBody, workout: Workout, miles: boolean, from: number): {
+  at: number; peak: number; rule: ToRule; apart: number[]; filled: ProgramBody;
+} | null {
+  const count = program.weeks.length;
+  if (count === 0) return null;
+  const at = Math.min(Math.max(from, 0), count - 1);
+  const roles = savedRoles(program);
+  const peakFrom = (start: number) => roles.reduce((peak, role, index) => (index > start && role === 'build' ? index : peak), start);
+  const peak = peakFrom(at);
+  const value = (index: number, target: BuildTarget) => buildValue(program, index, workout, target);
+  const choices = buildChoices(workout, miles).filter((option) => value(at, option.target) != null && value(peak, option.target) != null);
+  const moves = (option: BuildOption) => value(at, option.target) !== value(peak, option.target);
+  const ordered = [...choices.filter(moves), ...choices.filter((option) => !moves(option))];
+  if (ordered.length === 0) return null;
+  const unit = miles ? METERS_PER_MILE / 1000 : 1;
+  // A typed pace is whole seconds a mile or kilometer; a week keeps it to half a second a kilometer.
+  const typedPace = (target: Extract<RunStepTarget, { type: 'pace' }>) => Math.round(paceMiddle(target) * unit) / unit;
+  const ruleFrom = (option: BuildOption, start: number, shape: BuildShape): ToRule | null => {
+    // A typed distance is hundredths of a mile or kilometer; a week keeps it to a tenth of a meter.
+    const typed = (amount: number | null) => (amount == null || option.target !== 'run_distance' ? amount
+      : Math.round(amount / option.scale * 100) / 100 * option.scale);
+    const top = peakFrom(start);
+    const first = typed(value(start, option.target)), last = typed(value(top, option.target));
+    if (first == null || last == null) return null;
+    const rule: ToRule = { kind: 'to', target: option.target, start: first, finish: last, shape };
+    if (option.target !== 'repeats' && option.target !== 'run_time' && option.target !== 'run_distance') return rule;
+    const held = weekAim(program, start, workout), reached = weekAim(program, top, workout);
+    if (held?.type === 'pace') return { ...rule, aim: { type: 'pace', start: typedPace(held), finish: reached?.type === 'pace' ? typedPace(reached) : typedPace(held) } };
+    if (held?.type === 'heart_rate') return { ...rule, aim: { type: 'heart_rate', min: held.min_bpm, max: held.max_bpm } };
+    return { ...rule, aim: { type: 'none' } };
+  };
+  const now = Array.from({ length: count }, (_, index) => weekReading(program, index, workout, miles));
+  let best: { option: BuildOption; shape: BuildShape; apart: number[]; filled: ProgramBody } | null = null;
+  if (at < count - 1) {
+    search: for (const option of ordered) {
+      for (let start = 0; start <= at; start += 1) {
+        for (const shape of ['even', 'hold'] as const) {
+          const rule = ruleFrom(option, start, shape);
+          if (!rule) continue;
+          const filled = applyingBuild(program, workout, rule, { easyEvery: null, roles, from: start, miles, keep: false });
+          const apart = now.flatMap((reading, index) => (index >= at && reading !== weekReading(filled, index, workout, miles) ? [index] : []));
+          if (!best || apart.length < best.apart.length) best = { option, shape, apart, filled };
+          if (best.apart.length === 0) break search;
         }
       }
     }
   }
-  return { rule: { kind: 'manual' }, easyEvery: null, from: 0 };
+  const rule = ruleFrom(best?.option ?? ordered[0]!, at, best?.shape ?? 'even');
+  return rule ? { at, peak, rule, apart: best?.apart ?? [], filled: best?.filled ?? program } : null;
+}
+
+/**
+ * One workout of a saved program read as a start and a finish (owner,
+ * 2026-12-15): what week `from` asks for, and what the last building week
+ * asks for. Nothing more is stored than the weeks, so the shape between is
+ * the one that fills the most of them as they stand, tried from every week
+ * up to `from` (a rule is refilled from the week it was changed in). The
+ * weeks it leaves out stand apart. Null for a workout with nothing to build.
+ */
+export function readBuild(program: ProgramBody, workout: Workout, miles: boolean, from = 0): SavedBuild | null {
+  const fit = fitting(program, workout, miles, from);
+  if (!fit) return null;
+  return { rule: fit.rule, from: fit.at, peak: fit.peak, apart: fit.apart, follows: fit.apart.length * 2 < program.weeks.length - fit.at };
+}
+
+/** One week that stands apart put back to what the workout's build fills
+ * it with; the other weeks, and that week's days and label, stay. */
+export function backToBuild<P extends ProgramBody>(program: P, workout: Workout, miles: boolean, from: number, index: number): P {
+  const fit = fitting(program, workout, miles, from);
+  if (!fit || !fit.apart.includes(index)) return program;
+  const ids = new Set(workout.exercises.map((slot) => slot.id));
+  const built = Object.entries(fit.filled.weeks[index]?.targets ?? {}).filter(([id]) => ids.has(id));
+  const weeks = program.weeks.map((week, at) => {
+    if (at !== index) return week;
+    const cleared = withoutSlots(week, ids);
+    return built.length === 0 ? cleared : { ...cleared, targets: { ...(cleared.targets ?? {}), ...structuredClone(Object.fromEntries(built)) } };
+  });
+  return { ...program, weeks };
+}
+
+/** A saved program with one workout refilled by a start-to-finish rule from
+ * week `from` on: that week takes the rule's start, and the weeks before it
+ * keep what they asked for. Given what the weeks read as before the change
+ * (`read`, with nothing set apart), only what was changed is refilled: a new
+ * pace leaves each week's amount as it is, and a new amount each week's
+ * pace, so a week never shifts by the rounding of a line drawn again. */
+export function refilling<P extends ProgramBody>(
+  program: P, workout: Workout, rule: ToRule, from: number, miles: boolean, read?: SavedBuild | null,
+): P {
+  const full = applyingBuild(program, workout, rule, { easyEvery: null, roles: savedRoles(program), from, miles, keep: false });
+  if (!read || read.apart.length > 0 || read.from !== from || rule.shape !== read.rule.shape || rule.target !== read.rule.target) return full;
+  const sameAmount = rule.start === read.rule.start && rule.finish === read.rule.finish;
+  const sameAim = JSON.stringify(rule.aim ?? null) === JSON.stringify(read.rule.aim ?? null);
+  if (sameAmount && sameAim) return program;
+  if (!sameAmount && !sameAim) return full;
+  let next = full;
+  for (let index = from; index < program.weeks.length; index += 1) {
+    if (sameAmount) {
+      const amount = buildValue(program, index, workout, rule.target);
+      if (amount != null) next = settingBuildValue(next, workout, rule.target, index, amount);
+    } else {
+      const aim = weekAim(program, index, workout);
+      if (aim?.type === 'pace') next = settingWeekPace(next, workout, index, paceMiddle(aim));
+    }
+  }
+  return next;
+}
+
+/** The weeks after `index` built on from what week `index` now holds, up to
+ * the finish the program already reaches. */
+export function buildingOnFrom<P extends ProgramBody>(program: P, workout: Workout, index: number, miles: boolean): P {
+  const read = readBuild(program, workout, miles, index);
+  if (!read || read.from !== index) return program;
+  return applyingBuild(program, workout, read.rule, { easyEvery: null, roles: savedRoles(program), from: index, miles, keep: true });
 }
 
 // ---- a block that ends at an event ------------------------------------------
