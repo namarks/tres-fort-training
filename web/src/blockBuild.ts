@@ -71,6 +71,8 @@ export interface BuildOption {
   scale: number;
   /** The stored amount a new rule starts with. */
   amount: number;
+  /** A load that may go below zero: assistance on a bodyweight exercise or hold. */
+  assisted?: boolean;
   /** Whether `unit` takes an "s" for more than one ("2 reps"). */
   counted: boolean;
 }
@@ -112,6 +114,10 @@ const repeatIndex = (items: readonly RunPlanItem[]) => items.findIndex((item) =>
 
 const KG_IN_LB = 0.45359237;
 
+/** Only a bodyweight exercise or a hold takes a load below zero (assistance);
+ * the plan refuses one anywhere else. */
+const takesAssistance = (slot: Slot) => slot.exercise_modality === 'bw' || slot.exercise_modality === 'timed';
+
 /** What this workout can add each week, the likeliest first. Empty for an
  * activity or a run with no length to grow. */
 export function buildOptions(workout: Workout, miles: boolean): BuildOption[] {
@@ -140,7 +146,7 @@ export function buildOptions(workout: Workout, miles: boolean): BuildOption[] {
   }
   if (fields.includes('target_weight') && slot.target_weight != null) {
     const unit = slotUnit(slot);
-    options.push({ target: 'load', name: 'load', unit, scale: 1, amount: unit === 'kg' ? 2.5 : 5, counted: false });
+    options.push({ target: 'load', name: 'load', unit, scale: 1, amount: unit === 'kg' ? 2.5 : 5, counted: false, assisted: takesAssistance(slot) });
   }
   options.push({ target: 'sets', name: 'sets', unit: 'set', scale: 1, amount: 1, counted: true });
   return options;
@@ -220,8 +226,9 @@ const TARGET_NAMES: Record<BuildTarget, true> = { reps: true, load: true, sets: 
 export function usableBuild(workout: Workout, rule: BuildRule | undefined, miles: boolean): BuildRule {
   if (!rule) return defaultBuild(workout, miles);
   if (rule.kind === 'to') {
-    const ok = isToRule(rule) && buildChoices(workout, miles).some((option) => option.target === rule.target)
-      && (rule.target === 'load' || (rule.start > 0 && rule.finish > 0));
+    const option = buildChoices(workout, miles).find((entry) => entry.target === rule.target);
+    const ok = isToRule(rule) && !!option
+      && (rule.target === 'load' ? !!option.assisted || (rule.start >= 0 && rule.finish >= 0) : rule.start > 0 && rule.finish > 0);
     if (!ok) return { kind: 'same' };
     const run = rule.target === 'repeats' || rule.target === 'run_time' || rule.target === 'run_distance';
     if (run || rule.aim === undefined) return rule;
@@ -267,12 +274,12 @@ export const amountText = (option: BuildOption, value: number) => trim(value / o
 
 /** A typed value in the rule's stored unit, or null when it can't be one:
  * counts are whole and at least one, a time is whole seconds, and only a
- * load can be zero or below (assistance on a bodyweight exercise). */
+ * load can be zero, or below it where the exercise takes assistance. */
 export function parseAmount(option: BuildOption, text: string): number | null {
   const typed = text.trim().replace(',', '.');
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(typed)) return null;
   const value = Number(typed);
-  if (option.target === 'load') return Number.isFinite(value) ? value : null;
+  if (option.target === 'load') return Number.isFinite(value) && (value >= 0 || !!option.assisted) ? value : null;
   if (!(value > 0) || (option.counted && !Number.isInteger(value))) return null;
   const timed = option.target === 'time' || option.target === 'run_time';
   const stored = timed ? Math.round(value * option.scale) : value * option.scale;
@@ -684,7 +691,7 @@ export function settingBuildValue<P extends ProgramBody>(program: P, workout: Wo
   if (field) {
     const head = buildSlot(workout);
     const now = head ? weekValue(program, index, head, field) : null;
-    if (!head || now == null) return program;
+    if (!head || now == null || (field === 'target_weight' && value < 0 && !takesAssistance(head))) return program;
     const stated = slotUnit(head);
     let next = program;
     for (const slot of workingSlots(workout)) {

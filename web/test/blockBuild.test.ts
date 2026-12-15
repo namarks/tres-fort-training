@@ -316,7 +316,16 @@ describe('how a block workout builds', () => {
       const [reps, load] = buildOptions(lift, true);
       expect(parseAmount(reps!, '10')).toBe(10);
       expect(parseAmount(reps!, '9.5')).toBeNull();
-      expect(parseAmount(load!, '-20')).toBe(-20);
+      // Only a bodyweight exercise or a hold takes a load below zero (assistance).
+      expect(parseAmount(load!, '-20')).toBeNull();
+      expect(parseAmount(load!, '0')).toBe(0);
+      const pullups = workout('pull', 'Pull-ups', [slot({ id: 'pullup', exercise_modality: 'bw', target_weight: -40 })]);
+      const assisted = buildOptions(pullups, true).find((option) => option.target === 'load')!;
+      expect(parseAmount(assisted, '-20')).toBe(-20);
+      expect(usableBuild(pullups, to('load', -40, -10), true)).toEqual(to('load', -40, -10));
+      expect(usableBuild(lift, to('load', 53, -10), true)).toEqual({ kind: 'same' });
+      expect(settingBuildValue(block(3), lift, 'load', 1, -10)).toEqual(block(3));
+      expect(settingBuildValue(block(3), pullups, 'load', 1, -30).weeks[1]!.targets!.pullup!.target_weight).toBe(-30);
       // A hold in seconds is whole seconds, as a week keeps it.
       const seconds = { target: 'time' as const, name: 'seconds', unit: 'sec', scale: 1, amount: 5, counted: false };
       expect(parseAmount(seconds, '12.5')).toBe(13);
