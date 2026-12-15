@@ -438,6 +438,11 @@ export const removeGoogleSignIn = (accountId: string) =>
   request<{ identities: SignInIdentity[] }>('DELETE', '/account/sign-ins/google', undefined, accountId);
 
 export const fetchWhoopStatus = (accountId: string) => getJson<WhoopStatus>('/api/me/whoop', accountId);
+/** One version of the plan in its history: who wrote it and through which write. */
+export interface PlanHistoryEntry { version: number; actor: string; operation: string; created_at: number }
+/** The plan's newest versions, newest first. */
+export const fetchPlanHistory = async (accountId: string) =>
+  (await getJson<{ items: PlanHistoryEntry[] }>('/api/plan/history?limit=30', accountId)).items;
 export const fetchCoachGrants = async (accountId: string) => (await getJson<{ grants: CoachGrant[] }>('/api/me/coach-grants', accountId)).grants;
 
 /**

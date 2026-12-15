@@ -6,6 +6,7 @@ import type { StateResponse } from './api';
 import { BlockReview, BlockSettings, TargetsByWeek, useBlockEditor, type ActiveBlock } from './BlockEditor';
 import { applyingBuild, buildLabel, buildOptions, detectedBuild, EASY_CHOICES, labelingEasyWeeks, type BuildRule, type EasyEvery } from './blockBuild';
 import { BlockSetup, listed } from './BlockSetup';
+import { AskCoach, CoachBanner, useCoachSave } from './CoachHandoff';
 import { eventOf } from './event';
 import {
   addingToBlock,
@@ -41,13 +42,15 @@ import type { Catalog, Write } from './WorkoutEditor';
  * member does every week stays in the Schedule tab's top row and carries on
  * beside it. Starting one is three questions (owner, 2026-11-17).
  */
-export function BlockPage({ state, write, busy, accountId, catalog, miles, onEditWorkout, initialStarting = false }: {
+export function BlockPage({ state, write, busy, accountId, catalog, miles, reload, onEditWorkout, initialStarting = false }: {
   state: StateResponse;
   write: Write;
   busy: boolean;
   accountId: string;
   catalog: Catalog;
   miles: boolean;
+  /** Reads the plan again, for what an AI app saved since the page loaded. */
+  reload: () => Promise<void>;
   onEditWorkout: (id: string | null) => void;
   /** `#block/start` (the first-run setup's "build a block") opens block setup. */
   initialStarting?: boolean;
@@ -76,9 +79,9 @@ export function BlockPage({ state, write, busy, accountId, catalog, miles, onEdi
         </div>
       )}
       {startOpen && <BlockSetup accountId={accountId} state={state} write={write} busy={busy} today={today}
-        catalog={catalog} miles={miles} onCancel={() => setStarting(false)} />}
+        catalog={catalog} miles={miles} reload={reload} onCancel={() => setStarting(false)} />}
       {!active && !startOpen && block.kind !== 'unreadable' && <NoBlock onStart={() => setStarting(true)} />}
-      {active && <RunningBlock block={active} state={state} today={today} busy={busy} miles={miles} />}
+      {active && <RunningBlock block={active} state={state} today={today} busy={busy} miles={miles} accountId={accountId} reload={reload} />}
     </main>
   );
 }
@@ -145,10 +148,15 @@ function weeksOf(program: ProgramBody, workout: Workout): string {
   })));
 }
 
-function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock; state: StateResponse; today: string; busy: boolean; miles: boolean }) {
+function RunningBlock({ block, state, today, busy, miles, accountId, reload }: {
+  block: ActiveBlock; state: StateResponse; today: string; busy: boolean; miles: boolean; accountId: string; reload: () => Promise<void>;
+}) {
   const plan = state.plan!;
   const { draft, setDraft } = block;
   const [setup, setSetup] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const coach = useCoachSave(accountId, plan.id, plan.version);
+  const ask = () => { setAsking(true); window.setTimeout(() => document.getElementById('coach-ask-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0); };
   const [lighterWeek, setLighterWeek] = useState<number | null>(null);
   const [ending, setEnding] = useState(false);
   // Typed targets not yet saved open with the page, so they are never out of sight.
@@ -236,6 +244,7 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
   const beside = block.layered ? besideBlock(draft, plan.schedule, plan.workouts) : [];
   return (
     <>
+      {coach.save && <CoachBanner at={coach.save.at} onGood={coach.dismiss} onAsk={ask} />}
       <header className="block-head">
         <div>
           <p className="kicker">{blockPosition(block, today)}</p>
@@ -249,11 +258,14 @@ function RunningBlock({ block, state, today, busy, miles }: { block: ActiveBlock
         <div className="block-actions">
           {block.dirty && <button type="button" className="primary" disabled={!block.canSave} onClick={block.save}>Save changes</button>}
           {block.dirty && <button type="button" className="ghost" disabled={busy} onClick={block.discard}>Discard</button>}
+          <button type="button" className="ghost" aria-expanded={asking} onClick={() => (asking ? setAsking(false) : ask())}>Ask your coach</button>
           <button type="button" className="ghost" aria-expanded={setup} onClick={() => setSetup(!setup)}>Change the setup</button>
           <button type="button" className="ghost danger" aria-expanded={ending} disabled={busy || !!block.problem} onClick={() => setEnding(!ending)}>End program</button>
         </div>
       </header>
       <BlockReview block={block} busy={busy} />
+      {asking && <AskCoach program={draft} workouts={plan.workouts} thisWeek={block.thisWeek ?? null} accountId={accountId}
+        unsaved={block.dirty} reload={reload} onClose={() => setAsking(false)} />}
       {setup && (
         <section className="panel block-setup-change" aria-labelledby="block-change-title">
           <h2 id="block-change-title">Change the setup</h2>

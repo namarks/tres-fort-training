@@ -19,6 +19,7 @@ import { groupMaintenanceJourney } from './web-group-maintenance-journey.mjs';
 import { programmingDraftJourney } from './web-programming-drafts-journey.mjs';
 import { manualProgressionJourney } from './web-manual-progression-journey.mjs';
 import { blockBesideWeekJourney } from './web-block-journey.mjs';
+import { coachHandoffJourney } from './web-coach-handoff-journey.mjs';
 import { addToDayJourney } from './web-add-to-day-journey.mjs';
 import { setupJourney } from './web-setup-journey.mjs';
 import { routeRecordsJourney } from './web-route-records-journey.mjs';
@@ -26,7 +27,7 @@ import { buddiesJourney } from './web-buddies-journey.mjs';
 
 // Optional exact journey names keep a diagnosed failure's rerun focused.
 // With no arguments the standard command still runs every journey.
-const journeyNames = [1280, 800, 'buddies', 'account-switch', 'conflict-refresh', 'one-date-edit', 'one-date-account', 'one-date-removed', 'lifting-prescriptions', 'lifting-creation', 'lifting-creation-mobile', 'workout-feedback', 'workout-feedback-mobile', 'strength-review', 'strength-review-mobile', 'group-maintenance', 'group-maintenance-mobile', 'programming-drafts', 'programming-drafts-mobile', 'manual-progression', 'manual-progression-mobile', 'block-beside-week', 'block-beside-week-mobile', 'add-to-day', 'add-to-day-mobile', 'setup', 'setup-mobile', 'route-records', 'route-records-mobile'];
+const journeyNames = [1280, 800, 'buddies', 'account-switch', 'conflict-refresh', 'one-date-edit', 'one-date-account', 'one-date-removed', 'lifting-prescriptions', 'lifting-creation', 'lifting-creation-mobile', 'workout-feedback', 'workout-feedback-mobile', 'strength-review', 'strength-review-mobile', 'group-maintenance', 'group-maintenance-mobile', 'programming-drafts', 'programming-drafts-mobile', 'manual-progression', 'manual-progression-mobile', 'block-beside-week', 'block-beside-week-mobile', 'coach-handoff', 'coach-handoff-mobile', 'add-to-day', 'add-to-day-mobile', 'setup', 'setup-mobile', 'route-records', 'route-records-mobile'];
 const requested = new Set(process.argv.slice(2));
 const known = new Set([...journeyNames.map(String), 'signed-out-1280', 'signed-out-390']);
 assert([...requested].every(name => known.has(name)), 'Unknown browser journey name.');
@@ -193,6 +194,9 @@ try {
       } else if (width === 'block-beside-week' || width === 'block-beside-week-mobile') {
         await blockBesideWeekJourney({ page, origin: webOrigin, apiCall, width: width.endsWith('-mobile') ? 390 : 1280 });
         console.log('PASS: a block starts in three steps and one plan version with its weeks filled by rule, keeps the repeating week beside it, changes its own days and a run week without touching either, and ends with one week carried on.');
+      } else if (width === 'coach-handoff' || width === 'coach-handoff-mobile') {
+        await coachHandoffJourney({ page, origin: webOrigin, apiCall, width: width.endsWith('-mobile') ? 390 : 1280 });
+        console.log('PASS: the build step composes a prompt for the member’s own AI app from what is on the page and copies it without writing the plan; a program saved meanwhile replaces the draft and is marked as the coach’s until the member says it looks good; a change is asked for with a prompt about that program.');
       } else if (width === 'programming-drafts' || width === 'programming-drafts-mobile') {
         await programmingDraftJourney({ page, origin: webOrigin, apiCall, width: width.endsWith('-mobile') ? 390 : 1280 });
         console.log('PASS: unfinished block setup and workout details survive navigation and conflicts, keep saved data on cancel, and retire only acknowledged drafts.');

@@ -554,7 +554,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
         /></>
       ) : view.kind === 'block' ? (
         <><PlanTabs current="block" /><BlockPage key={`${me.id}:${state.plan?.id ?? 'none'}${view.start ? ':start' : ''}`} initialStarting={view.start} state={state} write={write} busy={busy}
-          accountId={me.id} catalog={catalog ?? { kind: 'loading' }} miles={prefersMiles()}
+          accountId={me.id} catalog={catalog ?? { kind: 'loading' }} miles={prefersMiles()} reload={reload}
           onEditWorkout={(workoutId) => go({ kind: 'workouts', workoutId })} /></>
       ) : view.kind === 'routes' ? (
         <RouteRecordsPage accountId={me.id} state={state} courseId={view.courseId} activityId={view.activityId} onSignedOut={onSignedOut} />

@@ -7,6 +7,8 @@ import { weeksToEvent } from './blockBuild';
 import { MAX_DAY_WORKOUTS, trimmedSchedule } from './blockLayers';
 import { liveWorkouts, MAX_PROGRAM_WEEKS, shortDate, startChoices } from './blocks';
 import { BuildStep } from './BuildStep';
+import { CoachDraft } from './CoachHandoff';
+import { clockText } from './coachPrompt';
 import { DISCIPLINES, DISTANCE_PRESETS, draftKind, eventDraft, eventFromDraft, eventOf, planBlocks, type EventDraft } from './event';
 import { WEEKDAY_LABELS } from './model';
 import { ProgramCalendar } from './ProgramCalendar';
@@ -34,7 +36,7 @@ export const listed = (names: readonly string[]) =>
  * nothing leaves the Plan page. Nothing is saved until Start program; the
  * draft is kept in this browser.
  */
-export function BlockSetup({ state, write, busy, today, accountId, catalog, miles, onCancel }: {
+export function BlockSetup({ state, write, busy, today, accountId, catalog, miles, reload, onCancel }: {
   state: StateResponse;
   write: Write;
   busy: boolean;
@@ -42,6 +44,8 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
   accountId: string;
   catalog: Catalog;
   miles: boolean;
+  /** Reads the plan again, for a program an AI app saved meanwhile. */
+  reload: () => Promise<void>;
   onCancel?: () => void;
 }) {
   const plan = state.plan!;
@@ -59,6 +63,8 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
   // A draft from before the guided setup opens at its first step with its choices kept.
   const draft: NewBlockDraft = stored ? { ...stored, step: stored.step ?? 1, purpose: stored.purpose ?? 'weeks', event: stored.event ?? fresh.event } : fresh;
   const step = draft.step as Step;
+  // The build step's other way through: the member's AI app drafts the program.
+  const coaching = step === 2 && !!draft.coach?.open;
   const event = draft.event as EventDraft;
   const kind = draftKind(event);
   const exists = !!planBlocks(state).program;
@@ -138,6 +144,18 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
     <section className="panel" role="alert">
       <p>This browser’s new program draft could not be read. No change has been sent.</p>
       <button type="button" onClick={() => retained.clear()}>Discard unreadable new program draft</button>
+    </section>
+  );
+
+  // The program the member asked their AI app for is saved: the draft it was
+  // asked from has done its work, and the program itself is below.
+  if (exists && draft.coach?.copiedAt !== undefined) return (
+    <section className="coach-waiting saved" role="status" aria-label="Your draft">
+      <div>
+        <strong>A program was saved after you copied the prompt at {clockText(draft.coach.copiedAt)}</strong>
+        <span className="muted">It is below. The draft you started here was not used.</span>
+      </div>
+      <button type="button" className="ghost" disabled={busy} onClick={() => { retained.clear(); onCancel?.(); }}>Discard my draft</button>
     </section>
   );
 
@@ -287,9 +305,22 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
                   {WEEKDAY_LABELS[day]} fits {MAX_DAY_WORKOUTS} workouts. During the program, there’s no room for {skipped.map(nameOf).join(', ')} on this day.
                 </p>;
               })}
-              <BuildStep state={state} accountId={accountId} catalog={catalog} write={write} busy={busy} miles={miles}
-                draft={draft} change={change} live={live} weeks={weeks} summary={summary} />
-              {tried && stepTwoProblem && <p role="alert" className="problem">{stepTwoProblem}</p>}
+              {coaching
+                ? <CoachDraft draft={draft} change={change} live={live} miles={miles} accountId={accountId} busy={busy || exists} reload={reload} />
+                : (
+                  <BuildStep state={state} accountId={accountId} catalog={catalog} write={write} busy={busy} miles={miles}
+                    draft={draft} change={change} live={live} weeks={weeks} summary={summary}
+                    coach={(
+                      <p className="coach-entry">
+                        <span>Rather describe it than fill it in?</span>
+                        <button type="button" className="ghost small" disabled={busy}
+                          onClick={() => change({ coach: { words: draft.coach?.words ?? '', ...(draft.coach?.copiedAt !== undefined ? { copiedAt: draft.coach.copiedAt } : {}), open: true } })}>
+                          Have your coach draft it</button>
+                        <span className="muted fine">Optional. Your AI app fills in the weeks, and you check them here.</span>
+                      </p>
+                    )} />
+                )}
+              {tried && !coaching && stepTwoProblem && <p role="alert" className="problem">{stepTwoProblem}</p>}
             </>
           ))}
 
@@ -315,11 +346,11 @@ export function BlockSetup({ state, write, busy, today, accountId, catalog, mile
         <div className="form-actions">
           {step === 3
             ? <button type="button" className="primary" disabled={busy || !body || needsReview || exists} onClick={() => { void submit(); }}>Start program</button>
-            : <button type="button" className="primary" disabled={busy || needsReview || exists} onClick={forward}>Continue</button>}
+            : !coaching && <button type="button" className="primary" disabled={busy || needsReview || exists} onClick={forward}>Continue</button>}
           {step > 1 && <button type="button" className="ghost" disabled={busy} onClick={() => go((step - 1) as Step)}>Back</button>}
           <button type="button" className="ghost" disabled={busy} onClick={cancel}>{retained.record ? 'Discard this program' : 'Cancel'}</button>
           {step === 1 && retained.record && <span className="muted fine">Kept in this browser until you start or discard it.</span>}
-          {step === 2 && (
+          {step === 2 && !coaching && (
             <span className="muted fine">{rows.length} {rows.length === 1 ? 'workout' : 'workouts'} in the program
               {besideIds.length > 0 ? ` · ${besideIds.length} ${besideIds.length === 1 ? 'stays' : 'stay'} the same every week` : ''}</span>
           )}
