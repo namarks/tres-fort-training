@@ -182,8 +182,10 @@ export const buildsAsRun = (workout: Workout) => runPart(workout) !== null;
 export function parseWeekAmount(text: string, timed: boolean, miles: boolean): number | null {
   const typed = text.trim().toLowerCase();
   if (!timed) {
-    const value = /^\d+(\.\d+)?$/.test(typed.replace(/\s*(mi|km)$/, '')) ? Number(typed.replace(/\s*(mi|km)$/, '')) : null;
-    return value != null && value > 0 ? value * (miles ? METERS_PER_MILE : 1000) : null;
+    // A unit typed after the number is the one meant, whichever the page shows.
+    const said = /^(\d+(?:\.\d+)?)\s*(mi|km)?$/.exec(typed);
+    const value = said ? Number(said[1]) : 0;
+    return value > 0 ? value * ((said![2] ? said![2] === 'mi' : miles) ? METERS_PER_MILE : 1000) : null;
   }
   const clock = /^(\d+)\s*(?:h|:)\s*(\d{1,2})?\s*(?:m|min)?$/.exec(typed);
   if (clock) {

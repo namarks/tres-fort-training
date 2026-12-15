@@ -161,6 +161,9 @@ describe('one build for the whole program', () => {
     expect(parseWeekAmount('14', false, true)).toBeCloseTo(14 * MILE);
     expect(parseWeekAmount('14.5 mi', false, true)).toBeCloseTo(14.5 * MILE);
     expect(parseWeekAmount('22 km', false, false)).toBe(22000);
+    // A unit typed with the number wins over the one the page shows.
+    expect(parseWeekAmount('22 km', false, true)).toBe(22000);
+    expect(parseWeekAmount('14mi', false, false)).toBeCloseTo(14 * MILE);
     for (const text of ['', '0', '2:20', 'far']) expect(parseWeekAmount(text, false, false)).toBeNull();
   });
 });
