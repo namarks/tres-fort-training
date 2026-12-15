@@ -7,7 +7,7 @@
 // have a target of its own, or stay as written. Pure; nothing new is stored
 // in a saved program.
 import { parseRunSteps, RUN_EXERCISE_ID, type RunPlanItem, type RunStep } from '../../src/runSteps';
-import { buildChoices, buildSlot, ownValue, setupRule, type ToRule } from './blockBuild';
+import { buildChoices, buildSlot, ownValue, setupRule, withAmount, type ToRule } from './blockBuild';
 import type { Workout } from './model';
 
 const METERS_PER_MILE = 1609.344;
@@ -70,6 +70,24 @@ function runPart(workout: Workout): RunPart | null {
     fixed: items.reduce((total, other, index) => total + (index === at ? 0 : whole(other)), 0) };
 }
 
+/** A planned run's steps as written, or null when it has none that read. */
+function runItems(workout: Workout): readonly RunPlanItem[] | null {
+  const slot = buildSlot(workout);
+  if (!slot || slot.exercise_id !== RUN_EXERCISE_ID || !slot.run_steps) return null;
+  const parsed = parseRunSteps(slot.run_steps);
+  return parsed.ok ? parsed.items : null;
+}
+
+/** What a run comes to, as a week's running counts it: its time when every
+ * step is set by time, its distance when every one is by distance. */
+function measure(items: readonly RunPlanItem[]): { kind: 'time' | 'distance'; amount: number } | null {
+  const steps = items.flatMap((item) => ('repeat' in item ? Array.from({ length: item.repeat }, () => item.steps).flat() : [item]));
+  if (steps.length === 0) return null;
+  if (steps.every((step) => step.duration_s !== undefined)) return { kind: 'time', amount: steps.reduce((sum, step) => sum + step.duration_s!, 0) };
+  if (steps.every((step) => step.distance_m !== undefined)) return { kind: 'distance', amount: steps.reduce((sum, step) => sum + step.distance_m!, 0) };
+  return null;
+}
+
 /** A share as a member would type it: whole minutes, a quarter of a mile
  * or kilometer, a whole repeat. */
 function typed(target: RunPart['target'], value: number, miles: boolean): number {
@@ -122,25 +140,29 @@ export function sharedRules(rows: readonly SharedRow[], overall: OverallBuild, m
   }
   if (runs.length === 0) return rules;
 
-  // Every run of the program, to add the week up: now and at the peak.
+  // Every run of the program, to add the week up: now and at the peak. A run that follows the program is its
+  // steps as written; one with a target of its own is what its rule makes of it, which can be the other measure.
   const all = rows.flatMap((row) => { const part = runPart(row.workout); return part ? [{ row, part }] : []; });
-  const kind = all.every(({ part }) => part.kind === 'time') ? 'time' : all.every(({ part }) => part.kind === 'distance') ? 'distance' : null;
+  const ends = all.map(({ row, part }) => {
+    if (row.stance === 'shared') return { row, part, shared: true as const, kind: part.kind, start: part.fixed + part.per * part.value, finish: 0 };
+    const written = runItems(row.workout) ?? [];
+    const own = row.stance === 'own' && row.own.kind === 'to' ? row.own : null;
+    // A run set week by week holds its start until the member types the weeks, whatever finish it kept.
+    const at = (value: number) => (own ? measure(withAmount(written, own.target, value) ?? written) : measure(written));
+    const start = at(own ? own.start : 0), finish = at(own ? (own.shape === 'mine' ? own.start : own.finish) : 0);
+    const kind = start && finish && start.kind === finish.kind ? start.kind : null;
+    return { row, part, shared: false as const, kind, start: start?.amount ?? 0, finish: finish?.amount ?? 0 };
+  });
+  const kind = ends.every((entry) => entry.kind === 'time') ? 'time' : ends.every((entry) => entry.kind === 'distance') ? 'distance' : null;
   const asked = overall.running;
   let share = asked && 'ratio' in asked ? asked.ratio : 1;
   let floor = Math.min(1, share);
-  // A run whose own rule builds something else than its steps hold can't be added in.
-  const counted = all.every(({ row, part }) => row.stance !== 'own' || row.own.kind === 'same' || row.own.target === part.target);
-  if (kind && counted) {
-    const week = (part: RunPart, days: number, value: number) => days * (part.fixed + part.per * value);
-    // A run set week by week holds its start until the member types the weeks, whatever finish it kept.
-    const ownAt = (entry: { row: SharedRow; part: RunPart }, end: 'start' | 'finish') =>
-      (entry.row.stance === 'own' && entry.row.own.kind === 'to' ? entry.row.own[entry.row.own.shape === 'mine' ? 'start' : end] : entry.part.value);
-    const now = all.reduce((total, entry) => total + week(entry.part, entry.row.days, ownAt(entry, 'start')), 0);
+  if (kind) {
+    const now = ends.reduce((total, entry) => total + entry.row.days * entry.start, 0);
     const peak = !asked ? now : 'ratio' in asked ? now * asked.ratio : asked.kind === kind ? asked.peak : null;
     const grows = runs.reduce((total, { row, part }) => total + row.days * part.per * part.value, 0);
     if (peak != null && grows > 0) {
-      const held = all.reduce((total, entry) => total + (entry.row.stance === 'shared'
-        ? entry.row.days * entry.part.fixed : week(entry.part, entry.row.days, ownAt(entry, 'finish'))), 0);
+      const held = ends.reduce((total, entry) => total + entry.row.days * (entry.shared ? entry.part.fixed : entry.finish), 0);
       share = (peak - held) / grows;
       floor = Math.min(1, now > 0 ? peak / now : 1);
     }

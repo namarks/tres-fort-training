@@ -469,7 +469,7 @@ function withAim(items: readonly RunPlanItem[], target: RunStepTarget | undefine
 
 /** A run with what a rule builds set to `value`: its repeats, or its main
  * step's time or distance (replacing the other measure). */
-function withAmount(items: readonly RunPlanItem[], target: BuildTarget, value: number): RunPlanItem[] | null {
+export function withAmount(items: readonly RunPlanItem[], target: BuildTarget, value: number): RunPlanItem[] | null {
   const at = target === 'repeats' ? repeatIndex(items) : mainStepIndex(items);
   const item = items[at];
   if (!item) return null;

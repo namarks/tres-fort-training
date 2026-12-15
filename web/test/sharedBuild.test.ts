@@ -145,6 +145,21 @@ describe('one build for the whole program', () => {
     expect(rules.get('easy')).toMatchObject({ start: 1800, finish: 3180 });
   });
 
+  it('counts a run with its own target in the measure its target is typed in', () => {
+    // A run written by time, given a distance target of its own, is a run by distance in the program's weeks.
+    const five = workout('five', 'Steady run', [run('five-slot', [{ kind: 'work', distance_m: 5000 }])]);
+    const own: ToRule = { kind: 'to', target: 'run_distance', start: 5000, finish: 6000, shape: 'even' };
+    const rows = [row(easy, 1, 'own', own), row(five, 1)];
+    expect(sharedRules(rows, { running: { kind: 'distance', peak: 14000 } }, false, building).get('five')).toMatchObject({ start: 5000, finish: 8000 });
+    expect(sharedRules(rows, { running: { kind: 'distance', peak: 18000 } }, false, building).get('five')).toMatchObject({ finish: 12000 });
+    // By a multiple, the week is 10 km now and 14 km at its peak.
+    expect(sharedRules(rows, { running: { ratio: 1.4 } }, false, building).get('five')).toMatchObject({ finish: 8000 });
+    // A run that builds its first step beside repeats is counted with them: 15 + 20 + 10 minutes at its peak.
+    const main: ToRule = { kind: 'to', target: 'run_time', start: 600, finish: 900, shape: 'even' };
+    const beside = sharedRules([row(easy, 2), row(intervals, 1, 'own', main)], { running: { kind: 'time', peak: 8400 } }, true, building);
+    expect(beside.get('easy')).toMatchObject({ start: 1800, finish: 2880 });
+  });
+
   it('never rounds a build into a step down', () => {
     // 500 m is under a quarter mile's step: a fifth more rounds to a quarter mile, which is less than it started.
     const short = workout('short', 'Strides', [run('short-slot', [{ kind: 'work', distance_m: 500 }])]);
