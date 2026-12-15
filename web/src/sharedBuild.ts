@@ -1,0 +1,152 @@
+// One build for the whole program (docs/plans/web-app P2; owner,
+// 2026-12-15: a finish for every workout is odd when "they have an overall
+// goal and want each exercise to support that goal in aggregate"). The member
+// says how much the program builds, and each workout that follows it takes
+// its share as an ordinary start-to-finish rule, so its weeks are filled,
+// read back and changed by hand exactly as any other. A workout can still
+// have a target of its own, or stay as written. Pure; nothing new is stored
+// in a saved program.
+import { parseRunSteps, RUN_EXERCISE_ID, type RunPlanItem, type RunStep } from '../../src/runSteps';
+import { buildChoices, buildSlot, ownValue, setupRule, type ToRule } from './blockBuild';
+import type { Workout } from './model';
+
+const METERS_PER_MILE = 1609.344;
+
+/** How one workout takes part: with the program's build, by a start and a
+ * finish of its own, or as written every week. */
+export type Stance = 'shared' | 'own' | 'same';
+
+/** How the lifts that follow the program build: as written, a step of
+ * their first number every other week, or a step of load every week. */
+export type LiftBuild = 'same' | 'slow' | 'steady';
+
+/** How much the whole program builds. */
+export interface OverallBuild {
+  /** The peak week's running: a multiple of the first week's (1.4 is 40%
+   * more), or the amount itself in seconds or meters. Left out, it holds. */
+  running?: { ratio: number } | { kind: 'time' | 'distance'; peak: number };
+  /** Left out, the lifts stay as written. */
+  lifting?: LiftBuild;
+}
+
+/** One workout of the program: the days a week it is on, how it takes
+ * part, and the rule it has when it keeps a target of its own. */
+export interface SharedRow { workout: Workout; days: number; stance: Stance; own: ToRule | { kind: 'same' } }
+
+/** The most one share multiplies a run by, whatever peak was typed. */
+const MOST = 4;
+
+// What a planned run adds to a week: `fixed + per * value` for each day it
+// is on, in seconds or meters. `kind` is null when its steps mix the two.
+interface RunPart { target: 'run_time' | 'run_distance' | 'repeats'; value: number; kind: 'time' | 'distance' | null; fixed: number; per: number }
+
+function runPart(workout: Workout): RunPart | null {
+  const slot = buildSlot(workout);
+  if (!slot || slot.exercise_id !== RUN_EXERCISE_ID || !slot.run_steps) return null;
+  const parsed = parseRunSteps(slot.run_steps);
+  if (!parsed.ok) return null;
+  const items: readonly RunPlanItem[] = parsed.items;
+  const plain = (item: RunPlanItem): item is RunStep => !('repeat' in item);
+  const every = items.flatMap((item) => (plain(item) ? [item] : item.steps));
+  const kind = every.every((step) => step.duration_s !== undefined) ? 'time'
+    : every.every((step) => step.distance_m !== undefined) ? 'distance' : null;
+  const amount = (step: RunStep) => (kind === 'time' ? step.duration_s ?? 0 : kind === 'distance' ? step.distance_m ?? 0 : 0);
+  const sum = (steps: readonly RunStep[]) => steps.reduce((total, step) => total + amount(step), 0);
+  const whole = (item: RunPlanItem) => (plain(item) ? amount(item) : item.repeat * sum(item.steps));
+  const repeated = items.findIndex((item) => !plain(item));
+  if (repeated >= 0) {
+    const item = items[repeated] as Exclude<RunPlanItem, RunStep>;
+    return { target: 'repeats', value: item.repeat, kind, per: sum(item.steps),
+      fixed: items.reduce((total, other, index) => total + (index === repeated ? 0 : whole(other)), 0) };
+  }
+  const work = items.findIndex((item) => plain(item) && item.kind === 'work');
+  const at = work >= 0 ? work : 0;
+  const main = items[at] as RunStep | undefined;
+  if (!main) return null;
+  const byTime = main.duration_s !== undefined;
+  const value = byTime ? main.duration_s! : main.distance_m;
+  if (value === undefined) return null;
+  return { target: byTime ? 'run_time' : 'run_distance', value, kind, per: 1,
+    fixed: items.reduce((total, other, index) => total + (index === at ? 0 : whole(other)), 0) };
+}
+
+/** A share as a member would type it: whole minutes, a quarter of a mile
+ * or kilometer, a whole repeat. */
+function typed(target: RunPart['target'], value: number, miles: boolean): number {
+  // A half rounds up, whatever a division left in its last decimal place.
+  const whole = (count: number) => Math.round(count + 1e-9);
+  if (target === 'repeats') return Math.max(1, whole(value));
+  if (target === 'run_time') return Math.max(60, whole(value / 60) * 60);
+  const quarter = (miles ? METERS_PER_MILE : 1000) / 4;
+  return Math.max(quarter, whole(value / quarter) * quarter);
+}
+
+/** A workout held level: its first number from what it asks for to the same. */
+const level = (workout: Workout, miles: boolean, building: number) => setupRule(workout, { kind: 'same' }, miles, building);
+
+function liftRule(workout: Workout, lifting: LiftBuild, miles: boolean, building: number): ToRule | { kind: 'same' } {
+  const options = buildChoices(workout, miles);
+  const first = options[0];
+  if (!first || lifting === 'same') return level(workout, miles, building);
+  const load = options.find((option) => option.target === 'load');
+  const option = lifting === 'steady' && load ? load : first;
+  const start = ownValue(workout, option.target);
+  if (start == null) return level(workout, miles, building);
+  // Every week for a load asked to climb steadily; else a step, then a week held.
+  const weekly = lifting === 'steady';
+  const steps = weekly ? Math.max(building - 1, 0) : Math.max(Math.ceil(building / 2) - 1, 0);
+  return { kind: 'to', target: option.target, start, finish: start + option.amount * steps, shape: weekly ? 'even' : 'hold' };
+}
+
+/**
+ * How each workout of the program builds, given how much the whole program
+ * does. A run that follows the program grows its main step (or its repeats)
+ * by one share for all of them, so that the peak week's running comes to
+ * what was asked: the runs with a target of their own and the ones that stay
+ * as written count toward it, and the ones that follow make up the rest.
+ * When the week's running can't be added up (runs by time beside runs by
+ * distance, or a typed peak in the other one), each grows by the multiple
+ * asked for. A run never shrinks in a program asked to build. `building` is
+ * the number of weeks that build.
+ */
+export function sharedRules(rows: readonly SharedRow[], overall: OverallBuild, miles: boolean, building: number): Map<string, ToRule | { kind: 'same' }> {
+  const rules = new Map<string, ToRule | { kind: 'same' }>();
+  const runs: { row: SharedRow; part: RunPart }[] = [];
+  for (const row of rows) {
+    if (row.stance === 'own') { rules.set(row.workout.id, row.own); continue; }
+    if (row.stance === 'same') { rules.set(row.workout.id, level(row.workout, miles, building)); continue; }
+    const part = runPart(row.workout);
+    if (part) runs.push({ row, part });
+    else rules.set(row.workout.id, liftRule(row.workout, overall.lifting ?? 'same', miles, building));
+  }
+  if (runs.length === 0) return rules;
+
+  // Every run of the program, to add the week up: now and at the peak.
+  const all = rows.flatMap((row) => { const part = runPart(row.workout); return part ? [{ row, part }] : []; });
+  const kind = all.every(({ part }) => part.kind === 'time') ? 'time' : all.every(({ part }) => part.kind === 'distance') ? 'distance' : null;
+  const asked = overall.running;
+  let share = asked && 'ratio' in asked ? asked.ratio : 1;
+  let floor = Math.min(1, share);
+  // A run whose own rule builds something else than its steps hold can't be added in.
+  const counted = all.every(({ row, part }) => row.stance !== 'own' || row.own.kind === 'same' || row.own.target === part.target);
+  if (kind && counted) {
+    const week = (part: RunPart, days: number, value: number) => days * (part.fixed + part.per * value);
+    const ownAt = (entry: { row: SharedRow; part: RunPart }, end: 'start' | 'finish') =>
+      (entry.row.stance === 'own' && entry.row.own.kind === 'to' ? entry.row.own[end] : entry.part.value);
+    const now = all.reduce((total, entry) => total + week(entry.part, entry.row.days, ownAt(entry, 'start')), 0);
+    const peak = !asked ? now : 'ratio' in asked ? now * asked.ratio : asked.kind === kind ? asked.peak : null;
+    const grows = runs.reduce((total, { row, part }) => total + row.days * part.per * part.value, 0);
+    if (peak != null && grows > 0) {
+      const held = all.reduce((total, entry) => total + (entry.row.stance === 'shared'
+        ? entry.row.days * entry.part.fixed : week(entry.part, entry.row.days, ownAt(entry, 'finish'))), 0);
+      share = (peak - held) / grows;
+      floor = Math.min(1, now > 0 ? peak / now : 1);
+    }
+  }
+  share = Math.min(MOST, Math.max(floor, share));
+  for (const { row, part } of runs) {
+    const finish = share === 1 ? part.value : typed(part.target, part.value * share, miles);
+    rules.set(row.workout.id, { kind: 'to', target: part.target, start: part.value, finish, shape: 'even' });
+  }
+  return rules;
+}
