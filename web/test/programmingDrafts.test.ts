@@ -155,6 +155,12 @@ describe('new block and workout metadata drafts', () => {
     expect(minutes(setupBlockRequest({ ...draft, edits }, all, true)!)).toEqual([30, 34, 36, 40, 43, 45]);
     expect(minutes(setupBlockRequest({ ...draft, edits }, all, true, { edits: false })!)).toEqual([30, 33, 36, 39, 42, 45]);
     expect(withoutWeekEdits(edits, 'run', 1)).toHaveLength(2);
+    // A week changed on its own keeps what was typed when an earlier week is rebuilt after it, and can be changed again.
+    let pinned: WeekEdit[] = withWeekEdit(undefined, { kind: 'value', workout: 'run', week: 4, target: 'run_time', amount: 3000, onward: false });
+    pinned = withWeekEdit(pinned, { kind: 'value', workout: 'run', week: 2, target: 'run_time', amount: 2400, onward: true });
+    expect(minutes(setupBlockRequest({ ...draft, edits: pinned }, all, true)!)).toEqual([30, 33, 40, 42, 50, 45]);
+    pinned = withWeekEdit(pinned, { kind: 'value', workout: 'run', week: 4, target: 'run_time', amount: 3300, onward: false });
+    expect(minutes(setupBlockRequest({ ...draft, edits: pinned }, all, true)!)).toEqual([30, 33, 40, 42, 55, 45]);
     // The first week changed, with the weeks after building on from it, keeps the change.
     const fromFirst: WeekEdit[] = [{ kind: 'value', workout: 'run', week: 0, target: 'run_time', amount: 2100, onward: true }];
     expect(minutes(setupBlockRequest({ ...draft, edits: fromFirst }, all, true)!)).toEqual([35, 37, 39, 41, 43, 45]);

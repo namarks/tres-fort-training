@@ -191,7 +191,12 @@ export function setupBlockRequest(draft: NewBlockDraft, live: readonly Workout[]
   }
   body = labelingEventWeek(labelingEasyWeeks(body, dips ? easyEvery : null), dips && eventWeek);
   if (options.edits !== false) {
-    for (const edit of draft.edits ?? []) {
+    // Whatever order the changes were typed in: a week the later weeks build
+    // on from is rebuilt first, the earliest week first, and a week changed
+    // on its own is laid over that, so it always holds what was typed.
+    const rank = (edit: WeekEdit) => (edit.kind === 'days' ? 0 : edit.onward ? 1 : 2);
+    const ordered = [...draft.edits ?? []].sort((a, b) => rank(a) - rank(b) || a.week - b.week);
+    for (const edit of ordered) {
       const workout = live.find(entry => entry.id === edit.workout), rule = rules.get(edit.workout);
       if (!workout || !rule || edit.week >= weeks || !base.workout_ids?.includes(edit.workout)) continue;
       if (edit.kind === 'days') {
