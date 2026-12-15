@@ -161,6 +161,10 @@ describe('new block and workout metadata drafts', () => {
     expect(minutes(setupBlockRequest({ ...draft, edits: pinned }, all, true)!)).toEqual([30, 33, 40, 42, 50, 45]);
     pinned = withWeekEdit(pinned, { kind: 'value', workout: 'run', week: 4, target: 'run_time', amount: 3300, onward: false });
     expect(minutes(setupBlockRequest({ ...draft, edits: pinned }, all, true)!)).toEqual([30, 33, 40, 42, 55, 45]);
+    // A stored change a week can't hold is left out, and the program is still there.
+    const broken: WeekEdit[] = [{ kind: 'value', workout: 'w1', week: 1, target: 'reps', amount: 8.5, onward: false }];
+    expect(setupBlockRequest({ ...draft, edits: [...broken, ...pinned] }, all, true)).toEqual(setupBlockRequest({ ...draft, edits: pinned }, all, true));
+    expect(setupBlockRequest({ ...draft, edits: [{ ...broken[0]!, amount: 9 }] }, all, true)!.weeks[1]!.targets!.swing!.target_reps).toBe(9);
     // The first week changed, with the weeks after building on from it, keeps the change.
     const fromFirst: WeekEdit[] = [{ kind: 'value', workout: 'run', week: 0, target: 'run_time', amount: 2100, onward: true }];
     expect(minutes(setupBlockRequest({ ...draft, edits: fromFirst }, all, true)!)).toEqual([35, 37, 39, 41, 43, 45]);

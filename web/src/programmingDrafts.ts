@@ -190,6 +190,8 @@ export function setupBlockRequest(draft: NewBlockDraft, live: readonly Workout[]
     body = applyingBuild(body, workout, rule, { easyEvery, eventWeek, miles });
   }
   body = labelingEventWeek(labelingEasyWeeks(body, dips ? easyEvery : null), dips && eventWeek);
+  const holds = (program: ProgramBody) => isBlockDraft({ programId: 'creation', saved: program, draft: program, identities: {} });
+  if (!holds(body)) return null;
   if (options.edits !== false) {
     // Whatever order the changes were typed in: a week the later weeks build
     // on from is rebuilt first, the earliest week first, and a week changed
@@ -199,18 +201,19 @@ export function setupBlockRequest(draft: NewBlockDraft, live: readonly Workout[]
     for (const edit of ordered) {
       const workout = live.find(entry => entry.id === edit.workout), rule = rules.get(edit.workout);
       if (!workout || !rule || edit.week >= weeks || !base.workout_ids?.includes(edit.workout)) continue;
-      if (edit.kind === 'days') {
-        body = placingInWeek(body, edit.week, edit.workout, edit.days);
-        continue;
-      }
+      let changed = body;
+      if (edit.kind === 'days') changed = placingInWeek(body, edit.week, edit.workout, edit.days);
       // A change typed for something the workout no longer builds is left out.
-      if (rule.kind !== 'to' || rule.target !== edit.target) continue;
-      if (edit.amount !== undefined) body = settingBuildValue(body, workout, edit.target, edit.week, edit.amount);
-      if (edit.pace !== undefined) body = settingWeekPace(body, workout, edit.week, edit.pace);
-      if (edit.onward) body = applyingBuild(body, workout, rule, { easyEvery, eventWeek, miles, from: edit.week, keep: true });
+      else if (rule.kind === 'to' && rule.target === edit.target) {
+        if (edit.amount !== undefined) changed = settingBuildValue(changed, workout, edit.target, edit.week, edit.amount);
+        if (edit.pace !== undefined) changed = settingWeekPace(changed, workout, edit.week, edit.pace);
+        if (edit.onward) changed = applyingBuild(changed, workout, rule, { easyEvery, eventWeek, miles, from: edit.week, keep: true });
+      }
+      // So is one a week can't hold, so the rest of the program stays in reach.
+      if (changed !== body && holds(changed)) body = changed;
     }
   }
-  return isBlockDraft({ programId: 'creation', saved: body, draft: body, identities: {} }) ? body : null;
+  return body;
 }
 /** The draft with one week of one workout changed by hand; a second change
  * of the same kind to that week replaces the first where it stood. */

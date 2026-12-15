@@ -259,6 +259,10 @@ describe('how a block workout builds', () => {
       // A level rule is the same every week: no dips, no targets.
       const level = applyingBuild(block(8), lift, to('reps', 8, 8), eight);
       expect(level.weeks.every((week) => week.targets === undefined)).toBe(true);
+      // A superset shares its sets: both exercises take the start and the finish as typed, once.
+      const paired = workout('paired', 'Superset', [slot({ id: 'row', group_id: 'g1' }), slot({ id: 'press', order_index: 1, group_id: 'g1' })]);
+      const rounds = applyingBuild(block(3), paired, to('sets', 4, 6), { easyEvery: null, miles: true });
+      expect(rounds.weeks.map((week) => [week.targets?.row?.target_sets, week.targets?.press?.target_sets])).toEqual([[4, 4], [5, 5], [6, 6]]);
       const repeats = applyingBuild(block(4), intervals, to('repeats', 4, 8), { easyEvery: null, miles: true });
       expect(headlines(repeats, intervals)).toEqual(['4 × 800 m', '5 × 800 m', '7 × 800 m', '8 × 800 m']);
     });
@@ -313,6 +317,10 @@ describe('how a block workout builds', () => {
       expect(parseAmount(reps!, '10')).toBe(10);
       expect(parseAmount(reps!, '9.5')).toBeNull();
       expect(parseAmount(load!, '-20')).toBe(-20);
+      // A hold in seconds is whole seconds, as a week keeps it.
+      const seconds = { target: 'time' as const, name: 'seconds', unit: 'sec', scale: 1, amount: 5, counted: false };
+      expect(parseAmount(seconds, '12.5')).toBe(13);
+      expect(parseAmount(seconds, '0.4')).toBeNull();
     });
 
     it('names the event week and adds up a week’s running', () => {

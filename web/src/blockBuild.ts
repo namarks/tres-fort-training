@@ -266,15 +266,16 @@ const trim = (value: number) => String(Math.round(value * 100) / 100);
 export const amountText = (option: BuildOption, value: number) => trim(value / option.scale);
 
 /** A typed value in the rule's stored unit, or null when it can't be one:
- * counts are whole and at least one, and only a load can be zero or below
- * (assistance on a bodyweight exercise). */
+ * counts are whole and at least one, a time is whole seconds, and only a
+ * load can be zero or below (assistance on a bodyweight exercise). */
 export function parseAmount(option: BuildOption, text: string): number | null {
   const typed = text.trim().replace(',', '.');
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(typed)) return null;
   const value = Number(typed);
   if (option.target === 'load') return Number.isFinite(value) ? value : null;
   if (!(value > 0) || (option.counted && !Number.isInteger(value))) return null;
-  const stored = option.scale === 60 ? Math.round(value * 60) : value * option.scale;
+  const timed = option.target === 'time' || option.target === 'run_time';
+  const stored = timed ? Math.round(value * option.scale) : value * option.scale;
   const most = option.target === 'run_time' ? RUN_STEP_LIMITS.durationSeconds : option.target === 'run_distance' ? RUN_STEP_LIMITS.distanceMeters
     : option.target === 'repeats' ? RUN_STEP_LIMITS.repeat : option.target === 'time' ? 6 * 60 * 60 : 100;
   return stored >= 1 && stored <= most ? stored : null;
@@ -506,15 +507,18 @@ function applyingTo<P extends ProgramBody>(program: P, workout: Workout, rule: T
   let next = flattened(program, workout, from);
   const field = FIELD_OF[rule.target];
   if (field) {
+    // Every exercise's own value is read before any is written: a superset
+    // or circuit shares its sets, so one member's write changes the others.
+    const before = next;
     const head = buildSlot(workout);
-    const headOwn = head ? weekValue(next, from, head, field) : null;
+    const headOwn = head ? weekValue(before, from, head, field) : null;
     if (!head || headOwn == null) return next;
     const stated = slotUnit(head);
     const first = kept ? headOwn : rule.start;
     const last = kept && rule.finish === rule.start ? first : rule.finish;
     for (const slot of workingSlots(workout)) {
       if (slot.exercise_id === RUN_EXERCISE_ID || !editableFields(slot).includes(field)) continue;
-      const own = weekValue(next, from, slot, field);
+      const own = weekValue(before, from, slot, field);
       if (own == null || (field === 'target_weight' && slot.target_weight == null)) continue;
       const unit = slotUnit(slot);
       // The rule is typed for the first exercise; the others move by the
@@ -675,6 +679,8 @@ export function labelingEventWeek<P extends ProgramBody>(program: P, eventWeek: 
 export function settingBuildValue<P extends ProgramBody>(program: P, workout: Workout, target: BuildTarget, index: number, value: number): P {
   if (!program.weeks[index] || !Number.isFinite(value)) return program;
   const field = FIELD_OF[target];
+  // A week holds a time in whole seconds.
+  if (field === 'target_duration_s') value = Math.max(1, Math.round(value));
   if (field) {
     const head = buildSlot(workout);
     const now = head ? weekValue(program, index, head, field) : null;
