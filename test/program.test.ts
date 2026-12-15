@@ -201,6 +201,10 @@ describe('a block of weeks from the coach', () => {
     expect(audit?.actor).toBe('mcp');
     const note = await env.DB.prepare("SELECT body FROM notes ORDER BY created_at DESC LIMIT 1").first<{ body: string }>();
     expect(note?.body).toMatch(/block of 2 weeks/);
+    // The web's Training program tab reads the history to say an AI app saved the program.
+    const history = await f.call('GET', 'plan/history?limit=1');
+    expect(history.body.items[0]).toMatchObject({ actor: 'mcp', operation: 'set_program' });
+    expect(typeof history.body.items[0].created_at).toBe('number');
     expect(await mcp('set_program', { program: { start: '2030-03-04', weeks: [{ week: { monday: 'Kettlebell A' } }] } }))
       .toEqual({ error: 'invalid_weekday', weekday: 'monday', week: 0 });
     expect(await mcp('set_program', { program: null })).toMatchObject({ ok: true, program: null });

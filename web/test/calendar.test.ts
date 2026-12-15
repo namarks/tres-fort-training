@@ -137,7 +137,7 @@ describe('training program', () => {
     return renderToStaticMarkup(createElement(BlockPage, {
       state: data, accountId: 'u1', busy: false, miles: true, catalog: { kind: 'loading' },
       initialStarting, write: async () => { throw new Error('Viewing a program must not write the plan'); },
-      onEditWorkout: () => {},
+      reload: async () => {}, onEditWorkout: () => {},
     }));
   }
 

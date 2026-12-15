@@ -395,10 +395,45 @@ partner training are not web features.
       run; that tab still reads a rule back in the old way, so a program
       built from a start to a finish reads there as an added amount when
       its steps are even and as set by hand otherwise.
-    - Not in this change, each its own pull request: handing the same
-      rows to an AI coach as a ready prompt, and bringing the calendar
+    - Not in this change, its own pull request: bringing the calendar
       and the start-to-finish rows to the Training program tab of a
-      running program.
+      program that is already running.
+  - Then the coach handoff (owner, 2026-12-15: "for a lot of people,
+    this might be easier to do with an AI and have this fill it in", with
+    the builder still whole without one): the member copies a prompt into
+    their own AI app, which saves through its own connection, and the web
+    shows what it saved. Web only: no API change, nothing new stored on
+    the server, and nothing here calls an AI.
+    - The prompt (`web/src/coachPrompt.ts`, pure): for a program still
+      being set up, its goal and dates, each workout from its start to
+      its finish with its days, every week of a workout changed by hand,
+      what repeats beside the program and is to be left alone, the
+      member's own words, and how to save (read the plan, then one
+      `set_program` that lists only the program's own workouts). For a
+      saved program, which program, the week it is in, and the one
+      change asked for. It names workouts as the page does and carries
+      no ids, no completed activities and nothing a provider supplied.
+    - Step 2 offers "Have your coach draft it" (`web/src/CoachHandoff.tsx`):
+      a box for the member's own words, the prompt to read and change,
+      Copy the prompt, and whether an AI app is connected (with the way
+      to Settings when none is). Copying writes nothing; the words and
+      the time of the copy stay in the retained draft. Back on the page
+      the plan is read again, and a program saved meanwhile takes the
+      draft's place.
+    - The Training program tab marks a program whose newest save came
+      from an AI app (the plan's history names the writer; a later
+      change by the member on any device takes the mark off) until the
+      member chooses Looks good, kept in this browser. "Ask your coach"
+      there composes the ask for a change, with ready-made ones.
+    - Known limits: the prompt is copied, with no button that opens an
+      AI app (the links those apps accept are not documented and could
+      not be tested here); the mark says when the coach saved, not what
+      it said, because the history holds a fixed note for each save;
+      there is no "Remove it" beside the mark (End program does that);
+      the coach cannot see a draft that is still in the browser, so an
+      ask is only offered for a saved program; and the wording of the
+      `set_program` tool itself is unchanged, since that needs an API
+      release.
 - [ ] **P3 — Trends and progress**
   - Equal in importance to plan editing; it can run alongside P2 once P1 is
     in.
@@ -591,9 +626,12 @@ outside gate.
 
 The rebuilt second and third steps of building a program (P2, owner's pick
 of 2026-12-15: a start and a finish for each workout, then a calendar to
-check each week) are in review and not released; they are web only and need
-no API release first. Next for them: the coach prompt and the same calendar
-on the Training program tab.
+check each week, public
+[PR #82](https://github.com/namarks/tres-fort-training/pull/82)) merged on
+2026-12-15 and are not released; the coach handoff after them (a prompt
+copied into the member's own AI app, and a mark on the program it saves)
+is in review. Both are web only and need no API release first. Next for
+them: the same calendar on the Training program tab.
 
 The guided block start and the Add box by type (P2, public PR #13) were
 released on 2026-11-19. Released on 2026-11-17 with the owner's go-ahead (API first, then the web

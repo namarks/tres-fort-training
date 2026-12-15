@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { dayEntries } from '../../src/programLayers';
 import { RUN_STEP_LIMITS, type RunStepTarget } from '../../src/runSteps';
 import { WEEKDAYS, type Weekday } from '../../src/types';
@@ -106,11 +106,13 @@ function BuildBars({ values, roles }: { values: readonly number[]; roles: readon
  * heart rate for a run, and how the weeks between fill in. Every week shows
  * as it is set, and stays the member's to change on the next step.
  */
-export function BuildStep({ state, accountId, catalog, write, busy, miles, draft, change, live, weeks, summary }: {
+export function BuildStep({ state, accountId, catalog, write, busy, miles, draft, change, live, weeks, summary, coach }: {
   state: StateResponse; accountId: string; catalog: Catalog; write: Write; busy: boolean; miles: boolean;
   draft: NewBlockDraft; change: (patch: Partial<NewBlockDraft>) => void; live: readonly Workout[]; weeks: number;
   /** "Winter 5K · Sat, Feb 6 · 8 weeks from Mon, Dec 14". */
   summary: string;
+  /** The way over to the coach handoff, shown under the lead. */
+  coach?: ReactNode;
 }) {
   const usual = draft.source.weeks[0]!;
   const rows = setupRows(draft, live);
@@ -162,6 +164,7 @@ export function BuildStep({ state, accountId, catalog, write, busy, miles, draft
       <p className="setup-lead">
         Say where each workout starts and where it should be by the end. The weeks in between fill in, and you can change any of them on the next step.
       </p>
+      {coach}
       <div className={charted ? 'build-layout charted' : 'build-layout'}>
         <div className="build-main">
           <p className="build-summary">{summary}</p>

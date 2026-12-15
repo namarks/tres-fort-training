@@ -40,7 +40,13 @@ export interface NewBlockDraft {
   eventWeek?: 'lighter' | 'same';
   /** Weeks changed by hand on the last step, laid over what the rules fill. */
   edits?: WeekEdit[];
+  /** The coach handoff on the build step: whether its card is open, what
+   * the member typed for their AI app, and when the prompt was copied. */
+  coach?: CoachHandoff;
 }
+export interface CoachHandoff { open: boolean; words: string; copiedAt?: number }
+/** The longest "in my words" a draft keeps. */
+export const MAX_COACH_WORDS = 1500;
 /** One workout of a new program and the weekdays it is on every week. */
 export interface SetupRow { id: string; days: Weekday[] }
 /** One week of one workout changed by hand: what it builds or its pace
@@ -73,7 +79,14 @@ export function isNewBlockDraft(value: unknown): value is NewBlockDraft {
     && (d.rows === undefined || (Array.isArray(d.rows) && d.rows.every(row => !!row && typeof row === 'object'
       && typeof row.id === 'string' && isDays(row.days))))
     && (d.eventWeek === undefined || d.eventWeek === 'lighter' || d.eventWeek === 'same')
-    && (d.edits === undefined || (Array.isArray(d.edits) && d.edits.length <= MAX_WEEK_EDITS && d.edits.every(isWeekEdit)));
+    && (d.edits === undefined || (Array.isArray(d.edits) && d.edits.length <= MAX_WEEK_EDITS && d.edits.every(isWeekEdit)))
+    && (d.coach === undefined || isCoachHandoff(d.coach));
+}
+function isCoachHandoff(value: unknown): value is CoachHandoff {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const coach = value as Record<string, unknown>;
+  return typeof coach.open === 'boolean' && typeof coach.words === 'string' && coach.words.length <= MAX_COACH_WORDS
+    && (coach.copiedAt === undefined || (typeof coach.copiedAt === 'number' && Number.isFinite(coach.copiedAt) && coach.copiedAt > 0));
 }
 /** More hand changes than any program holds: 52 weeks of every workout. */
 const MAX_WEEK_EDITS = 2000;
