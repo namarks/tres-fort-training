@@ -88,7 +88,8 @@ function liftRule(workout: Workout, lifting: LiftBuild, miles: boolean, building
   const options = buildChoices(workout, miles);
   const first = options[0];
   if (!first || lifting === 'same') return level(workout, miles, building);
-  const load = options.find((option) => option.target === 'load');
+  // A load can only step up where one is written; a lift with none steps its first number instead.
+  const load = options.find((option) => option.target === 'load' && (ownValue(workout, 'load') ?? 0) > 0);
   const option = lifting === 'steady' && load ? load : first;
   const start = ownValue(workout, option.target);
   if (start == null) return level(workout, miles, building);
@@ -149,4 +150,43 @@ export function sharedRules(rows: readonly SharedRow[], overall: OverallBuild, m
     rules.set(row.workout.id, { kind: 'to', target: part.target, start: part.value, finish, shape: 'even' });
   }
   return rules;
+}
+
+const STANCES: readonly unknown[] = ['shared', 'own', 'same'];
+export const isStance = (value: unknown): value is Stance => STANCES.includes(value);
+
+/** Whether a kept draft's overall build can be used. */
+export function isOverallBuild(value: unknown): value is OverallBuild {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const overall = value as { running?: unknown; lifting?: unknown };
+  if (overall.lifting !== undefined && overall.lifting !== 'same' && overall.lifting !== 'slow' && overall.lifting !== 'steady') return false;
+  if (overall.running === undefined) return true;
+  if (!overall.running || typeof overall.running !== 'object') return false;
+  const running = overall.running as { ratio?: unknown; kind?: unknown; peak?: unknown };
+  const amount = (entry: unknown) => typeof entry === 'number' && Number.isFinite(entry) && entry > 0;
+  return 'ratio' in running ? amount(running.ratio) && (running.ratio as number) <= MOST
+    : (running.kind === 'time' || running.kind === 'distance') && amount(running.peak);
+}
+
+/** The running a new program builds by until the member says: two fifths more by its peak. */
+export const DEFAULT_RUNNING = { ratio: 1.4 } as const;
+
+/** Whether a workout's build is its run: a planned run with steps to grow. */
+export const buildsAsRun = (workout: Workout) => runPart(workout) !== null;
+
+/** A week's running as typed: "2h 20", "2:20" or minutes for a time, a
+ * number of miles or kilometers for a distance. Null when it reads as neither. */
+export function parseWeekAmount(text: string, timed: boolean, miles: boolean): number | null {
+  const typed = text.trim().toLowerCase();
+  if (!timed) {
+    const value = /^\d+(\.\d+)?$/.test(typed.replace(/\s*(mi|km)$/, '')) ? Number(typed.replace(/\s*(mi|km)$/, '')) : null;
+    return value != null && value > 0 ? value * (miles ? METERS_PER_MILE : 1000) : null;
+  }
+  const clock = /^(\d+)\s*(?:h|:)\s*(\d{1,2})?\s*(?:m|min)?$/.exec(typed);
+  if (clock) {
+    const minutes = Number(clock[1]) * 60 + Number(clock[2] ?? 0);
+    return minutes > 0 && Number(clock[2] ?? 0) < 60 ? minutes * 60 : null;
+  }
+  const plain = /^(\d+)\s*(?:m|min)?$/.exec(typed);
+  return plain && Number(plain[1]) > 0 ? Number(plain[1]) * 60 : null;
 }

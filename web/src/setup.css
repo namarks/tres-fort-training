@@ -148,13 +148,28 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .build-weeks small { font-family: JetBrains, monospace; font-size: 0.72rem; }
 .build-fields .form-actions { margin-top: 0; }
 .build-fields .form-actions button, .week-editor .form-actions button { min-height: 44px; }
-.build-fields .fine, .build-across-program .fine { margin: 0; }
+.build-fields .fine, .build-program .fine { margin: 0; }
 .build-add { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin-top: 0.25rem; }
-.build-add .build-label, .build-across-program .kicker { flex: none; padding: 0; }
+.build-add .build-label { flex: none; padding: 0; }
 .build-add .add-kind { min-height: 44px; }
-.build-across-program { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.6rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
-.build-across-program label { font-size: 0.8125rem; color: var(--muted); }
-.build-across-program select { min-height: 44px; }
+/* The whole program's build: set once, above the workouts that share it. */
+.build-program {
+  border: 1px solid var(--accent); box-shadow: inset 0 0 0 1px var(--accent); border-radius: var(--radius); background: var(--surface);
+  padding: 0.9rem 1rem; display: grid; gap: 0.8rem; min-width: 0;
+}
+.build-program .build-label { flex-basis: 8.5rem; color: var(--text); font-weight: 650; font-size: 0.9375rem; }
+.build-program .build-field { align-items: center; }
+.build-program .build-range { align-items: flex-end; }
+.build-program .build-label, .build-program .build-arrow { padding-bottom: 0; }
+.build-program .build-range .build-arrow { padding-bottom: 0.7rem; }
+.build-program .build-choice label { font-size: 0.8125rem; color: var(--muted); }
+.build-program .fine { flex-basis: 100%; padding-left: 9.25rem; }
+.build-now { min-height: 44px; display: inline-flex; align-items: center; font-family: JetBrains, monospace; font-variant-numeric: tabular-nums; }
+.build-rows-title { margin: 0.5rem 0 0; font-size: 1.02rem; font-weight: 650; }
+.build-stance { min-height: 44px; max-width: 12rem; }
+.build-row-head.staged > button { order: 1; }
+.build-row-head.staged > .build-across { order: 2; flex: 1 1 60%; }
+.build-row-head.staged > .build-bars { order: 3; }
 .build-chart { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0.9rem 1rem; min-width: 0; }
 .build-chart-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
 .build-chart-head h3 { margin: 0; font-size: 1.02rem; font-weight: 650; }
@@ -275,7 +290,8 @@ button.link:hover:not(:disabled) { color: var(--accent-hover); }
 .block-targets .section-head h2 { font-family: inherit; letter-spacing: 0; font-size: 1.2rem; font-weight: 650; margin: 0; }
 
 @media (max-width: 640px) {
-  .build-label { flex-basis: 100%; padding-bottom: 0; }
+  .build-label, .build-program .build-label { flex-basis: 100%; padding-bottom: 0; }
+  .build-program .fine { padding-left: 0; }
   .build-row-head > button { margin-left: 0; }
   .day-toggles button { min-width: 2.6rem; padding: 0.3rem 0.35rem; }
   .segmented { gap: 0.3rem; }

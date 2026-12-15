@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { EditorDraftStore, type DraftStorage } from '../src/editorDrafts';
 import {
   detailsDocument, isNewBlockDraft, isWorkoutDetailsDraft, newBlockDraft, newBlockRequest, newWorkoutDetailsDraft, NEW_BLOCK_DOCUMENT, setupBlockRequest, setupEasy,
-  setupEventWeek, setupPeak, setupRows, setupWeeks, withoutWeekEdits, withWeekEdit, workoutDetailsRequest, type WeekEdit,
+  setupEventWeek, setupOverall, setupPeak, setupRows, setupStance, setupWeeks, withoutWeekEdits, withWeekEdit, workoutDetailsRequest, type WeekEdit,
 } from '../src/programmingDrafts';
 import { eventDraft } from '../src/event';
 import type { Slot } from '../src/model';
 import type { Workout } from '../src/model';
 import type { WeeklySchedule } from '../../src/types';
 const workout: Workout = { id: 'w1', plan_id: 'p1', name: 'Upper', day_label: null, order_index: 0, notes: 'Old notes', tags: '["gym"]', archived_at: null, created_at: 0, updated_at: 0, exercises: [] };
+const STEADY = [53, 58, 63, 48, 68, 43], LEVEL = [8, 8, 9, 7, 9, 10];
 const week: WeeklySchedule = { version: 1, week: { mon: 'w1', tue: null, wed: null, thu: null, fri: null, sat: null, sun: null }, extras: { tue: ['w1'] } };
 const scope = { accountId: 'a1', planId: 'p1', documentId: NEW_BLOCK_DOCUMENT };
 function disk(): DraftStorage {
@@ -81,14 +82,31 @@ describe('new block and workout metadata drafts', () => {
     expect(body.name).toBe('Turkey Trot');
     expect(body.workout_ids).toEqual(['w1']);
     expect(body.weeks).toHaveLength(6);
-    // A new program builds from the workout's own reps, with week 4 easier and the event's week lighter, both labeled.
+    // A new program with no running takes a step of the workout's own reps every other week, with week 4 easier and
+    // the event's week lighter, both labeled.
     expect(setupEventWeek(toEvent, 6)).toBe(true);
     expect(setupPeak(toEvent, 6)).toBe(4);
-    expect(body.weeks.map(entry => entry.targets?.swing?.target_reps ?? 8)).toEqual([8, 9, 10, 8, 11, 7]);
+    expect(setupStance(toEvent, 'w1')).toBe('shared');
+    expect(setupOverall(toEvent, [lift, soccer])).toEqual({ running: { ratio: 1.4 }, lifting: 'slow' });
+    expect(body.weeks.map(entry => entry.targets?.swing?.target_reps ?? 8)).toEqual([8, 8, 9, 7, 9, 5]);
     expect(body.weeks.map(entry => entry.label ?? null)).toEqual([null, null, null, 'Easier week', null, 'Event week']);
+    // The program's own choice for its lifts: a step every week, or as written.
+    const steady = setupBlockRequest({ ...toEvent, overall: { lifting: 'steady' } }, [lift, soccer], true)!;
+    expect(steady.weeks.map(entry => entry.targets?.swing?.target_weight ?? 53)).toEqual(STEADY);
+    const written = setupBlockRequest({ ...toEvent, overall: { lifting: 'same' } }, [lift, soccer], true)!;
+    expect(written.weeks.every(entry => entry.targets === undefined)).toBe(true);
+    // A workout can stay as written while the program builds, or keep a target of its own.
+    const apart = setupBlockRequest({ ...toEvent, stances: { w1: 'same' } }, [lift, soccer], true)!;
+    expect(apart.weeks.every(entry => entry.targets === undefined)).toBe(true);
+    const own = { ...toEvent, builds: { w1: { kind: 'to' as const, target: 'reps' as const, start: 8, finish: 12, shape: 'even' as const } } };
+    expect(setupStance(own, 'w1')).toBe('own');
+    expect(setupBlockRequest(own, [lift, soccer], true)!.weeks.map(entry => entry.targets?.swing?.target_reps ?? 8)).toEqual([8, 9, 11, 9, 12, 7]);
+    // A rule kept in the draft is not used once the workout follows the program again.
+    expect(setupStance({ ...own, stances: { w1: 'shared' } }, 'w1')).toBe('shared');
+    expect(setupBlockRequest({ ...own, stances: { w1: 'shared' } }, [lift, soccer], true)).toEqual(body);
     // The event's week can be like the others, and a program with no event has none.
     const level = setupBlockRequest({ ...toEvent, eventWeek: 'same' }, [lift, soccer], true)!;
-    expect(level.weeks.map(entry => entry.targets?.swing?.target_reps ?? 8)).toEqual([8, 9, 10, 8, 11, 12]);
+    expect(level.weeks.map(entry => entry.targets?.swing?.target_reps ?? 8)).toEqual(LEVEL);
     expect(level.weeks.map(entry => entry.label ?? null)).toEqual([null, null, null, 'Easier week', null, null]);
     expect(setupEventWeek({ ...toEvent, purpose: 'weeks' }, 6)).toBe(false);
     expect(setupEventWeek(toEvent, 2)).toBe(false);
@@ -107,6 +125,14 @@ describe('new block and workout metadata drafts', () => {
     expect(isNewBlockDraft({ ...toEvent, builds: { w1: { kind: 'add', target: 'speed', amount: 1 } } })).toBe(false);
     expect(isNewBlockDraft({ ...toEvent, easy: 2 })).toBe(false);
     expect(isNewBlockDraft({ ...toEvent, eventWeek: 'heavier' })).toBe(false);
+    expect(isNewBlockDraft({ ...toEvent, overall: { running: { ratio: 1.2 }, lifting: 'steady' }, stances: { w1: 'own' } })).toBe(true);
+    expect(isNewBlockDraft({ ...toEvent, overall: { running: { kind: 'time', peak: 8400 } } })).toBe(true);
+    expect(isNewBlockDraft({ ...toEvent, overall: { running: { ratio: 0 } } })).toBe(false);
+    expect(isNewBlockDraft({ ...toEvent, overall: { running: { ratio: 40 } } })).toBe(false);
+    expect(isNewBlockDraft({ ...toEvent, overall: { running: { kind: 'pace', peak: 300 } } })).toBe(false);
+    expect(isNewBlockDraft({ ...toEvent, overall: { lifting: 'fast' } })).toBe(false);
+    expect(isNewBlockDraft({ ...toEvent, stances: { w1: 'together' } })).toBe(false);
+    expect(isNewBlockDraft({ ...toEvent, stances: ['own'] })).toBe(false);
     expect(isNewBlockDraft({ ...toEvent, builds: { w1: { kind: 'to', target: 'reps', start: 8, finish: 12, shape: 'even' } } })).toBe(true);
     expect(isNewBlockDraft({ ...toEvent, builds: { w1: { kind: 'to', target: 'reps', start: 8, finish: 12, shape: 'steep' } } })).toBe(false);
     expect(isNewBlockDraft({ ...toEvent, builds: { w1: { kind: 'to', target: 'reps', start: 8, finish: Number.NaN, shape: 'even' } } })).toBe(false);

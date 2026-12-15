@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyingBuild, peakWeek, setupRule, weekRoles, type ToRule } from '../src/blockBuild';
 import { weekRunning } from '../src/blockLayers';
-import { sharedRules, type OverallBuild, type SharedRow, type Stance } from '../src/sharedBuild';
+import { parseWeekAmount, sharedRules, type OverallBuild, type SharedRow, type Stance } from '../src/sharedBuild';
 import type { ProgramBody } from '../src/blocks';
 import type { Slot, Workout } from '../src/model';
 
@@ -131,5 +131,18 @@ describe('one build for the whole program', () => {
     expect(steady.get('lift')).toEqual({ kind: 'to', target: 'load', start: 53, finish: 78, shape: 'even' });
     expect(steady.get('plank')).toEqual({ kind: 'to', target: 'time', start: 45, finish: 70, shape: 'even' });
     expect(steady.get('easy')).toMatchObject({ start: 1800, finish: 1800 });
+    // A lift with no load written steps its reps instead.
+    const bare = workout('bare', 'Bench', [slot({ id: 'bench', target_weight: null })]);
+    expect(sharedRules([row(bare, 1)], { lifting: 'steady' }, true, building).get('bare'))
+      .toEqual({ kind: 'to', target: 'reps', start: 8, finish: 8 + building - 1, shape: 'even' });
+  });
+  it('reads a week of running as it is typed', () => {
+    for (const text of ['2h 20', '2h20', '2:20', '2h 20m', '140', '140 min', ' 2H 20 ']) expect(parseWeekAmount(text, true, true)).toBe(8400);
+    expect(parseWeekAmount('2h', true, true)).toBe(7200);
+    for (const text of ['', '0', '2:75', 'a lot', '-30', '1.5']) expect(parseWeekAmount(text, true, true)).toBeNull();
+    expect(parseWeekAmount('14', false, true)).toBeCloseTo(14 * MILE);
+    expect(parseWeekAmount('14.5 mi', false, true)).toBeCloseTo(14.5 * MILE);
+    expect(parseWeekAmount('22 km', false, false)).toBe(22000);
+    for (const text of ['', '0', '2:20', 'far']) expect(parseWeekAmount(text, false, false)).toBeNull();
   });
 });

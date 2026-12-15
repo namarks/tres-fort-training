@@ -1,12 +1,12 @@
 import { addDays } from '../../src/calendarProjection';
 import { dayEntries } from '../../src/programLayers';
 import { WEEKDAYS, type Weekday } from '../../src/types';
-import { climbs, EASY_PERCENT, EVENT_PERCENT, EASY_LABEL, EVENT_LABEL, paceMiddle, previewing, weekAim } from './blockBuild';
-import { blockDays, blockWorkouts, daysIn, weekHeadline } from './blockLayers';
+import { climbs, EASY_PERCENT, EVENT_PERCENT, EASY_LABEL, EVENT_LABEL, paceMiddle, previewing, weekAim, type ToRule } from './blockBuild';
+import { blockDays, blockWorkouts, daysIn, shortHours, weekHeadline, weekRunning } from './blockLayers';
 import { shortDate, type ProgramBody } from './blocks';
-import { WEEKDAY_LABELS, type Workout } from './model';
+import { describeDistance, WEEKDAY_LABELS, type Workout } from './model';
 import {
-  MAX_COACH_WORDS, setupBlockRequest, setupEasy, setupEventWeek, setupPeak, setupRows, setupRules, setupWeeks, type NewBlockDraft,
+  MAX_COACH_WORDS, setupBlockRequest, setupEasy, setupEventWeek, setupPeak, setupRows, setupRules, setupStance, setupWeeks, type NewBlockDraft,
 } from './programmingDrafts';
 import { paceText } from './runPlan';
 
@@ -73,6 +73,14 @@ export function draftPrompt(draft: NewBlockDraft, live: readonly Workout[], mile
   } else {
     lines.push('', 'What I have set so far. Treat it as a starting point and tell me what you change:');
     let building = false;
+    // The whole program's build, when its running adds up: what the workouts that follow it share.
+    const first = body ? weekRunning(body, 0, live) : null, top = body ? weekRunning(body, peak, live) : null;
+    const amount = (total: NonNullable<typeof first>) => (total.kind === 'time' ? shortHours(total.seconds) : describeDistance(total.meters, miles));
+    const shares = rows.some((row) => setupStance(draft, row.id) === 'shared' && rules.get(row.id)?.kind === 'to' && climbs(rules.get(row.id) as ToRule));
+    const overall = shares && !!first && !!top && first.kind === top.kind && amount(first) !== amount(top);
+    if (overall && first && top) {
+      lines.push(`- Overall, the running in the program builds from ${amount(first)} a week to ${amount(top)} by week ${peak + 1}. Each workout takes its share of that, unless I gave it a target of its own.`);
+    }
     for (const row of rows) {
       const workout = known(row.id), rule = rules.get(row.id);
       if (!workout || !rule) continue;
@@ -88,6 +96,7 @@ export function draftPrompt(draft: NewBlockDraft, live: readonly Workout[], mile
       else {
         building = true;
         text = `${weekLine(workout, program, 0, miles)} in week 1, building to ${weekLine(workout, program, peak, miles)} by week ${peak + 1}${rule.shape === 'hold' ? ', holding each amount for a while before stepping up' : ''}`;
+        if (overall && setupStance(draft, row.id) === 'own') text += ' (a target I set for this workout)';
       }
       lines.push(`- ${workout.name}, ${days}: ${text}.`);
       if (changed && inBody) {

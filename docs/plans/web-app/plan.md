@@ -468,6 +468,51 @@ partner training are not web features.
       builder (no list of its own workouts) gets the calendar and the
       week editor without the rows or a week's days; a week's numbers
       still belong to the workout, with no dragging between days.
+  - Then one build for the whole program (owner, 2026-12-15, on the
+    start and finish typed for each workout: "it's weird to have an end
+    of period target for each individual exercise. Sometimes that might
+    be what users want", such as a 6 minute mile and a 350 pound squat,
+    "but in other cases they have an overall goal and want each exercise
+    to support that goal in aggregate"; picked from two mocked options,
+    the other being a job for each workout with no numbers typed). Step 2
+    of building a program is now "How much will the program build?". Web
+    only, no API change, nothing new stored in a saved program.
+    - The whole program is set once, in one card above the workouts: the
+      running each week from week 1 to the peak (Hold, +20%, +40%, +60%,
+      or the peak typed as hours and minutes, miles or kilometers; +40%
+      until the member says), how the lifts and routines build (stay as
+      written, a step every other week, a step every week), and the
+      easier and event weeks, which moved here.
+    - Each workout says how it builds: "With the program" (the default),
+      "Its own target" (the start, finish, pace and "in between" fields
+      as before), or "Stays as written". A workout whose draft already
+      held a typed build keeps it as its own target.
+    - The rule (`web/src/sharedBuild.ts`, pure) turns the program's
+      build into an ordinary start-to-finish rule for each workout that
+      follows it, so the filling, step 3, the save and the read-back on
+      the Training program tab are unchanged. The runs that follow the
+      program share what is left of the peak week once the runs with a
+      target of their own and the ones that stay as written are counted,
+      each growing its main step, or its repeats, by the same multiple.
+      Where a week cannot be added up (runs by time beside runs by
+      distance, or a peak typed in the other one) each run grows by the
+      multiple asked for. A run never shrinks in a program asked to
+      build, and never grows past four times. Lifts stay as written
+      while a run follows the program, and otherwise take a step every
+      other week; a step every week moves the load where one is written,
+      else the first number.
+    - The coach prompt says the overall build in one line and marks a
+      workout with a target of its own, so an AI app reads the same
+      intent.
+    - Known limits: only the amount is shared, so a run's pace stays as
+      written unless the run has its own target; amounts round to whole
+      minutes, quarter miles or kilometers and whole repeats, so the peak
+      can come to a minute or two off the one typed, and the card says
+      what the runs come to; rides and swims do not build yet; the
+      "How it builds" rows of a running program are still one per
+      workout, with no overall control there; the mocked "job for each
+      workout" option, which would size each workout from the goal with
+      no numbers typed, is not built.
 - [ ] **P3 — Trends and progress**
   - Equal in importance to plan editing; it can run alongside P2 once P1 is
     in.
@@ -665,10 +710,13 @@ check each week, public
 coach handoff after them (a prompt copied into the member's own AI app, and
 a mark on the program it saves, public
 [PR #83](https://github.com/namarks/tres-fort-training/pull/83)) merged on
-2026-12-15 and are not released. The same calendar and start-to-finish rows
-on the Training program tab of a running program are in review. All three
-are web only and need no API release first: one release of `tres-fort-web`
-with the owner's written go-ahead carries them.
+2026-12-15 and are not released, and neither are the same calendar and
+start-to-finish rows on the Training program tab of a running program
+(public [PR #84](https://github.com/namarks/tres-fort-training/pull/84),
+merged the same day). One build for the whole program, shared among its
+workouts (P2, owner's pick of 2026-12-15), is in review. All four are web
+only and need no API release first: one release of `tres-fort-web` with the
+owner's written go-ahead carries them.
 
 The guided block start and the Add box by type (P2, public PR #13) were
 released on 2026-11-19. Released on 2026-11-17 with the owner's go-ahead (API first, then the web

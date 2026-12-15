@@ -34,9 +34,9 @@ export async function coachHandoffJourney({ page, origin, apiCall, width = 1280 
   await creation.getByRole('textbox', { name: 'Name (optional)', exact: true }).fill('Spring build');
   await creation.getByRole('spinbutton', { name: 'Weeks', exact: true }).fill('4');
   await creation.getByRole('button', { name: 'Continue', exact: true }).click();
-  await creation.getByRole('heading', { name: 'What will you build?', exact: true }).waitFor();
+  await creation.getByRole('heading', { name: 'How much will the program build?', exact: true }).waitFor();
   const easyRow = creation.getByRole('region', { name: 'Easy run', exact: true });
-  await easyRow.getByRole('button', { name: 'Change Easy run', exact: true }).click();
+  await easyRow.getByRole('combobox', { name: 'Easy run: how it builds', exact: true }).selectOption('own');
   await easyRow.getByRole('textbox', { name: 'Easy run: time by week 3, in min', exact: true }).fill('40');
   await easyRow.getByRole('button', { name: 'Done', exact: true }).click();
   await creation.getByRole('button', { name: 'Have your coach draft it', exact: true }).click();
@@ -76,7 +76,7 @@ export async function coachHandoffJourney({ page, origin, apiCall, width = 1280 
   assert.equal(meta(after).program, undefined);
   // Building it by hand is one step back, with the rows and the words kept.
   await creation.getByRole('button', { name: 'Back to building it myself', exact: true }).click();
-  await creation.getByRole('heading', { name: 'What will you build?', exact: true }).waitFor();
+  await creation.getByRole('heading', { name: 'How much will the program build?', exact: true }).waitFor();
   assert.match(await easyRow.innerText(), /30 min → 40 min/);
   await creation.getByRole('button', { name: 'Have your coach draft it', exact: true }).click();
   assert.equal(await creation.getByRole('textbox', { name: 'Anything else it should know?', exact: true }).inputValue(), 'Two runs a week, never on Friday.');

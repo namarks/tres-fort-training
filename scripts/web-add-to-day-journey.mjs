@@ -202,8 +202,13 @@ export async function addToDayJourney({ page, origin, apiCall, width = 1280 }) {
   await setup.getByLabel('When', { exact: true }).fill(eventDay);
   await setup.getByText(/^That is 5 weeks from /).waitFor();
   await setup.getByRole('button', { name: 'Continue', exact: true }).click();
-  await setup.getByRole('heading', { name: 'What will you build?', exact: true }).waitFor();
+  await setup.getByRole('heading', { name: 'How much will the program build?', exact: true }).waitFor();
   await setup.getByRole('region', { name: 'Strength A', exact: true }).waitFor();
+  // With no run to build, the program's lifts take a step every other week unless the member says every week.
+  const lifts = setup.getByRole('group', { name: 'How the lifts and routines build', exact: true });
+  assert.equal(await lifts.getByRole('button', { name: 'A step every other week', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await setup.getByRole('group', { name: 'How much the running builds', exact: true }).count(), 0, 'A program with no run asks nothing about running.');
+  await lifts.getByRole('button', { name: 'A step every week', exact: true }).click();
   assert.match(await setup.getByRole('region', { name: 'Stays the same every week', exact: true }).innerText(), /Soccer/);
   // The week of an event is a lighter one unless the member says otherwise.
   const eventWeek = setup.getByRole('combobox', { name: 'Event week', exact: true });
