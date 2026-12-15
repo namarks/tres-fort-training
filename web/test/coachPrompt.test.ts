@@ -79,6 +79,26 @@ describe('the prompt for a program still being set up', () => {
     expect(draftPrompt(draft({ purpose: 'weeks', weeks: '' }), all, true, '')).toBeNull();
   });
 
+  it('says the one build the workouts share, and which workout has a target of its own', () => {
+    const tempo: Workout = { ...run, id: 'tempo', name: 'Tempo run', exercises: [{ ...run.exercises[0]!, id: 'tempo-slot', workout_id: 'tempo',
+      run_steps: JSON.stringify([{ kind: 'warmup', duration_s: 600 }, { kind: 'work', duration_s: 1200 }, { kind: 'cooldown', duration_s: 300 }]) } as Slot] };
+    const rows = [{ id: 'run', days: ['mon', 'wed'] as const }, { id: 'tempo', days: ['fri'] as const }, { id: 'w1', days: ['fri'] as const }];
+    // Nothing typed for any workout: the program builds its running by two fifths and its lift stays as written.
+    const shared = draft({ rows: rows.map((row) => ({ id: row.id, days: [...row.days] })), builds: {} });
+    const text = draftPrompt(shared, [...all, tempo], true, '')!;
+    expect(text).toContain('- Overall, the running in the program builds from 1h 35 a week to 2h 13 by week 7. Each workout takes its share of that, unless I gave it a target of its own.');
+    expect(text).toContain('- Easy run, Mon and Wed: 30 min in week 1, building to 44 min by week 7.');
+    expect(text).toContain('- Tempo run, Fri: 20 min in week 1, building to 30 min by week 7.');
+    expect(text).toMatch(/- KB Strength A, Fri: 3 × 8 .*53 lb every week\./);
+    // The tempo run with a target of its own says so, and the easy runs make up the rest of the week.
+    const own = draftPrompt({ ...shared, builds: { tempo: { kind: 'to', target: 'run_time', start: 1200, finish: 2400, shape: 'even' } } }, [...all, tempo], true, '')!;
+    expect(own).toContain('- Tempo run, Fri: 20 min in week 1, building to 40 min by week 7 (a target I set for this workout).');
+    expect(own).toContain('- Easy run, Mon and Wed: 30 min in week 1, building to 39 min by week 7.');
+    expect(own).toContain('- Overall, the running in the program builds from 1h 35 a week to 2h 13 by week 7.');
+    // Held level, the program has no overall build to say.
+    expect(draftPrompt({ ...shared, overall: { running: { ratio: 1 } } }, [...all, tempo], true, '')).not.toContain('Overall');
+  });
+
   it('lists every week of a workout the member changed by hand', () => {
     const changed = draft({ edits: [{ kind: 'value', workout: 'run', week: 2, target: 'run_time', amount: 2400, onward: false }] });
     expect(setupBlockRequest(changed, all, true)).not.toBeNull();

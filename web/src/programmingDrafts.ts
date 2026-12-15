@@ -5,6 +5,7 @@ import { climbs,
   weekRoles, weeksToEvent, type BuildRule, type BuildTarget, type EasyEvery, type ToRule,
 } from './blockBuild';
 import { MAX_DAY_WORKOUTS, newLayeredBlock, placingInWeek, suggestedBlockWorkouts } from './blockLayers';
+import { buildsAsRun, DEFAULT_RUNNING, isOverallBuild, isStance, sharedRules, type LiftBuild, type OverallBuild, type Stance } from './sharedBuild';
 import { dayEntries } from '../../src/programLayers';
 import type { EventDraft } from './event';
 import { parseTags, tagsOf } from './editing';
@@ -43,6 +44,11 @@ export interface NewBlockDraft {
   /** The coach handoff on the build step: whether its card is open, what
    * the member typed for their AI app, and when the prompt was copied. */
   coach?: CoachHandoff;
+  /** How much the whole program builds; left out, its default. */
+  overall?: OverallBuild;
+  /** Workout id → how it takes part. Left out, a workout with a rule of its
+   * own in `builds` keeps it, and any other follows the program. */
+  stances?: Record<string, Stance>;
 }
 export interface CoachHandoff { open: boolean; words: string; copiedAt?: number }
 /** The longest "in my words" a draft keeps. */
@@ -80,7 +86,10 @@ export function isNewBlockDraft(value: unknown): value is NewBlockDraft {
       && typeof row.id === 'string' && isDays(row.days))))
     && (d.eventWeek === undefined || d.eventWeek === 'lighter' || d.eventWeek === 'same')
     && (d.edits === undefined || (Array.isArray(d.edits) && d.edits.length <= MAX_WEEK_EDITS && d.edits.every(isWeekEdit)))
-    && (d.coach === undefined || isCoachHandoff(d.coach));
+    && (d.coach === undefined || isCoachHandoff(d.coach))
+    && (d.overall === undefined || isOverallBuild(d.overall))
+    && (d.stances === undefined || (!!d.stances && typeof d.stances === 'object' && !Array.isArray(d.stances)
+      && Object.values(d.stances).every(isStance)));
 }
 function isCoachHandoff(value: unknown): value is CoachHandoff {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -166,14 +175,31 @@ export function setupRows(draft: NewBlockDraft, live: readonly Workout[]): Setup
   for (const entry of draft.added ?? []) put(entry.id, entry.day);
   return rows.map(row => ({ id: row.id, days: WEEKDAYS.filter(day => row.days.includes(day)) }));
 }
-/** How each of the program's workouts builds, as the setup shows it. */
+/** How one workout of the program takes part: as chosen, else by a rule of
+ * its own when it has one, else with the program. */
+export function setupStance(draft: NewBlockDraft, id: string): Stance {
+  return draft.stances?.[id] ?? (draft.builds?.[id] !== undefined ? 'own' : 'shared');
+}
+/** How much the whole program builds: as chosen, else two fifths more
+ * running by the peak, with the lifts as written beside runs that follow the
+ * program and a step every other week in a program without any. */
+export function setupOverall(draft: NewBlockDraft, live: readonly Workout[]): { running: NonNullable<OverallBuild['running']>; lifting: LiftBuild } {
+  const runs = setupRows(draft, live).some(row => {
+    const workout = live.find(entry => entry.id === row.id);
+    return !!workout && setupStance(draft, row.id) === 'shared' && buildsAsRun(workout);
+  });
+  return { running: draft.overall?.running ?? DEFAULT_RUNNING, lifting: draft.overall?.lifting ?? (runs ? 'same' : 'slow') };
+}
+/** How each of the program's workouts builds, as the setup shows it: its
+ * share of the program's build, its own start and finish, or as written. */
 export function setupRules(draft: NewBlockDraft, live: readonly Workout[], miles: boolean): Map<string, ToRule | { kind: 'same' }> {
   const weeks = setupWeeks(draft) ?? 1;
   const building = weekRoles(weeks, setupEasy(draft, weeks), setupEventWeek(draft, weeks)).filter(role => role === 'build').length;
-  return new Map(setupRows(draft, live).flatMap(row => {
+  return sharedRules(setupRows(draft, live).flatMap(row => {
     const workout = live.find(entry => entry.id === row.id);
-    return workout ? [[row.id, setupRule(workout, draft.builds?.[row.id], miles, building)] as const] : [];
-  }));
+    return workout ? [{ workout, days: row.days.length, stance: setupStance(draft, row.id),
+      own: setupRule(workout, draft.builds?.[row.id], miles, building) }] : [];
+  }), setupOverall(draft, live), miles, building);
 }
 /** The week a program peaks in (0-based): its last building week. */
 export function setupPeak(draft: NewBlockDraft, weeks: number): number {

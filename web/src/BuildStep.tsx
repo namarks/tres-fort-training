@@ -14,8 +14,9 @@ import {
 import { daysLabel, MAX_DAY_WORKOUTS, shortHours, weekHeadline, weekRunning } from './blockLayers';
 import { describeDistance, formatScheduleTime, isRunOnlyWorkout, WEEKDAY_LABELS, type Workout } from './model';
 import {
-  setupBlockRequest, setupEasy, setupEventWeek, setupPeak, setupRows, setupRules, type NewBlockDraft, type SetupRow,
+  setupBlockRequest, setupEasy, setupEventWeek, setupOverall, setupPeak, setupRows, setupRules, setupStance, type NewBlockDraft, type SetupRow,
 } from './programmingDrafts';
+import { buildsAsRun, parseWeekAmount, type LiftBuild, type OverallBuild, type Stance } from './sharedBuild';
 import { paceText, parsePace } from './runPlan';
 import type { Catalog, Write } from './WorkoutEditor';
 
@@ -37,7 +38,9 @@ export function kindTag(workout: Workout): string {
 /** A field that keeps what is typed while it is being typed, and passes on
  * each value that can be used. `lazy` passes a value on once, when the
  * field is left or Enter is pressed, for a change that builds on the last
- * one; a value that can't be used then stays in the field, marked. */
+ * one; a value that can't be used then stays in the field, marked. Enter
+ * there settles the field and goes no further (the setup's own Enter moves
+ * to the next step). */
 export function TypedField({ label, shown, commit, disabled, mode = 'decimal', lazy = false }: {
   label: string; shown: string; commit: (text: string) => boolean; disabled?: boolean; mode?: 'decimal' | 'numeric' | 'text'; lazy?: boolean;
 }) {
@@ -51,7 +54,7 @@ export function TypedField({ label, shown, commit, disabled, mode = 'decimal', l
   return (
     <input className="short" inputMode={mode} aria-label={label} aria-invalid={bad || undefined} value={text ?? shown} disabled={disabled}
       onChange={(event) => { setText(event.target.value); setBad(lazy ? false : !commit(event.target.value)); }}
-      onKeyDown={lazy ? (event) => { if (event.key === 'Enter') { event.preventDefault(); settle(); } } : undefined}
+      onKeyDown={lazy ? (event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); settle(); } } : undefined}
       onBlur={settle} />
   );
 }
@@ -91,6 +94,23 @@ function Segmented<T extends string>({ label, value, choices, disabled, onChange
 }
 
 const unitOf = (option: BuildOption) => (option.counted ? option.name : option.unit);
+
+/** How much more running the peak week holds, as the choices offered. */
+const RUNNING_CHOICES = [
+  { value: '1', label: 'Hold' }, { value: '1.2', label: 'A little · +20%' }, { value: '1.4', label: 'Steady · +40%' }, { value: '1.6', label: 'A lot · +60%' },
+] as const;
+const LIFT_CHOICES: readonly { value: LiftBuild; label: string }[] = [
+  { value: 'same', label: 'Stay as written' }, { value: 'slow', label: 'A step every other week' }, { value: 'steady', label: 'A step every week' },
+];
+const LIFT_NOTES: Record<LiftBuild, string> = {
+  same: 'The same sets, reps and loads every week, so the rest of the program can build.',
+  slow: 'A rep more, or a few seconds on a hold, every other week.',
+  steady: 'A step of load every week, or a rep where there is no load.',
+};
+const STANCES: readonly { value: Stance; label: string }[] = [
+  { value: 'shared', label: 'With the program' }, { value: 'own', label: 'Its own target' }, { value: 'same', label: 'Stays as written' },
+];
+
 const TARGET_LABELS: Record<string, string> = { reps: 'Reps', load: 'Load', sets: 'Sets', time: 'Time', repeats: 'Repeats', run_time: 'Time', run_distance: 'Distance' };
 
 /** Small bars, one a week, of what a workout builds. */
@@ -109,10 +129,12 @@ export function BuildBars({ values, roles }: { values: readonly number[]; roles:
 /**
  * Step 2 of starting a program (owner, 2026-12-15: picking workouts for a
  * week did not say the program builds, and the next step could only add an
- * amount a week). Each workout of the program is one row: its days, where it
- * starts and where it should be by the last building week, with a pace or
- * heart rate for a run, and how the weeks between fill in. Every week shows
- * as it is set, and stays the member's to change on the next step.
+ * amount a week; then, a finish for every workout was odd for a member with
+ * one overall goal). The program's build is set once: how much more running
+ * its peak week holds, and whether the lifts build too. Each workout is one
+ * row that takes its share of that, keeps a start and a finish of its own
+ * (with a pace or heart rate for a run), or stays as written. Every week
+ * shows as it is set, and stays the member's to change on the next step.
  */
 export function BuildStep({ state, accountId, catalog, write, busy, miles, draft, change, live, weeks, summary, coach }: {
   state: StateResponse; accountId: string; catalog: Catalog; write: Write; busy: boolean; miles: boolean;
@@ -139,16 +161,29 @@ export function BuildStep({ state, accountId, catalog, write, busy, miles, draft
   const beside = usualIds.filter((id) => !rows.some((row) => row.id === id));
   const fullDays = WEEKDAYS.filter((day) => rows.filter((row) => row.days.includes(day)).length >= MAX_DAY_WORKOUTS);
   const setRows = (next: SetupRow[]) => change({ rows: next });
-  const setRule = (id: string, rule: ToRule) => change({ rows, builds: { ...(draft.builds ?? {}), [id]: rule } });
+  const setRule = (id: string, rule: ToRule) => change({ rows, builds: { ...(draft.builds ?? {}), [id]: rule }, stances: { ...(draft.stances ?? {}), [id]: 'own' } });
+  const overall = setupOverall(draft, live);
+  const setOverall = (patch: OverallBuild) => change({ rows, overall: { ...(draft.overall ?? {}), ...patch } });
+  // A workout given its own target starts from the share it had, so nothing jumps.
+  const setStance = (id: string, stance: Stance) => {
+    const shared = rules.get(id);
+    const seeded = stance === 'own' && draft.builds?.[id] === undefined && shared?.kind === 'to';
+    change({ rows, stances: { ...(draft.stances ?? {}), [id]: stance }, ...(seeded ? { builds: { ...(draft.builds ?? {}), [id]: shared } } : {}) });
+    if (stance === 'own') setOpen(id);
+  };
+  const follows = rows.flatMap((row) => { const workout = known(row.id); return workout && setupStance(draft, row.id) === 'shared' ? [workout] : []; });
+  const sharedRuns = follows.some((workout) => buildsAsRun(workout));
+  const sharedLifts = follows.some((workout) => !buildsAsRun(workout) && buildChoices(workout, miles).length > 0);
   const addRow = (id: string) => {
     if (!rows.some((row) => row.id === id)) setRows([...rows, { id, days: usualDays(id).filter((day) => !fullDays.includes(day)) }]);
     setOpen(id);
     setAdding(null);
   };
   const remove = (id: string) => {
-    const builds = { ...(draft.builds ?? {}) };
+    const builds = { ...(draft.builds ?? {}) }, stances = { ...(draft.stances ?? {}) };
     delete builds[id];
-    change({ rows: rows.filter((row) => row.id !== id), builds, edits: (draft.edits ?? []).filter((edit) => edit.workout !== id) });
+    delete stances[id];
+    change({ rows: rows.filter((row) => row.id !== id), builds, stances, edits: (draft.edits ?? []).filter((edit) => edit.workout !== id) });
     if (open === id) setOpen(null);
   };
 
@@ -165,17 +200,90 @@ export function BuildStep({ state, accountId, catalog, write, busy, miles, draft
     return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
   };
   const most = Math.max(...amounts, 1);
+  // The peak as asked for while it can be met in what the week adds up in; else what the weeks come to.
+  const running = overall.running;
+  const askedPeak = charted && 'peak' in running && running.kind === (timed ? 'time' : 'distance') ? running.peak : null;
+  const typedPeak = (value: number) => (timed ? shortHours(value) : String(Math.round(value / (miles ? METERS_PER_MILE : 1000) * 100) / 100));
+  const offPeak = askedPeak != null && Math.abs(askedPeak - amounts[peak]!) >= (timed ? 60 : (miles ? METERS_PER_MILE : 1000) / 20);
+  const setPeak = (text: string) => {
+    const value = parseWeekAmount(text, timed, miles);
+    if (value == null) return false;
+    setOverall({ running: { kind: timed ? 'time' : 'distance', peak: value } });
+    return true;
+  };
 
   return (
     <>
-      <h2 id="block-new-title">What will you build?</h2>
+      <h2 id="block-new-title">How much will the program build?</h2>
       <p className="setup-lead">
-        Say where each workout starts and where it should be by the end. The weeks in between fill in, and you can change any of them on the next step.
+        Set the build once for the whole program. Each workout takes its share, and any one of them can have a target of its own. You can change any week on the next step.
       </p>
       {coach}
       <div className={charted ? 'build-layout charted' : 'build-layout'}>
         <div className="build-main">
           <p className="build-summary">{summary}</p>
+          <section className="build-program" aria-label="The whole program">
+            {sharedRuns && (
+              <div className="build-field">
+                <span className="build-label">Running each week</span>
+                {charted && weeks > 1 && (
+                  <span className="build-range">
+                    <span className="build-end">
+                      <span className="kicker">Week 1</span>
+                      <span className="build-now">{amountLabel(amounts[0]!)}</span>
+                    </span>
+                    <span className="build-arrow" aria-hidden="true">→</span>
+                    <span className="build-end">
+                      <span className="kicker">Week {peak + 1} · peak</span>
+                      <span className="build-input">
+                        <TypedField lazy mode="text" label={`Running in week ${peak + 1}, the peak, in ${timed ? 'hours and minutes' : miles ? 'miles' : 'kilometers'}`}
+                          shown={typedPeak(askedPeak ?? amounts[peak]!)} commit={setPeak} disabled={busy} />
+                        {!timed && <span className="muted">{miles ? 'mi' : 'km'}</span>}
+                      </span>
+                    </span>
+                  </span>
+                )}
+                <Segmented label="How much the running builds" value={'ratio' in running ? String(running.ratio) : ''} disabled={busy}
+                  onChange={(value) => setOverall({ running: { ratio: Number(value) } })} choices={RUNNING_CHOICES} />
+                {offPeak && <span className="muted fine">The runs as they are come to {amountLabel(amounts[peak]!)}.</span>}
+                {!charted && <span className="muted fine">Each run that follows the program grows by this much.</span>}
+              </div>
+            )}
+            {sharedLifts && (
+              <div className="build-field">
+                <span className="build-label">Lifts and routines</span>
+                <Segmented label="How the lifts and routines build" value={overall.lifting} disabled={busy}
+                  onChange={(lifting) => setOverall({ lifting })} choices={LIFT_CHOICES} />
+                <span className="muted fine">{LIFT_NOTES[overall.lifting]}</span>
+              </div>
+            )}
+            <div className="build-field">
+              <span className="build-label">Weeks</span>
+              <span className="build-choice">
+                <label htmlFor="block-easy">Easier week</label>
+                <select id="block-easy" value={draft.easy === undefined ? 4 : draft.easy ?? 0} disabled={busy}
+                  onChange={(event) => change({ easy: (Number(event.target.value) || null) as EasyEvery })}>
+                  {EASY_CHOICES.map((choice) => (
+                    <option key={choice ?? 0} value={choice ?? 0} disabled={choice != null && weeks < choice}>
+                      {choice == null ? 'None' : `Every ${choice === 3 ? '3rd' : `${choice}th`}`}
+                    </option>
+                  ))}
+                </select>
+              </span>
+              {draft.purpose === 'event' && weeks >= 2 && (
+                <span className="build-choice">
+                  <label htmlFor="block-event-week">Event week</label>
+                  <select id="block-event-week" value={eventWeek ? 'lighter' : 'same'} disabled={busy}
+                    onChange={(event) => change({ eventWeek: event.target.value === 'lighter' ? 'lighter' : 'same' })}>
+                    <option value="lighter">Lighter, about {EVENT_PERCENT}%</option>
+                    <option value="same">Like the other weeks</option>
+                  </select>
+                </span>
+              )}
+              <span className="muted fine">An easier week is about four fifths of the week before it.</span>
+            </div>
+          </section>
+          {rows.length > 0 && <h3 className="build-rows-title">Each workout</h3>}
           {rows.length === 0 && <p className="muted">Nothing is in the program yet. Add a workout below, or build one from your week.</p>}
           {rows.flatMap((row) => {
             const workout = known(row.id);
@@ -193,14 +301,22 @@ export function BuildStep({ state, accountId, catalog, write, busy, miles, draft
             const days = row.days.length === 0 ? 'No days yet' : `${daysLabel(row.days)} · ${row.days.length} a week`;
             const isOpen = open === row.id;
             const fromWeek = usualDays(row.id).length > 0;
+            const stance = setupStance(draft, row.id);
+            const builds = buildChoices(workout, miles).length > 0;
             return [(
               <section key={row.id} className={isOpen ? 'build-row open' : 'build-row'} aria-label={workout.name}>
-                <div className="build-row-head">
+                <div className={builds ? 'build-row-head staged' : 'build-row-head'}>
                   <span className="build-kind">{kindTag(workout)}</span>
                   <div className="build-name">
                     <strong>{workout.name}</strong>
                     <small className={row.days.length === 0 ? 'problem' : 'muted'}>{days}</small>
                   </div>
+                  {builds && (
+                    <select className="build-stance" aria-label={`${workout.name}: how it builds`} value={stance} disabled={busy}
+                      onChange={(event) => setStance(row.id, event.target.value as Stance)}>
+                      {STANCES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+                    </select>
+                  )}
                   {!isOpen && <span className="build-across">{across}</span>}
                   {!isOpen && rule.kind === 'to' && moves && (
                     <BuildBars roles={roles} values={roles.map((_, index) => buildValue(preview, index, workout, rule.target) ?? 0)} />
@@ -217,12 +333,16 @@ export function BuildStep({ state, accountId, catalog, write, busy, miles, draft
                         onChange={(next) => setRows(rows.map((other) => (other.id === row.id ? { ...other, days: next } : other)))} />
                       <span className="muted build-count">{row.days.length === 0 ? 'Pick at least one day' : `${row.days.length} a week`}</span>
                     </div>
-                    {rule.kind === 'to'
-                      ? <RuleFields workout={workout} rule={rule} miles={miles} busy={busy} peak={peak} building={building}
-                        onChange={(next) => setRule(row.id, next)} />
-                      : <p className="muted build-note">{workout.exercises.length === 0
+                    {rule.kind !== 'to'
+                      ? <p className="muted build-note">{workout.exercises.length === 0
                         ? 'An activity has no numbers to build, so it is the same every week.'
-                        : 'This workout has no numbers to build here, so it is the same every week.'}</p>}
+                        : 'This workout has no numbers to build here, so it is the same every week.'}</p>
+                      : stance === 'own'
+                        ? <RuleFields workout={workout} rule={rule} miles={miles} busy={busy} peak={peak} building={building}
+                          onChange={(next) => setRule(row.id, next)} />
+                        : <p className="muted build-note">{stance === 'shared'
+                          ? 'It takes its share of the program’s build above. Choose “Its own target” to type where it starts and where it should be by the end.'
+                          : 'It stays as written every week of the program.'}</p>}
                     {rule.kind === 'to' && (
                       <ol className="build-weeks" aria-label={`${workout.name}, week by week`}>
                         {roles.map((role, index) => {
@@ -264,31 +384,6 @@ export function BuildStep({ state, accountId, catalog, write, busy, miles, draft
                 onPlace={(id) => addRow(id)} onCancel={() => setAdding(null)} />
             </div>
           )}
-          <div className="build-across-program">
-            <span className="kicker">Across the program</span>
-            <span className="build-choice">
-              <label htmlFor="block-easy">Easier week</label>
-              <select id="block-easy" value={draft.easy === undefined ? 4 : draft.easy ?? 0} disabled={busy}
-                onChange={(event) => change({ easy: (Number(event.target.value) || null) as EasyEvery })}>
-                {EASY_CHOICES.map((choice) => (
-                  <option key={choice ?? 0} value={choice ?? 0} disabled={choice != null && weeks < choice}>
-                    {choice == null ? 'None' : `Every ${choice === 3 ? '3rd' : `${choice}th`}`}
-                  </option>
-                ))}
-              </select>
-            </span>
-            {draft.purpose === 'event' && weeks >= 2 && (
-              <span className="build-choice">
-                <label htmlFor="block-event-week">Event week</label>
-                <select id="block-event-week" value={eventWeek ? 'lighter' : 'same'} disabled={busy}
-                  onChange={(event) => change({ eventWeek: event.target.value === 'lighter' ? 'lighter' : 'same' })}>
-                  <option value="lighter">Lighter, about {EVENT_PERCENT}%</option>
-                  <option value="same">Like the other weeks</option>
-                </select>
-              </span>
-            )}
-            <span className="muted fine">An easier week is about four fifths of the week before it.</span>
-          </div>
         </div>
         {charted && body && (
           <aside className="build-chart" aria-label={`Your ${weeks} weeks`}>

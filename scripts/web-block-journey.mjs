@@ -46,18 +46,48 @@ export async function blockBesideWeekJourney({ page, origin, apiCall, width = 12
   await fits('Step 1 of the block setup');
   await creation.getByRole('button', { name: 'Continue', exact: true }).click();
   // Step 2: what the program builds. Main workouts start in it; what sits beside them stays every week.
-  await creation.getByRole('heading', { name: 'What will you build?', exact: true }).waitFor();
+  await creation.getByRole('heading', { name: 'How much will the program build?', exact: true }).waitFor();
   const liftRow = creation.getByRole('region', { name: 'Strength A', exact: true });
   const runRow = creation.getByRole('region', { name: 'Tempo run', exact: true });
   const besideRow = creation.getByRole('region', { name: 'Stays the same every week', exact: true });
   const benchSlot = strength.exercises[0], baseReps = benchSlot.target_reps;
-  // A row says where the workout starts and where it gets to, before anything is opened.
-  assert.match(await liftRow.innerText(), new RegExp(`${baseReps}.*→.*${baseReps + 2}`, 's'));
-  assert.match(await runRow.innerText(), /20 min → 2\d min/);
+  // The build is set once for the whole program. Each workout starts out following it: the run takes its share
+  // of the running, and the lift stays as written while a run builds.
+  const whole = creation.getByRole('region', { name: 'The whole program', exact: true });
+  const running = whole.getByRole('group', { name: 'How much the running builds', exact: true });
+  const liftStance = liftRow.getByRole('combobox', { name: 'Strength A: how it builds', exact: true });
+  const runStance = runRow.getByRole('combobox', { name: 'Tempo run: how it builds', exact: true });
+  assert.equal(await running.getByRole('button', { name: 'Steady · +40%', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.deepEqual([await liftStance.inputValue(), await runStance.inputValue()], ['shared', 'shared']);
+  const shared = (await runRow.innerText()).match(/20 min → (\d+) min/);
+  assert(shared, 'A row says where the workout starts and where it gets to, before anything is opened.');
+  assert.match(await liftRow.innerText(), /every week/);
+  await running.getByRole('button', { name: 'A lot · +60%', exact: true }).click();
+  const more = (await runRow.innerText()).match(/20 min → (\d+) min/);
+  assert(more && Number(more[1]) > Number(shared[1]), 'A bigger build for the program is a bigger share for the run.');
+  await running.getByRole('button', { name: 'Hold', exact: true }).click();
+  assert.match(await runRow.innerText(), /20 min every week/);
+  await running.getByRole('button', { name: 'Steady · +40%', exact: true }).click();
+  assert.match(await runRow.innerText(), new RegExp(`20 min → ${shared[1]} min`));
+  // The lifts can take a step with the program too, or stay as written.
+  const lifts = whole.getByRole('group', { name: 'How the lifts and routines build', exact: true });
+  assert.equal(await lifts.getByRole('button', { name: 'Stay as written', exact: true }).getAttribute('aria-pressed'), 'true');
+  await lifts.getByRole('button', { name: 'A step every week', exact: true }).click();
+  assert.match(await liftRow.innerText(), /→/);
+  await lifts.getByRole('button', { name: 'Stay as written', exact: true }).click();
+  assert.doesNotMatch(await liftRow.innerText(), /→/);
   assert.equal(await creation.getByRole('region', { name: 'Evening core', exact: true }).count(), 0);
   assert.match(await besideRow.innerText(), /Evening core/);
+  // A workout following the program has nothing to type; one with a target of its own has its start and finish.
+  await liftRow.getByRole('button', { name: 'Change Strength A', exact: true }).click();
+  assert.equal(await liftRow.getByRole('textbox').count(), 0);
+  await liftRow.getByText(/^It takes its share of the program’s build above\./).waitFor();
+  await liftStance.selectOption('own');
+  await liftRow.getByRole('textbox', { name: `Strength A: reps by week 3, in reps`, exact: true }).fill(String(baseReps + 2));
+  await liftRow.getByRole('button', { name: 'Done', exact: true }).click();
+  assert.match(await liftRow.innerText(), new RegExp(`${baseReps}.*→.*${baseReps + 2}`, 's'));
   // The run is set to stay level: its start and finish are typed, not picked from a rule.
-  await runRow.getByRole('button', { name: 'Change Tempo run', exact: true }).click();
+  await runStance.selectOption('own');
   assert.equal(await runRow.getByRole('textbox', { name: 'Tempo run: time in week 1, in min', exact: true }).inputValue(), '20');
   await runRow.getByRole('textbox', { name: 'Tempo run: time by week 3, in min', exact: true }).fill('26');
   assert.match(await runRow.getByRole('list', { name: 'Tempo run, week by week', exact: true }).innerText(), /20 min.*23 min.*26 min/s);
