@@ -348,8 +348,10 @@ function series(start: number, amount: number, from: number, weeks: number, easy
 }
 
 /** How a rule fills the weeks: which are easier, whether the last is a
- * lighter event week (start-to-finish rules only), and the week it fills from. */
-export interface BuildOptions { easyEvery: EasyEvery; from?: number; miles: boolean; eventWeek?: boolean }
+ * lighter event week (start-to-finish rules only), and the week it fills
+ * from. `keep` has a start-to-finish rule build on from what the first week
+ * holds (a week the member changed) instead of the rule's own start. */
+export interface BuildOptions { easyEvery: EasyEvery; from?: number; miles: boolean; eventWeek?: boolean; keep?: boolean }
 
 /** What a week is to a start-to-finish rule: one that builds, an easier
  * one, or the lighter week of the event. */
@@ -391,7 +393,8 @@ export function toValues(
     if (role === 'build') {
       const level = shape === 'hold' && building > 2 ? Math.floor(built / 2) : built;
       built += 1;
-      previous = index === 0 ? start : index === last ? finish : round(start + (finish - start) * level / (levels - 1));
+      // A level rule repeats what was typed; only steps between two values are rounded.
+      previous = index === 0 || finish === start ? start : index === last ? finish : round(start + (finish - start) * level / (levels - 1));
       return previous;
     }
     if (!dips) return previous;
@@ -484,15 +487,20 @@ function withAmount(items: readonly RunPlanItem[], target: BuildTarget, value: n
 
 /** Whether a start-to-finish rule changes anything from week to week, so
  * easier and event weeks have something to be lighter than. */
-export function climbs(rule: ToRule, start: number = rule.start): boolean {
-  return rule.shape !== 'mine' && (rule.finish !== start || (rule.aim?.type === 'pace' && rule.aim.start !== rule.aim.finish));
+export function climbs(rule: ToRule): boolean {
+  return rule.shape !== 'mine' && (rule.finish !== rule.start || (rule.aim?.type === 'pace' && rule.aim.start !== rule.aim.finish));
 }
 
 /** A start-to-finish rule written into the weeks from `from`. Filled from
  * the first week, that week takes the rule's start; filled from a later
- * one, that week keeps what it has and the rest build on from it. */
+ * one, or with `keep`, that week keeps what it has and the rest build on
+ * from it. What the rule holds level (an amount or a pace that starts and
+ * finishes the same) then stays at what that week has, never drifting back. */
 function applyingTo<P extends ProgramBody>(program: P, workout: Workout, rule: ToRule, options: BuildOptions & { from: number }): P {
   const { from, miles } = options;
+  const kept = from > 0 || !!options.keep;
+  // Lighter weeks stay lighter for a rule that builds, whatever a changed week now holds.
+  const dips = climbs(rule);
   const count = program.weeks.length;
   const roles = weekRoles(count, options.easyEvery, !!options.eventWeek, from);
   let next = flattened(program, workout, from);
@@ -502,8 +510,8 @@ function applyingTo<P extends ProgramBody>(program: P, workout: Workout, rule: T
     const headOwn = head ? weekValue(next, from, head, field) : null;
     if (!head || headOwn == null) return next;
     const stated = slotUnit(head);
-    const first = from === 0 ? rule.start : headOwn;
-    const dips = climbs(rule, first);
+    const first = kept ? headOwn : rule.start;
+    const last = kept && rule.finish === rule.start ? first : rule.finish;
     for (const slot of workingSlots(workout)) {
       if (slot.exercise_id === RUN_EXERCISE_ID || !editableFields(slot).includes(field)) continue;
       const own = weekValue(next, from, slot, field);
@@ -515,7 +523,7 @@ function applyingTo<P extends ProgramBody>(program: P, workout: Workout, rule: T
         ? (stated === 'lb' ? amount * KG_IN_LB : amount / KG_IN_LB) : amount;
       const leads = slot.id === head.id;
       const start = leads ? first : roundFor(field, own + inUnit(first - headOwn), unit, own);
-      const finish = leads ? rule.finish : roundFor(field, start + inUnit(rule.finish - first), unit, start);
+      const finish = leads ? last : roundFor(field, start + inUnit(last - first), unit, start);
       const round = (value: number) => field === 'target_duration_s' ? roundTime(value, start, finish - start) : roundFor(field, value, unit, start);
       toValues(start, finish, rule.shape, roles, round, dips)
         .forEach((value, offset) => { next = settingTarget(next, from + offset, workout, slot, field, value); });
@@ -527,11 +535,11 @@ function applyingTo<P extends ProgramBody>(program: P, workout: Workout, rule: T
   const items = runItems(slot, next.weeks[from]?.targets?.[slot.id]);
   if (!items) return next;
   const current = buildValueOf(items, rule.target);
-  const first = from === 0 || current == null ? rule.start : current;
-  const dips = climbs(rule, first);
-  const round = (value: number) => rule.target === 'run_time' ? roundTime(value, first, rule.finish - first)
-    : rule.target === 'run_distance' ? roundDistance(value, first, rule.finish - first, miles) : Math.max(1, Math.round(value));
-  const amounts = toValues(first, rule.finish, rule.shape, roles, round, dips);
+  const first = kept && current != null ? current : rule.start;
+  const last = kept && rule.finish === rule.start ? first : rule.finish;
+  const round = (value: number) => rule.target === 'run_time' ? roundTime(value, first, last - first)
+    : rule.target === 'run_distance' ? roundDistance(value, first, last - first, miles) : Math.max(1, Math.round(value));
+  const amounts = toValues(first, last, rule.shape, roles, round, dips);
   // The aim: left as the run has it, taken off, one heart rate range, or a
   // pace that moves with the weeks and holds through the lighter ones.
   const held = aimStep(items)?.target;
@@ -541,8 +549,9 @@ function applyingTo<P extends ProgramBody>(program: P, workout: Workout, rule: T
   else if (aim?.type === 'heart_rate') targets = roles.map(() => ({ type: 'heart_rate', min_bpm: aim.min, max_bpm: aim.max }));
   else if (aim?.type === 'pace') {
     const band = held?.type === 'pace' ? (held.slowest_s_per_km - held.fastest_s_per_km) / 2 : PACE_BAND;
-    const start = from === 0 || held?.type !== 'pace' ? aim.start : paceMiddle(held);
-    targets = toValues(start, aim.finish, rule.shape, roles, (value) => roundPace(value, miles), false).map((middle) => paceTarget(middle, band));
+    const start = kept && held?.type === 'pace' ? paceMiddle(held) : aim.start;
+    const finish = kept && aim.finish === aim.start ? start : aim.finish;
+    targets = toValues(start, finish, rule.shape, roles, (value) => roundPace(value, miles), false).map((middle) => paceTarget(middle, band));
   }
   amounts.forEach((value, offset) => {
     const sized = withAmount(items, rule.target, value);

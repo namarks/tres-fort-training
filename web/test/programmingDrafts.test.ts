@@ -155,6 +155,20 @@ describe('new block and workout metadata drafts', () => {
     expect(minutes(setupBlockRequest({ ...draft, edits }, all, true)!)).toEqual([30, 34, 36, 40, 43, 45]);
     expect(minutes(setupBlockRequest({ ...draft, edits }, all, true, { edits: false })!)).toEqual([30, 33, 36, 39, 42, 45]);
     expect(withoutWeekEdits(edits, 'run', 1)).toHaveLength(2);
+    // The first week changed, with the weeks after building on from it, keeps the change.
+    const fromFirst: WeekEdit[] = [{ kind: 'value', workout: 'run', week: 0, target: 'run_time', amount: 2100, onward: true }];
+    expect(minutes(setupBlockRequest({ ...draft, edits: fromFirst }, all, true)!)).toEqual([35, 37, 39, 41, 43, 45]);
+    // A workout held level carries a change on to every week after, never back to the old amount.
+    const level = { ...draft, builds: { run: { ...draft.builds.run, finish: 1800, aim: { type: 'pace' as const, start: 330, finish: 330 } } } };
+    const carried: WeekEdit[] = [{ kind: 'value', workout: 'run', week: 2, target: 'run_time', amount: 2400, pace: 317, onward: true }];
+    const held = setupBlockRequest({ ...level, edits: carried }, all, true)!;
+    expect(minutes(held)).toEqual([30, 30, 40, 40, 40, 40]);
+    expect(held.weeks.map(entry => {
+      const target = JSON.parse(entry.targets!['run-slot']!.run_steps as string)[0].target;
+      return (target.fastest_s_per_km + target.slowest_s_per_km) / 2;
+    })).toEqual([330, 330, 317, 317, 317, 317]);
+    expect(held.weeks.some(entry => entry.label)).toBe(false);
+    expect(minutes(setupBlockRequest({ ...level, edits: fromFirst }, all, true)!)).toEqual([35, 35, 35, 35, 35, 35]);
     // Changes past the end of a shorter program, for a workout that left it, or for something it no longer builds are left out.
     expect(minutes(setupBlockRequest({ ...draft, weeks: '3', edits }, all, true)!)).toEqual([30, 34, 45]);
     expect(setupBlockRequest({ ...draft, rows: [{ id: 'w1', days: ['thu'] }], edits }, all, true)!.workout_ids).toEqual(['w1']);

@@ -1,6 +1,6 @@
 import { newBlock, type ProgramBody } from './blocks';
 import { isBlockDraft } from './blockDrafts';
-import {
+import { climbs,
   applyingBuild, EASY_CHOICES, isToRule, labelingEasyWeeks, labelingEventWeek, peakWeek, settingBuildValue, settingWeekPace, setupRule,
   weekRoles, weeksToEvent, type BuildRule, type BuildTarget, type EasyEvery, type ToRule,
 } from './blockBuild';
@@ -186,8 +186,7 @@ export function setupBlockRequest(draft: NewBlockDraft, live: readonly Workout[]
   for (const id of base.workout_ids ?? []) {
     const workout = live.find(entry => entry.id === id), rule = rules.get(id);
     if (!workout || !rule) continue;
-    dips ||= rule.kind === 'to' && rule.shape !== 'mine'
-      && (rule.start !== rule.finish || (rule.aim?.type === 'pace' && rule.aim.start !== rule.aim.finish));
+    dips ||= rule.kind === 'to' && climbs(rule);
     body = applyingBuild(body, workout, rule, { easyEvery, eventWeek, miles });
   }
   body = labelingEventWeek(labelingEasyWeeks(body, dips ? easyEvery : null), dips && eventWeek);
@@ -203,7 +202,7 @@ export function setupBlockRequest(draft: NewBlockDraft, live: readonly Workout[]
       if (rule.kind !== 'to' || rule.target !== edit.target) continue;
       if (edit.amount !== undefined) body = settingBuildValue(body, workout, edit.target, edit.week, edit.amount);
       if (edit.pace !== undefined) body = settingWeekPace(body, workout, edit.week, edit.pace);
-      if (edit.onward) body = applyingBuild(body, workout, rule, { easyEvery, eventWeek, miles, from: edit.week });
+      if (edit.onward) body = applyingBuild(body, workout, rule, { easyEvery, eventWeek, miles, from: edit.week, keep: true });
     }
   }
   return isBlockDraft({ programId: 'creation', saved: body, draft: body, identities: {} }) ? body : null;
