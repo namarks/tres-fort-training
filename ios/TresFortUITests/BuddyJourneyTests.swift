@@ -25,6 +25,15 @@ final class BuddyJourneyTests: XCTestCase {
         XCTFail("Could not reach \(element)\n\(app.debugDescription)")
     }
 
+    private func assertSharingSummary(in app: XCUIApplication) {
+        let summary = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@",
+            "Apple Health and Health Connect", "weights and load stay private"
+        )).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(summary.isHittable)
+    }
+
     private func capture(_ name: String) {
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = name
@@ -40,6 +49,7 @@ final class BuddyJourneyTests: XCTestCase {
         XCTAssertFalse(app.buttons["buddies.nudge.\(pair).0"].exists)
         capture("buddy-request")
         review.tap()
+        assertSharingSummary(in: app)
         let accept = app.buttons["buddies.confirm"]
         reveal(accept, in: app)
         capture("buddy-review")
@@ -77,6 +87,7 @@ final class BuddyJourneyTests: XCTestCase {
         let preview = app.buttons["buddies.preview"]
         reveal(preview, in: app)
         preview.tap()
+        assertSharingSummary(in: app)
         let send = app.buttons["buddies.sendRequest"]
         reveal(send, in: app)
         capture("buddy-invite")

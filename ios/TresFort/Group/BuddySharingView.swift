@@ -216,6 +216,16 @@ struct BuddySharingView: View {
         }
     }
 
+    private var sharingSummary: String {
+        let visible: String
+        if case .edit = editor {
+            visible = "They see your planned workout status and weekly count."
+        } else {
+            visible = "Once you both agree, you’ll see each other’s planned workout status and weekly counts."
+        }
+        return visible + " Apple Health and Health Connect workouts count only if you share those imports. Routes, heart rate, weights and load stay private."
+    }
+
     @ViewBuilder private func choices(name: String, action: BuddyAction, label: String, identifier: String) -> some View {
         Section {
             Toggle("Include my workout names", isOn: $settings.names)
@@ -223,12 +233,7 @@ struct BuddySharingView: View {
         } header: {
             Text("What \(name) sees")
         } footer: {
-            if case .edit = editor {
-                Text("They can see your planned workout status and weekly count. Routes, heart rate, weights and load stay private.")
-            } else {
-                Text("Once you both agree, you’ll see each other’s planned workout status and weekly counts. Routes, heart rate, weights and load stay private.")
-            }
-            Text("Apple Health and Health Connect workouts count toward completion only if you’ve turned on sharing for those imports.")
+            Text(sharingSummary)
         }
 
         Section {
