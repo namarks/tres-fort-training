@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { exportPKCS8, generateKeyPair } from 'jose';
 import { resetApnsProviderTokenForTests, type ApnsConfig } from '../src/apns';
 import { issueAppJwt } from '../src/auth';
-import { DEFAULT_BUDDY_SETTINGS, type BuddyAction } from '../src/buddies';
+import { DEFAULT_BUDDY_SETTINGS, type BuddyAction, type BuddyState } from '../src/buddies';
 import { deliverBuddyUpdates, exportUserData, readBuddies, runBuddyCron, writeBuddy } from '../src/db';
 import { registerPushToken } from '../src/services/pushNotifications';
 
@@ -61,8 +61,98 @@ describe('buddy updates', () => {
     await runBuddyCron(db, deps(now + 7 * hour));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('buddy update');
-    expect(calls[0]).not.toMatch(/Secret|Private|missed|2026/);
+    const payload = JSON.parse(calls[0]!);
+    expect(payload).toEqual({
+      aps: { alert: { title: 'Très Fort · Buddies', body: 'You have a new buddy update.' },
+        sound: 'default', category: 'BUDDY_ENCOURAGE' },
+      buddy_event: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(JSON.stringify(payload.aps)).not.toMatch(/Secret|Private|missed|2026/);
     expect(calls[0]).not.toContain(pair_id);
+  });
+
+  it('routes a fixed encouragement to the member and a reply to the buddy without exposing either message', async () => {
+    await registerPushToken(db, 'member', 'phone', 'b'.repeat(64), 'sandbox', now);
+    const nudge_id = '00000000-0000-4000-8000-000000000002';
+    await write('buddy', { id: nudge_id, action: 'nudge', pair_id, day, message: 'Want company?' }, now);
+    await deliverBuddyUpdates(db, deps(), nudge_id);
+    expect(calls.map(body => JSON.parse(body))).toEqual([{
+      aps: { alert: { title: 'Très Fort · Buddies', body: 'A buddy sent you encouragement.' },
+        sound: 'default', category: 'BUDDY_REPLY' },
+      // Same fixed event as the iPhone notification tests.
+      buddy_event: '3c7df49cba6d3bf2fe8f830f60396ae6f2fd1008f51a715aa6efc2e1fdf6df29',
+    }]);
+    const reply = id();
+    await write('member', { id: reply, action: 'reply', pair_id, day, nudge_id, message: 'On it' }, now + 1);
+    await deliverBuddyUpdates(db, deps(now + 6 * hour), reply);
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[1]!)).toMatchObject({ aps: { category: 'BUDDY_OPEN' } });
+    expect(calls[1]).not.toContain('On it');
+    expect(calls[1]).not.toContain(reply);
+  });
+
+  it('offers encouragement after quiet hours if it is still the requested day for the member', async () => {
+    const ask = id();
+    await write('member', { id: ask, action: 'ask', pair_id, day }, now);
+    await deliverBuddyUpdates(db, deps(), ask);
+    expect(calls).toHaveLength(0);
+    await deliverBuddyUpdates(db, deps(now + 6 * hour));
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!).aps.category).toBe('BUDDY_ENCOURAGE');
+  });
+
+  it('keeps an ask in history but drops its push when the member finishes during quiet hours', async () => {
+    const ask = id();
+    await write('member', { id: ask, action: 'ask', pair_id, day }, now);
+    await deliverBuddyUpdates(db, deps(), ask);
+    await db.prepare(`INSERT INTO activities(id,user_id,date,type,title,logged_at,source)
+      VALUES ('done','member',?1,'yoga','Private',?2,'ios')`).bind(day, now + hour).run();
+    await deliverBuddyUpdates(db, deps(now + 6 * hour));
+    expect(calls).toHaveLength(0);
+    expect(await kinds(now + 6 * hour)).toEqual(['ask']);
+  });
+
+  it.each([true, false])('only a nudge following the ask answers it (sent before ask: %s)', async before => {
+    const ask = id();
+    const encourage = () => write('buddy', { id: id(), action: 'nudge', pair_id, day, message: 'You got this' }, now);
+    if (before) await encourage();
+    await write('member', { id: ask, action: 'ask', pair_id, day }, now);
+    await deliverBuddyUpdates(db, deps(), ask);
+    if (!before) await encourage();
+    await deliverBuddyUpdates(db, deps(now + 6 * hour), ask);
+    expect(calls).toHaveLength(before ? 1 : 0);
+    expect((await readBuddies(db, 'buddy', now + 6 * hour)).pairs[0]?.asked_today).toBe(before);
+    expect(await kinds(now + 6 * hour)).toEqual(['ask']);
+  });
+
+  it('suppresses only the exact nudge answered in the app during quiet hours', async () => {
+    const early = now - 2 * hour; // 6 AM for the member
+    await registerPushToken(db, 'member', 'phone', 'b'.repeat(64), 'sandbox', early);
+    const answered = id(), unanswered = id();
+    await write('buddy', { id: answered, action: 'nudge', pair_id, day, message: 'Want company?' }, early);
+    await write('buddy', { id: unanswered, action: 'nudge', pair_id, day, message: 'You got this' }, early + 1);
+    await deliverBuddyUpdates(db, deps(early + 2));
+    expect(calls).toHaveLength(0);
+    await write('member', { id: id(), action: 'reply', pair_id, nudge_id: answered, day, message: 'On it' }, early + 3);
+    await deliverBuddyUpdates(db, deps(), answered);
+    expect(calls).toHaveLength(0);
+    await deliverBuddyUpdates(db, deps());
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!).aps.category).toBe('BUDDY_REPLY');
+    expect((await readBuddies(db, 'member', now)).updates).toMatchObject([
+      { id: unanswered, reply: null }, { id: answered, reply: 'On it' },
+    ]);
+  });
+
+  it('keeps a late ask in the feed without sending unusable buttons the next day', async () => {
+    await db.prepare("UPDATE users SET timezone='America/Los_Angeles' WHERE id='buddy'").run();
+    const ask = id();
+    const evening = now + 14 * hour;
+    await write('member', { id: ask, action: 'ask', pair_id, day }, evening);
+    await deliverBuddyUpdates(db, deps(evening), ask);
+    await deliverBuddyUpdates(db, deps(now + 23 * hour));
+    expect(calls).toHaveLength(0);
+    expect(await kinds(now + 23 * hour)).toContain('ask');
   });
 
   it('makes the alert available in the app when external delivery is off and never sends a backlog', async () => {
@@ -181,6 +271,64 @@ describe('buddy updates', () => {
     await deliverBuddyUpdates(db, deps(now + 6 * hour), event);
     expect(calls).toHaveLength(0);
     expect(await kinds()).toEqual([]);
+  });
+
+  it('keeps three private connections independent, including replies and ending one connection', async () => {
+    await db.prepare(`INSERT INTO users(id,apple_sub,display_name,created_at,timezone) VALUES
+      ('a','apple-a','Alex',1,'UTC'),('b','apple-b','Blair',1,'UTC'),('c','apple-c','Casey',1,'UTC')`).run();
+    async function request(user: string, body?: object, path = '', account = user) {
+      const jwt = await issueAppJwt(user, 'test-secret', { client: 'web' });
+      return SELF.fetch('https://tres-fort.test/api/buddies' + path, {
+        method: body ? 'POST' : 'GET', body: JSON.stringify(body),
+        headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json', 'X-TresFort-Account': account },
+      });
+    }
+    async function state(user: string) {
+      return (await request(user)).json<BuddyState>();
+    }
+    async function post(user: string, action: BuddyAction) {
+      expect(await (await request(user, action)).json()).toEqual({ ok: true });
+    }
+    async function pair(from: string, to: string, name: string) {
+      await post(to, { id: id(), action: 'invite' });
+      const { code } = (await state(to)).invite!;
+      expect(JSON.stringify(await exportUserData(db, to))).not.toContain(code);
+      const preview = await request(from, { code }, '/preview');
+      expect(preview.headers.get('cache-control')).toBe('no-store');
+      expect(await preview.json()).toEqual({ name });
+      expect((await request(from, { code, settings }, '/preview')).status).toBe(400);
+      expect((await request(from, { code }, '/preview', to)).status).toBe(409);
+      const connection = id();
+      await post(from, { id: connection, action: 'connect', code, settings });
+      expect((await request(from, { code }, '/preview')).status).toBe(404);
+      await post(to, { id: id(), action: 'confirm', pair_id: connection, settings });
+      return connection;
+    }
+    const ab = await pair('a', 'b', 'Blair');
+    const ac = await pair('a', 'c', 'Casey');
+    expect(JSON.stringify(await state('b'))).not.toContain('Casey');
+    expect(JSON.stringify(await state('c'))).not.toContain('Blair');
+    const bc = await pair('b', 'c', 'Casey');
+    const links = async (user: string) => {
+      const { pairs, candidates } = await state(user);
+      expect(candidates).toEqual([]);
+      return pairs.map(p => p.connection_id).sort();
+    };
+    expect(await links('a')).toEqual([ab, ab, ac, ac].sort());
+    expect(await links('b')).toEqual([ab, ab, bc, bc].sort());
+    expect(await links('c')).toEqual([ac, ac, bc, bc].sort());
+    const nudge = id();
+    const today = (await state('a')).pairs.find(p => p.id === ab)!.calendar!.date;
+    await post('b', { id: nudge, action: 'nudge', pair_id: ab, day: today, message: 'You got this' });
+    expect((await state('a')).updates.some(event => event.id === nudge)).toBe(true);
+    await post('a', { id: id(), action: 'reply', pair_id: ab, day: today, nudge_id: nudge, message: 'On it' });
+    expect((await state('b')).updates.some(event => event.kind === 'reply')).toBe(true);
+    expect(JSON.stringify(await state('c'))).not.toMatch(new RegExp([ab, nudge, 'You got this', 'On it'].join('|')));
+    await post('a', { id: id(), action: 'end', pair_id: ab });
+    expect(await links('a')).toEqual([ac, ac]);
+    expect(await links('b')).toEqual([bc, bc]);
+    expect(await links('c')).toEqual([ac, ac, bc, bc].sort());
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM group_members WHERE user_id IN ('a','b','c')").first('n')).toBe(0);
   });
 
   it('rejects free text, unrecognized fields and a stale account at the HTTP boundary', async () => {

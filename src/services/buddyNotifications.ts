@@ -4,7 +4,7 @@ import type { BuddyCalendar, BuddyEventKind } from '../buddies';
 import { buddyLocalTime, isCurrentBuddyUpdate } from '../buddyCalendar';
 import { addDays } from '../calendarProjection';
 import { logUnexpectedError } from '../errors';
-import { BUDDY_ALLOWED, BUDDY_EVENT_ALLOWED } from './buddies';
+import { BUDDY_ALLOWED, BUDDY_ASK_UNANSWERED, BUDDY_EVENT_ALLOWED } from './buddies';
 import { buddyCalendar, buddyCalendarEvidence } from './buddyCalendar';
 import { inQuietHours, sendPushNotification, type PushDeps } from './pushNotifications';
 
@@ -100,6 +100,28 @@ function notice(kind: BuddyEventKind) {
   return 'You have a new buddy update.';
 }
 
+// Match only against the recipient's current /api/buddies response. Never
+// pass an automatic event ID (which embeds a pair and day) through APNs.
+async function buddyNotice(id: string, kind: BuddyEventKind) {
+  const input = new TextEncoder().encode('tresfort.buddy.v1:' + id);
+  const digest = await crypto.subtle.digest('SHA-256', input);
+  const reference = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const category = kind === 'nudge' ? 'BUDDY_REPLY'
+    : ['ask', 'missed', 'upcoming', 'missed_upcoming'].includes(kind) ? 'BUDDY_ENCOURAGE'
+    : 'BUDDY_OPEN';
+  return {
+    alert: { title: 'Très Fort · Buddies', body: notice(kind) },
+    category, data: { buddy_event: reference },
+  };
+}
+
+// A person may have already answered in the app while a device was quiet.
+// Only suppress the push. Both messages still belong in the history. Match
+// the same event order as the feed when two writes have the same timestamp.
+const unanswered = `
+  (e.kind<>'nudge' OR NOT EXISTS (SELECT 1 FROM buddy_nudges reply WHERE reply.reply_to=e.id))
+  AND (e.kind<>'ask' OR ${BUDDY_ASK_UNANSWERED})`;
+
 export async function deliverBuddyUpdates(db: D1Database, deps: PushDeps, eventId?: string) {
   if (!deps.config) return;
   const now = deps.now ?? Date.now();
@@ -108,28 +130,36 @@ export async function deliverBuddyUpdates(db: D1Database, deps: PushDeps, eventI
   const pending = await db.prepare(`SELECT e.id,u.timezone,p.member_id,p.accepted_at,e.day,e.kind
     FROM buddy_events e JOIN users u ON u.id=e.recipient_id JOIN buddy_pairs p ON p.id=e.pair_id
     WHERE e.push_enabled=1 AND e.delivered_at IS NULL AND e.withdrawn=0 AND e.created_at BETWEEN ?1 AND ?2
-      AND (?3 IS NULL OR e.id=?3) AND ${BUDDY_ALLOWED} AND ${BUDDY_EVENT_ALLOWED} ORDER BY e.created_at,e.id`)
+      AND (?3 IS NULL OR e.id=?3) AND ${BUDDY_ALLOWED} AND ${BUDDY_EVENT_ALLOWED} AND ${unanswered}
+    ORDER BY e.created_at,e.id`)
     .bind(now - dayMs, now, eventId ?? null).all<{
-      id: string; timezone: string | null; member_id: string; accepted_at: number; day: string; kind: BuddyEventKind;
+      id: string; timezone: string | null; member_id: string;
+      accepted_at: number; day: string; kind: BuddyEventKind;
     }>();
   let remaining = 50;
   for (const event of pending.results) {
     if (inQuietHours(event.timezone, now)) continue;
-    // Automatic ids are namespaced. All manual ids are client UUIDs.
-    if (event.id.includes(':')) {
+    // An explicit ask still needs a planned workout on the same member day.
+    // Automatic alerts (namespaced IDs) can be withdrawn from the feed too.
+    if (event.kind === 'ask' || event.id.includes(':')) {
       const current = await buddyCalendar(db, event.member_id, now, event.accepted_at);
+      if (event.kind === 'ask' && (current.date !== event.day || current.today.status !== 'planned')) {
+        await db.prepare('UPDATE buddy_events SET push_enabled=0 WHERE id=?1').bind(event.id).run();
+        continue;
+      }
       if (!isCurrentBuddyUpdate(current, event.kind, event.day)) {
         await db.prepare('UPDATE buddy_events SET withdrawn=1 WHERE id=?1').bind(event.id).run();
         continue;
       }
     }
     const row = await db.prepare(`SELECT e.recipient_id,e.kind FROM buddy_events e JOIN buddy_pairs p ON p.id=e.pair_id
-      WHERE e.id=?1 AND e.push_enabled=1 AND e.delivered_at IS NULL AND ${BUDDY_ALLOWED} AND ${BUDDY_EVENT_ALLOWED}`)
+      WHERE e.id=?1 AND e.push_enabled=1 AND e.delivered_at IS NULL
+        AND ${BUDDY_ALLOWED} AND ${BUDDY_EVENT_ALLOWED} AND ${unanswered}`)
       .bind(event.id).first<{ recipient_id: string; kind: BuddyEventKind }>();
     if (!row) continue;
     const { status } = await sendPushNotification(db, deps, {
       recipientId: row.recipient_id, dedupeKey: 'buddy:' + event.id, kind: 'buddy_' + row.kind,
-      message: { alert: { title: 'Très Fort · Buddies', body: notice(row.kind) } },
+      message: await buddyNotice(event.id, row.kind),
     });
     if (status === 'sent' || status === 'no_device' || status === 'uncertain') {
       await db.prepare('UPDATE buddy_events SET delivered_at=?2 WHERE id=?1').bind(event.id, now).run();

@@ -37,6 +37,8 @@ export interface BuddyCandidate {
 }
 export interface BuddyPair {
   id: string;
+  /** Mutual requests have a shared ID on both directions after confirmation. */
+  connection_id?: string | null;
   /** member = I asked them to support me. buddy = I support them. */
   role: 'member' | 'buddy';
   status: 'pending' | 'active';
@@ -56,7 +58,14 @@ export interface BuddyUpdate {
   message: BuddyNudge | BuddyReply | null;
   reply: BuddyReply | null;
 }
+export interface BuddyInvite {
+  id: string;
+  code: string;
+  expires_at: number;
+}
 export interface BuddyState {
+  /** Only this account's current one-use code. */
+  invite?: BuddyInvite | null;
   candidates: BuddyCandidate[];
   pairs: BuddyPair[];
   /** Recent events received by this account, newest first. */
@@ -65,6 +74,10 @@ export interface BuddyState {
 
 /** The id is a fresh client UUID per intent, reused only for an exact retry. */
 export type BuddyAction = { id: string } & (
+  | { action: 'invite' }
+  | { action: 'revoke_invite'; invite_id: string }
+  | { action: 'connect'; code: string; settings: BuddySettings }
+  | { action: 'confirm'; pair_id: string; settings: BuddySettings }
   | { action: 'request'; buddy_id: string; settings: BuddySettings }
   | { action: 'accept' | 'decline' | 'cancel' | 'end'; pair_id: string }
   | { action: 'settings'; pair_id: string; expected: BuddySettings; settings: BuddySettings }
@@ -75,6 +88,9 @@ export type BuddyAction = { id: string } & (
 
 const uuid = (value: unknown) => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+export const isBuddyInviteCode = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9A-F]{16}$/.test(value);
 
 export function isBuddySettings(input: unknown): input is BuddySettings {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
@@ -88,12 +104,16 @@ export function isBuddySettings(input: unknown): input is BuddySettings {
 export function isBuddyAction(b: Record<string, unknown>): b is BuddyAction {
   if (!uuid(b.id)) return false;
   const only = (...keys: string[]) => Object.keys(b).every(key => ['id', 'action', ...keys].includes(key));
+  if (b.action === 'invite') return only();
+  if (b.action === 'revoke_invite') return only('invite_id') && uuid(b.invite_id);
+  if (b.action === 'connect') return only('code', 'settings') && isBuddyInviteCode(b.code) && isBuddySettings(b.settings);
   if (b.action === 'request') {
     return only('buddy_id', 'settings') && typeof b.buddy_id === 'string' && /^[\w-]{1,128}$/.test(b.buddy_id)
       && isBuddySettings(b.settings);
   }
   if (!uuid(b.pair_id)) return false;
   switch (b.action) {
+    case 'confirm': return only('pair_id', 'settings') && isBuddySettings(b.settings);
     case 'accept': case 'decline': case 'cancel': case 'end': return only('pair_id');
     case 'settings': return only('pair_id', 'settings', 'expected') && isBuddySettings(b.settings) && isBuddySettings(b.expected);
   }

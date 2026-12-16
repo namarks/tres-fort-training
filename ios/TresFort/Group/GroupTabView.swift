@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Root of the Group tab. Routes on `groupModel.phase`:
+/// Shared activity in Profile and the destination of existing group links.
 ///   * `.loading`    → spinner
 ///   * `.error(msg)` → error state with Retry
 ///   * `.none`       → big "Join with code" / "Create group" CTAs
@@ -23,7 +23,7 @@ struct GroupTabView: View {
     @State private var showGroupSettings = false
 
     var body: some View {
-        NavigationStack {
+        Group {
             ZStack {
                 Theme.background
                 content
@@ -32,8 +32,7 @@ struct GroupTabView: View {
             .toolbar {
                 // The title doubles as the group switcher (see titleSwitcher).
                 ToolbarItem(placement: .principal) { titleSwitcher }
-                ToolbarItem(placement: .topBarTrailing) { ProfileButton() }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
                             showJoin = true
@@ -45,9 +44,7 @@ struct GroupTabView: View {
                         } label: {
                             Label("Create group", systemImage: "plus.circle")
                         }
-                        // Per-group settings (invite / rename / leave) for the
-                        // ACTIVE group. App-level settings live in Profile,
-                        // behind the avatar, so there's no gear here.
+                        // Invite, rename or leave this particular feed.
                         if case .ready = groupModel.phase,
                            groupModel.selectedGroup != nil {
                             Divider()
@@ -73,7 +70,7 @@ struct GroupTabView: View {
                 LogActivitySheet(groupModel: groupModel)
             }
             .task {
-                // Opening the tab keeps what's showing and refreshes it in
+                // Opening the feed keeps what's showing and refreshes it in
                 // place; safety and name changes still start from nothing.
                 await groupModel.load(revalidate: true)
             }
@@ -157,7 +154,7 @@ struct GroupTabView: View {
             Text("No group yet")
                 .font(.title3.weight(.bold))
                 .foregroundStyle(Theme.text)
-            Text("Join a friends-and-family group, or start one.\nCheer each other on.")
+            Text("Share a workout feed with friends and family. Your buddy check-ins stay private.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)

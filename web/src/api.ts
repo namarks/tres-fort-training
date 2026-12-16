@@ -1,4 +1,4 @@
-import type { BuddyAction, BuddyState } from '../../src/buddies';
+import { isBuddyInviteCode, type BuddyAction, type BuddyState } from '../../src/buddies';
 import type {
   ActivityRow,
   EnrichedTemplateExercise,
@@ -148,12 +148,21 @@ export async function fetchBuddies(accountId: string, signal?: AbortSignal): Pro
   const data = await request<BuddyState>('GET', '/api/buddies', undefined, accountId, signal);
   if (!Array.isArray(data?.pairs) || !Array.isArray(data.candidates) || !Array.isArray(data.updates))
     throw new Error('unreadable_buddies');
+  if (data.invite != null && (!isBuddyInviteCode(data.invite.code) || !Number.isSafeInteger(data.invite.expires_at)
+      || typeof data.invite.id !== 'string' || !data.invite.id)) throw new Error('unreadable_buddies');
   return data;
 }
 
 export async function saveBuddyAction(accountId: string, action: BuddyAction) {
   const response = await request<{ ok: boolean }>('POST', '/api/buddies', action, accountId);
   if (response?.ok !== true) throw new Error('unconfirmed_buddy_action');
+}
+
+/** Keep the one-time code in the request body and out of browser history. */
+export async function previewBuddy(accountId: string, code: string, signal?: AbortSignal): Promise<string> {
+  const result = await request<{ name: string }>('POST', '/api/buddies/preview', { code }, accountId, signal);
+  if (typeof result?.name !== 'string' || !result.name.trim()) throw new Error('unreadable_buddy_preview');
+  return result.name;
 }
 
 export interface SessionFeedback {

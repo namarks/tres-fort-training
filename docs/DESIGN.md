@@ -431,14 +431,27 @@ snapshot contract and release boundary (historical maintainer record).
 
 ### Accountability buddies
 
-`GET /api/buddies` returns candidates from shared groups, pending and active
-pairings and recent updates for the authenticated member. `POST /api/buddies`
-accepts one of the closed actions in `src/buddies.ts`. The gateway requires
-the reviewed account on both requests. A request shares no calendar until
-accepted. Support runs in one direction and either participant can end it.
-Leaving the last shared group cancels a pending request. An accepted pair
-can continue with a generic label. A block or group sharing restriction
-ends both directions. Account deletion clears the pair and its dependent rows.
+Buddies are private one-to-one connections. A buddy cannot see who else
+someone supports. `GET /api/buddies` returns the signed-in member's current
+code, pending and active relationships, recent updates, and the older
+candidate list for clients that still use it. `POST /api/buddies` accepts
+the closed actions in `src/buddies.ts`. The gateway checks the reviewed
+account, including for `POST /api/buddies/preview`, which accepts a code
+in the body and returns only a display name. These responses use no-store.
+
+Migration 0085 adds `buddy_invites` and a nullable `buddy_pairs.connection_id`.
+`invite` creates a one-use code valid for 24 hours. The owner can replace
+or revoke it. `connect` consumes it and records the requester's settings.
+The owner reviews the request and chooses their own settings with `confirm`.
+Only then do both directions become active, with the same connection ID
+and independently editable settings. Each client shows one card per
+connection. Either person can end both directions together. Direct requests
+create no group membership and survive leaving an unrelated shared feed.
+
+Earlier one-way pairings keep their existing scope. Only legacy pending
+requests depend on shared membership. Legacy acceptance cannot activate
+a direct request. A block or sharing restriction ends both directions.
+Account deletion clears codes, pairs and dependent rows.
 
 Migration 0084 adds `buddy_pairs`, immutable intent receipts in
 `buddy_actions`, fixed messages in `buddy_nudges` and a private feed in
@@ -457,6 +470,18 @@ and current calendar. Push delivery uses the recipient's quiet hours and
 the existing notification log. It requires explicit opt-in at event creation
 and delivery via `BUDDY_PUSH_ENABLED=true` plus APNs configuration. Lock
 screens receive generic text. See the [release boundary](plans/accountability-buddies/plan.md).
+
+On iPhone, the Buddies tab hosts pairing and support. Today shows requests
+for a push and replies. Both read the same in-memory account projection.
+Existing group feeds remain available from Profile → Shared activity. APNs
+uses `BUDDY_ENCOURAGE`, `BUDDY_REPLY` or `BUDDY_OPEN` and a top-level
+`buddy_event` (lowercase hex SHA-256 of UTF-8 `tresfort.buddy.v1:` followed
+by the event ID). Automatic IDs embed a pair and date, so raw IDs never
+travel in the notification. The reference confers no authority. After
+unlock, the app checks the current account's fresh feed, pairing and
+member day before acting. It derives one receipt per notification and
+account to deduplicate taps across devices. A missing or expired event
+opens Buddies without sending.
 
 ### Workout-only exercise substitutions
 

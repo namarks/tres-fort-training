@@ -16,9 +16,17 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   buddy.setDefaultTimeout(15000);
   await page.setViewportSize({ width: 1520, height: 960 });
   for (const tab of [page, buddy]) await tab.emulateMedia({ colorScheme: 'dark' });
-  const group = await apiCall('POST', '/api/groups', { name: 'Tuesday training' });
-  const { code } = await apiCall('POST', '/api/groups/' + group.id + '/invites', {});
-  await asBuddy('POST', '/api/groups/join', { code });
+  // Neither account needs a shared group. A code allows a private request,
+  // and each member chooses their own sharing before either can see a day.
+  await buddy.goto(origin + '/#buddies/ask');
+  await button(buddy, 'Create code').click();
+  const code = buddy.locator('.buddy-code');
+  const first = await code.innerText();
+  await button(buddy, 'Revoke code').click();
+  await button(buddy, 'Create code').click();
+  const second = await code.innerText();
+  assert.notEqual(first, second);
+  assert.match(second, /^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/);
   const { plan } = await apiCall('PUT', '/api/plan/active', { name: 'Winter training' });
   const workout = await apiCall('POST', '/api/workouts', { name: 'Morning strength', exercise_ids: ['ex_bench'],
     expected_plan_id: plan.id, expected_version: plan.version });
@@ -33,17 +41,39 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Plan', 'Activity', 'Progress']);
   await page.getByRole('link', { name: 'Ask a buddy', exact: true }).click();
   await page.waitForURL('**/#buddies/ask');
-  await button(page, /^Choose /).click();
+  const field = page.getByLabel('Enter a buddy code');
+  await field.fill(second.toLowerCase().replaceAll('-', ' '));
+  await button(page, 'Review buddy').click();
+  await button(page, 'Send request').waitFor();
+  await page.getByText(/imports from Apple Health and Health Connect/).waitFor();
+  assert.deepEqual((await apiCall('GET', '/api/buddies')).pairs, []);
+  assert(!page.url().includes(second.replaceAll('-', '')));
   await page.getByLabel('Include workout names').uncheck();
   await capture(page, 'buddies-invite');
   await button(page, 'Send request').click();
   await button(page, 'Cancel request').waitFor();
+  const pending = await asBuddy('GET', '/api/buddies');
+  assert.equal(pending.invite, null);
+  assert.equal(pending.pairs.length, 1);
+  assert.equal(pending.pairs[0].calendar, null);
+  const label = 'Request #' + pending.pairs[0].connection_id.slice(0, 6).toUpperCase();
+  await page.getByText(label, { exact: true }).waitFor();
   await buddy.goto(origin + '/#buddies');
-  await button(buddy, 'Accept').click();
+  await button(buddy, 'Refresh buddies').click();
+  await buddy.getByText(label, { exact: true }).waitFor();
+  await button(buddy, 'Review').click();
+  assert(await buddy.getByLabel('Include workout names').isChecked());
+  await button(buddy, 'Accept request').click();
   await button(buddy, 'You got this').waitFor();
+  assert.equal(await buddy.locator('article.buddy-pane').count(), 1);
   const shared = await asBuddy('GET', '/api/buddies');
-  assert.equal(shared.pairs[0].role, 'buddy');
-  assert.equal(shared.pairs[0].calendar.today.status, 'planned');
+  assert.equal(shared.pairs.length, 2);
+  const support = shared.pairs.find(pair => pair.role === 'buddy');
+  const member = shared.pairs.find(pair => pair.role === 'member');
+  assert.ok(support.connection_id && support.connection_id === member.connection_id);
+  assert.equal(support.calendar.today.status, 'planned');
+  assert.equal(support.settings.names, false);
+  assert.equal(member.settings.names, true);
   assert(!JSON.stringify(shared).includes('Morning strength'));
   await page.goto(origin + '/#plan');
   await button(page, /^Ask .+ for a push$/).click();
@@ -79,7 +109,7 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   await buddy.getByText(/replied “On it”/).first().waitFor();
   await page.locator('header').getByRole('link', { name: 'Buddies', exact: true }).click();
   await button(page, 'Sharing').click();
-  await page.getByLabel('Include the workout name').check();
+  await page.getByLabel('Include workout names').check();
   await button(page, 'Save sharing').click();
   await button(page, 'Save sharing').waitFor({ state: 'hidden' });
   await buddy.reload();
@@ -88,5 +118,6 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   await button(buddy, 'Confirm end').click();
   await button(buddy, 'Confirm end').waitFor({ state: 'hidden' });
   assert.deepEqual((await apiCall('GET', '/api/buddies')).pairs, []);
+  assert.deepEqual((await asBuddy('GET', '/api/buddies')).pairs, []);
   assert.equal((await apiCall('GET', '/api/state')).plan.version, before.plan.version);
 }

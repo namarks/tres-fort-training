@@ -16,6 +16,9 @@ enum UIFixtureScenario: String, CaseIterable {
     case workoutSwap = "workout-swap"
     case appStore = "app-store"
     case groupSafety = "group-safety"
+    case buddyMember = "buddy-member", buddySupport = "buddy-support"
+    case buddyInvite = "buddy-invite"
+    var isBuddy: Bool { self == .buddyMember || self == .buddySupport || self == .buddyInvite }
     case coachApproval = "coach-approval"
     case timedNavigation = "timed-navigation", timedPreviewCompletion = "timed-preview-completion"
     var isTimerNavigation: Bool { self == .timedNavigation || self == .timedPreviewCompletion }
@@ -112,9 +115,19 @@ enum UIFixtureModel {
     static func makeAuth() -> AuthModel {
         UIFixtureStartTrace.record(.fixtureInitialized)
         let auth = AuthModel(tokenStore: FixtureTokenStore(), defaults: defaults)
+        if UIFixtureScenario.selected == .buddyMember,
+           ProcessInfo.processInfo.environment["TRESFORT_UI_BUDDY_REPLY"] == "1",
+           let tap = BuddyNotification(categoryID: "BUDDY_REPLY",
+                                       reference: "3c7df49cba6d3bf2fe8f830f60396ae6f2fd1008f51a715aa6efc2e1fdf6df29",
+                                       actionID: "BUDDY_REPLY.On it") {
+            // As with a cold launch, the notification arrives before a
+            // feature session or tab view is available.
+            BuddyNotificationInbox.shared.receive(tap)
+        }
         if UIFixtureScenario.selected != .signIn && UIFixtureScenario.selected?.isActivation != true {
-            auth.userID = "synthetic-ui-user"
-            auth.jwt = UIFixtureScenario.selected?.isIntervals == true || [.appStore, .progress, .groupSafety, .historyReview].contains(UIFixtureScenario.selected)
+            auth.userID = UIFixtureScenario.selected == .buddySupport ? "synthetic-peer" : "synthetic-ui-user"
+            auth.jwt = UIFixtureScenario.selected?.isIntervals == true || UIFixtureScenario.selected?.isBuddy == true
+                || [.appStore, .progress, .groupSafety, .historyReview].contains(UIFixtureScenario.selected)
                 ? UIFixtureServer(scenario: UIFixtureScenario.selected!).syntheticJWT : "synthetic-ui-bearer"
             auth.onboardingComplete = UIFixtureScenario.selected != .onboarding
             auth.phase = .signedIn
@@ -251,7 +264,7 @@ struct UIFixtureView: View {
                     RootView(defaults: UIFixtureModel.defaults,
                              now: appStoreClock).environmentObject(auth)
                 }
-            } else if scenario == .signIn || scenario.isActivation || scenario.isIntervals || scenario == .groupSafety || scenario == .coachApproval || scenario == .historyReview {
+            } else if scenario == .signIn || scenario.isActivation || scenario.isIntervals || scenario == .groupSafety || scenario.isBuddy || scenario == .coachApproval || scenario == .historyReview {
                 VStack(spacing: 0) {
                     Text("SYNTHETIC · \(scenario.rawValue)")
                         .font(.caption).dynamicTypeSize(.large)
@@ -333,6 +346,7 @@ private struct UIFixtureTrainingView: View {
     let scenario: UIFixtureScenario
     @StateObject private var sync: SyncModel
     @StateObject private var stationLink = StationLinkController()
+    @StateObject private var buddies = BuddyModel()
     @ObservedObject private var requestEvidence = UIFixtureRequestEvidence.shared
 
     init(auth: AuthModel, scenario: UIFixtureScenario) {
@@ -368,6 +382,7 @@ private struct UIFixtureTrainingView: View {
                 }
             } else {
                 TodayView(sync: sync, auth: auth, stationLink: stationLink)
+                    .environmentObject(buddies)
             }
         }
         .task {
@@ -484,6 +499,7 @@ private struct UIFixtureServer {
     var sessions: [[String: Any]] = []
     var sets: [[String: Any]] = []
     var groupReceipts: [String: [String: Any]] = [:]
+    var buddyFixture = BuddyFixture()
     var returnedGroupConflict = false
     var prescribedWorkoutReceipts: [String: (request: Data, receipt: [String: Any])] = [:]
     var returnedFeedbackConflict = false
@@ -569,7 +585,10 @@ private struct UIFixtureServer {
             "moving_time_sec": 1800, "training_load": 25, "synced_at": revision,
             "source_attribution": "Garmin Edge 840", "attribution_version": 1]]
     }
-    var syntheticUserID: String { scenario == .activationOwner ? "synthetic-owner" : "synthetic-ui-user" }
+    var syntheticUserID: String {
+        if scenario == .buddySupport { return "synthetic-peer" }
+        return scenario == .activationOwner ? "synthetic-owner" : "synthetic-ui-user"
+    }
     var syntheticJWT: String {
         let data = try! JSONSerialization.data(withJSONObject: ["sub": syntheticUserID, "exp": 4_000_000_000], options: [.sortedKeys])
         return "header." + data.base64EncodedString().replacingOccurrences(of: "=", with: "") + ".synthetic"
@@ -602,7 +621,7 @@ private struct UIFixtureServer {
         coachConnected = [.activationOwner, .activationCoach, .activationInvite].contains(scenario)
         if ![.signIn, .empty, .loadFailure, .serverFailure, .cachedEmpty, .cachedPlan, .onboarding, .activationManual].contains(scenario) {
             plan = makePlan()
-            sessions = [.groups, .library, .planChanges, .freestyle].contains(scenario) ? [] : [makeSession()]
+            sessions = scenario.isBuddy || [.groups, .library, .planChanges, .freestyle].contains(scenario) ? [] : [makeSession()]
             if scenario == .planChanges { plan?["version"] = 3 }
             if [.readyToFinish, .correctionFailure, .workoutSwap].contains(scenario) {
                 sets = [["id": "synthetic-set", "session_id": sessionID,
@@ -881,6 +900,14 @@ private struct UIFixtureServer {
         var response: Any
         var status = 200
         switch (method, path) {
+        case ("GET", "/api/buddies"):
+            response = buddyFixture.state(for: scenario)
+        case ("POST", "/api/buddies/preview") where scenario == .buddyInvite:
+            guard body["code"] as? String == BuddyFixture.friendCode else { return (404, Data()) }
+            response = ["name": "Sam"]
+        case ("POST", "/api/buddies") where scenario.isBuddy:
+            guard buddyFixture.apply(body, for: scenario) else { return (409, Data()) }
+            response = ["ok": true]
         case ("POST", "/auth/apple"):
             signInAttempts += 1
             if ProcessInfo.processInfo.environment["TRESFORT_UI_AUTH_RETRY"] == "1", signInAttempts == 1 {

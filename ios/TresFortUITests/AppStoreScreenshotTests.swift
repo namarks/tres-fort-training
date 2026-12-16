@@ -150,7 +150,24 @@ final class AppStoreScreenshotTests: XCTestCase {
         settle(seconds: 4)
         capture("05-activity")
 
-        openTab("Group", in: app)
+        // The existing feed is reached from Profile. The Buddies root
+        // is a separate private check-in and shows no feed data.
+        openTab("Buddies", in: app)
+        tap(app.buttons["profile.open"].firstMatch, in: app)
+        let shared = app.buttons["profile.sharedActivity"]
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: UITestWait.screen))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // Profile is a centered sheet on iPad. The usual scroll helper
+            // drags at the screen's leading edge, outside that sheet.
+            for _ in 0..<8 where !shared.exists || !shared.isHittable {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+            }
+        } else {
+            XCTAssertTrue(app.scroll(toReveal: shared))
+        }
+        shared.tapWhenReady()
         XCTAssertTrue(labeled("Morning Crew", in: app).waitForExistence(timeout: UITestWait.screen))
         XCTAssertTrue(labeled("Hill repeats", in: app).waitForExistence(timeout: UITestWait.screen))
         capture("06-group")

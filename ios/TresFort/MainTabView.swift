@@ -10,6 +10,7 @@ import StoreKit
 private final class MainTabModels: ObservableObject {
     let sync: SyncModel
     let group: GroupModel
+    let buddies: BuddyModel
     let health: HealthKitSyncModel
     let runs: RunRecorderModel
     let connectivity: SetConnectivityMonitor
@@ -39,6 +40,19 @@ private final class MainTabModels: ObservableObject {
         // SyncModel observes the shared signal while the retired one rejects it
         // through its feature-session epoch.
         let accountID = auth.userID
+        let epoch = auth.featureSessionEpoch
+        let buddies = BuddyModel { [weak auth, weak groupModel] in
+            guard let auth else { return false }
+            return auth.featureSessionEpoch == epoch && auth.userID == accountID
+                && auth.phase == .signedIn && !auth.isReviewAccount && auth.featureJWT != nil
+                && groupModel?.changingGroupSafety == false
+        }
+        buddies.setSession(jwt: auth.featureJWT, userID: auth.isReviewAccount ? nil : accountID)
+        self.buddies = buddies
+        groupModel.onBuddyAccessChanged = { [weak buddies] in
+            buddies?.invalidate()
+            if buddies?.hasCurrentSession == true { Task { await buddies?.refresh() } }
+        }
         groupModel.onActivityPersisted = {
             [weak auth] in auth?.noteActivityPersisted(for: accountID)
         }
@@ -142,6 +156,8 @@ struct MainTabView: View {
     @State private var partnerOpen = false
     /// Profile opens as a sheet from the avatar on each tab's bar.
     @State private var showProfile = false
+    @State private var showJoinedFeed = false
+    @State private var buddyTodayRequest = 0
     /// From opening Profile until its sheet has finished closing. Member
     /// entries (coach setup, invites, approvals) wait for it.
     @State private var profileSheetUp = false
@@ -159,7 +175,7 @@ struct MainTabView: View {
         #endif
     }
 
-    enum Tab { case today, plan, activity, group }
+    enum Tab { case today, plan, activity, buddies }
 
     init(auth: AuthModel, defaults: LocalPersistence = .standard, now: @escaping () -> Date = Date.init,
          weightReader: (any BodyWeightReading)? = nil) {
@@ -199,6 +215,7 @@ struct MainTabView: View {
                           activityRootRequest += 1
                           selectedTab = .activity
                       },
+                      buddyTodayRequest: buddyTodayRequest,
                       classes: classesModel)
                 .tint(Theme.accent)
                 .tabItem {
@@ -223,14 +240,39 @@ struct MainTabView: View {
             Group {
                 if auth.isReviewAccount {
                     ContentUnavailableView("Personal sign-in required", systemImage: "person.2.fill",
-                        description: Text("This shared sample account cannot join real groups. Sign out in Profile > Account, then use Sign in with Apple to review group features."))
+                        description: Text("Sign in with a personal account to connect with a buddy."))
                 } else {
-                    GroupTabView(groupModel: groupModel, auth: auth)
+                    NavigationStack {
+                        BuddyListView()
+                            .toolbar { ToolbarItem(placement: .topBarTrailing) { ProfileButton() } }
+                            // Preserve the destination of a previously issued
+                            // group invite. It creates no buddy relationship.
+                            .navigationDestination(isPresented: $showJoinedFeed) {
+                                GroupTabView(groupModel: groupModel, auth: auth)
+                            }
+                    }
                 }
             }
                 .tint(Theme.accent)
-                .tabItem { Label("Group", systemImage: "person.2.fill") }
-                .tag(Tab.group)
+                .tabItem { Label("Buddies", systemImage: "person.2.fill") }
+                .tag(Tab.buddies)
+        }
+        .environmentObject(models.buddies)
+        .buddyNotifications(buddies: models.buddies) { destination in
+            // Leave the runner intact. Its focused and finish screens
+            // do not include the Today card, so use the full list.
+            showJoinedFeed = false
+            let showBuddies = destination == .buddies || sync.running || sync.finished
+            if !showBuddies { buddyTodayRequest &+= 1 }
+            selectedTab = showBuddies ? .buddies : .today
+        }
+        .onChange(of: auth.featureJWT) { _, jwt in
+            models.buddies.setSession(jwt: jwt, userID: auth.isReviewAccount ? nil : auth.userID)
+        }
+        .task(id: buddyRefresh) {
+            guard scenePhase == .active, !auth.isReviewAccount,
+                  selectedTab == .buddies || selectedTab == .today else { return }
+            await models.buddies.refresh(afterChange: true)
         }
         // Profile isn't a tab: settings are visited rarely, so the avatar on
         // every tab's bar opens it as a sheet.
@@ -353,7 +395,7 @@ struct MainTabView: View {
         }
         .sheet(item: $activityLogRequest) { request in
             // Shared sheet — the Today tab toolbar dispatches the same
-            // GroupModel-backed handler the Group tab's FAB does. Logging
+            // GroupModel-backed handler the shared feed uses. Logging
             // from Today drops into the user's currently-selected group's
             // feed; if they have no group yet, the optimistic insert
             // silently no-ops on the visible feed (groupModel.selected ==
@@ -384,7 +426,10 @@ struct MainTabView: View {
         .modifier(MemberEntryPresentation(auth: auth, sync: sync, groupModel: groupModel,
                                           health: health,
                                           stationLink: models.stationLink,
-                                          onJoined: { selectedTab = .group },
+                                          onJoined: {
+                                              selectedTab = .buddies
+                                              showJoinedFeed = true
+                                          },
                                           // The approval sheet stands on its own; AI
                                           // access is managed in Profile afterwards.
                                           onCoach: {},
@@ -395,6 +440,21 @@ struct MainTabView: View {
         .onChange(of: auth.nextEntryIntent?.id) { _, id in
             if id != nil { showProfile = false }
         }
+    }
+
+    /// Keep both surfaces current after foregrounding, completing a workout,
+    /// or importing an activity while already on Today.
+    private struct BuddyRefresh: Equatable {
+        let active: Bool
+        let tab: Tab
+        let trainingRevision: UInt64
+        let day: String
+        let jwt: String?
+    }
+
+    private var buddyRefresh: BuddyRefresh {
+        BuddyRefresh(active: scenePhase == .active, tab: selectedTab,
+                     trainingRevision: sync.summaryRevision, day: sync.todayString, jwt: auth.featureJWT)
     }
 
     private var reviewPromptMoment: ReviewPromptMoment {

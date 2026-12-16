@@ -58,6 +58,19 @@
 .buddy-hero .ghost:hover { background: var(--hero-raised); }
 .buddy-hero .buddy-row > .ghost { font-weight: 600; }
 .buddy-pane summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
+.buddy-invite {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 24px;
+}
+.buddy-invite h3 label { font: inherit; color: inherit; }
+.buddy-invite input, .buddy-code {
+  font: 1rem/1.5 JetBrains, monospace; min-height: 44px; padding: 10px 12px;
+}
+.buddy-invite input { text-transform: uppercase; width: 100%; }
+.buddy-code {
+  border-radius: 8px; background: var(--surface-2); color: var(--text);
+  user-select: all; font-weight: 600; letter-spacing: .04em;
+}
+.buddy-invite .buddy-stack > button, .buddy-invite .buddy-row { margin-top: auto; }
 .buddy-options { min-width: 0; padding: 0; margin: 0; border: 0; }
 .buddy-options label {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;

@@ -36,7 +36,9 @@ final class TresFortAppDelegate: NSObject, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // Installed before launch finishes so a reminder that cold-launches
         // the app is still routed.
-        UNUserNotificationCenter.current().delegate = WorkoutReminderNotificationDelegate.shared
+        let center = UNUserNotificationCenter.current()
+        center.delegate = WorkoutReminderNotificationDelegate.shared
+        center.setNotificationCategories(Set(BuddyNotification.Category.allCases.map(\.registration)))
         // A tap on the Apple Watch can launch the app in the background.
         // Start the Watch session now so that tap gets an answer.
         _ = WatchDayLink.shared
@@ -69,15 +71,28 @@ final class WorkoutReminderNotificationDelegate: NSObject, UNUserNotificationCen
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler(Self.foregroundOptions(isRemote: notification.request.trigger is UNPushNotificationTrigger))
+        let remote = notification.request.trigger is UNPushNotificationTrigger
+        if remote, BuddyNotification.Category(rawValue: notification.request.content.categoryIdentifier) != nil {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: BuddyNotificationInbox.foregroundUpdate, object: nil)
+            }
+        }
+        completionHandler(Self.foregroundOptions(isRemote: remote))
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let identifier = response.notification.request.identifier
+        let request = response.notification.request
+        let identifier = request.identifier
+        let tap = request.trigger is UNPushNotificationTrigger ? BuddyNotification(
+            categoryID: request.content.categoryIdentifier,
+            reference: request.content.userInfo["buddy_event"] as? String,
+            actionID: response.actionIdentifier) : nil
         DispatchQueue.main.async {
-            if WorkoutReminderPlan.isReminderID(identifier) {
+            if let tap {
+                BuddyNotificationInbox.shared.receive(tap)
+            } else if WorkoutReminderPlan.isReminderID(identifier) {
                 NotificationCenter.default.post(name: TrainingAgendaLink.openToday, object: nil)
             }
             completionHandler()

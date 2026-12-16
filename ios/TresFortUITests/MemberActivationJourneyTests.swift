@@ -375,7 +375,8 @@ final class MemberActivationJourneyTests: XCTestCase {
         XCTAssertTrue(retry.isHittable)
         retry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
         tap(app.buttons["Join Synthetic Crew"], in: app)
-        XCTAssertTrue(app.tabBars.buttons["Group"].isSelected)
+        XCTAssertTrue(app.staticTexts["SYNTHETIC CREW"].waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(app.tabBars.buttons["Buddies"].isSelected)
         tap(app.tabBars.buttons["Today"], in: app)
         completeFirstWorkout(app)
     }
@@ -410,7 +411,7 @@ final class MemberActivationJourneyTests: XCTestCase {
         tap(app.buttons["Set up my coach"], in: app)
         XCTAssertTrue(app.navigationBars["Connect your coach"].waitForExistence(timeout: UITestWait.screen))
         tap(app.navigationBars["Connect your coach"].buttons["Done"], in: app)
-        tap(app.tabBars.buttons["Group"], in: app)
+        tap(app.tabBars.buttons["Buddies"], in: app)
         XCTAssertTrue(app.staticTexts["SYNTHETIC CREW"].waitForExistence(timeout: UITestWait.screen))
         XCTAssertFalse(app.buttons["Join Synthetic Crew"].exists)
     }

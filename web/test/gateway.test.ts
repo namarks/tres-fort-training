@@ -644,7 +644,21 @@ describe('API forwarding', () => {
       expect(sent.headers.get('x-tresfort-account')).toBe('member');
       expect(sent.headers.get('x-device-tz')).toBe('Europe/Paris');
     }
-    expect(apiFetch).toHaveBeenCalledTimes(2);
+    const preview = url + '/preview';
+    const body = JSON.stringify({ code: 'ABCD0123456789EF' });
+    expect((await handle(new Request(preview, { method: 'POST', body, headers: writeHeaders }), env)).status).toBe(400);
+    const response = await handle(new Request(preview, { method: 'POST', body, headers: {
+      ...writeHeaders, 'x-tresfort-account': 'member',
+    } }), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(apiFetch).toHaveBeenCalledTimes(3);
+    const forwarded = apiFetch.mock.calls.at(-1)![0];
+    expect(new URL(forwarded.url).pathname).toBe('/api/buddies/preview');
+    expect(forwarded.headers.get('x-tresfort-account')).toBe('member');
+    expect(await forwarded.text()).toBe(body);
+    expect(isAllowedWrite('POST', '/api/buddies/preview/other')).toBe(false);
+    expect(isAllowedWrite('PUT', '/api/buddies/preview')).toBe(false);
     expect(isAllowedWrite('POST', '/api/buddies/other')).toBe(false);
     expect(isAllowedWrite('DELETE', '/api/buddies')).toBe(false);
     expect(isAllowedWrite('POST', '/api/groups')).toBe(false);

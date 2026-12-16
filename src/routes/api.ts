@@ -14,8 +14,8 @@ import { PROBLEM_REPORT_LIMITS, parseProblemReport, screenshotType } from '../pr
 import { submitProblemReport } from '../db';
 import { countPushTokens, registerPushToken, sendPushNotification, unregisterPushToken } from '../db';
 import { apnsConfig, isDeviceToken } from '../apns';
-import { isBuddyAction } from '../buddies';
-import { deliverBuddyUpdates, readBuddies, writeBuddy } from '../db';
+import { isBuddyAction, isBuddyInviteCode } from '../buddies';
+import { deliverBuddyUpdates, previewBuddyInvite, readBuddies, writeBuddy } from '../db';
 import { logUnexpectedError } from '../errors';
 import { garminStartAvailable } from '../garmin';
 import { planForCapabilities, readCapabilities } from '../exerciseGroupViews';
@@ -186,7 +186,7 @@ import { deriveStationLinkKey, STATION_LINK_KEY_VERSION } from '../stationLink';
 
 export const apiRoutes = new Hono<HonoEnv>();
 apiRoutes.use('*', requireAppJwt);
-for (const path of ['/buddies', '/groups', '/groups/*', '/me/group-safety', '/me/group-blocks/*', '/group-safety/*']) {
+for (const path of ['/buddies', '/buddies/preview', '/groups', '/groups/*', '/me/group-safety', '/me/group-blocks/*', '/group-safety/*']) {
   apiRoutes.use(path, async (c, next) => {
     c.header('Cache-Control', 'no-store');
     await next();
@@ -2346,6 +2346,19 @@ apiRoutes.post('/me/push/test', async (c) => {
 });
 
 apiRoutes.get('/buddies', async c => c.json(await readBuddies(c.env.DB, c.get('userId'))));
+
+// Keep codes out of URLs and logs. Preview reveals only the inviter's
+// display name, with no membership, sharing grant or notification.
+apiRoutes.post('/buddies/preview', async c => {
+  const parsed = await readMutationBody(c);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const { code } = parsed.body;
+  if (Object.keys(parsed.body).length !== 1 || !isBuddyInviteCode(code)) {
+    return c.json({ error: 'invalid_code' }, 400);
+  }
+  const preview = await previewBuddyInvite(c.env.DB, c.get('userId'), code);
+  return preview ? c.json(preview) : c.json({ error: 'unavailable' }, 404);
+});
 
 apiRoutes.post('/buddies', async c => {
   const parsed = await readMutationBody(c);
