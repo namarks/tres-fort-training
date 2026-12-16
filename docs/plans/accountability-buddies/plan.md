@@ -5,18 +5,18 @@ Slug: accountability-buddies · Status: active · Updated: 2026-12-16 · Theme: 
 ## Goal
 
 A member who drifts from their plan hears from a person they chose, at the
-moment it can still change something. Done means a member can ask someone
-from their groups to be their accountability buddy; the buddy has to accept;
-the buddy gets a push notification the morning after a missed planned
+moment it can still change something. Two people agree to be accountability
+buddies and choose what to share with one another. Each buddy gets a push
+notification the morning after a missed planned
 workout, and on a workout day that follows a miss; and the buddy can answer
 with one tap from a short fixed set of messages that the member sees on
 Today and can reply to. Fixed rules use the plan the member already keeps.
 Buddies can see planned workout status, weekly counts and optional workout
 names. The feature works without an AI coach.
 
-The owner (2026-12-13) found that a group's passive feed doesn't keep anyone
-on plan until members are already engaged. This plan adds the active half:
-a named person who is told when you slip.
+The owner chose one accountability experience on 2026-12-16. A person can
+have multiple private one-to-one connections. Connecting to two people
+never connects them to one another or opens a shared activity feed.
 
 ## Phases
 
@@ -40,19 +40,20 @@ a named person who is told when you slip.
     abandoned on 2026-12-14 in favor of this one). Android (FCM) follows the [Android app](../android-app/plan.md);
     until then an Android buddy sees alerts in the app only.
 - [ ] **P1 — Pair with a buddy**
-  - A member asks one person from any group they share to be their buddy
-    (up to three buddies). The request is a notification and an in-app card;
-    the buddy accepts or declines. Either side ends it at any time; the
-    other side is told it ended, not why.
+  - A member shares a one-use code with one friend. The friend checks the
+    name and asks to connect. The inviter reviews the request and accepts
+    or declines. Each person chooses their own settings before any workouts
+    are shared. Up to three buddies, including pending direct requests.
+    Either person can end the connection. The other hears only that it ended.
   - The member chooses what the buddy hears: a missed planned workout
     (default on), a push request on a workout day right after a miss
     (default on), a finished workout (default off), and whether the workout
     is named or called "a workout" (default named). Settings live on the
     pair (`buddy_pairs`), not in the versioned plan.
   - An active block in either direction (`group_member_blocks`) ends the
-    pair; account deletion removes both sides. A pair does not need a
-    shared group to continue once accepted, but a new request does.
-  - Two members can each be the other's buddy; that is two pairs.
+    connection. Account deletion removes both directions and invite codes.
+  - Show one card per connection. Preserve earlier one-way permissions
+    until the participants explicitly change them.
 - [ ] **P2 — Alerts the morning after**
   - A pure rule module decides, from `projectCalendar` and the member's
     sessions and activities, whether yesterday's planned workout was done,
@@ -66,10 +67,10 @@ a named person who is told when you slip.
   - Today shows the stake under the day's list ("Sam hears tomorrow
     morning if this isn't done"), and a day row's ••• offers "Ask Sam for
     a push", which sends one now (at most once a day).
-  - The buddy's Group tab leads with the people they back: this week
-    planned against done, today's workout, and the last alert.
+  - Buddies leads with people asking for a push and shows planned days
+    completed this week, today's workout, and the last alert.
 - [ ] **P3 — One-tap push and reply**
-  - The buddy answers from the notification's actions or the Group card
+  - The buddy answers from the notification's actions or the buddy card
     with one of three fixed messages ("You got this", "Go do it today",
     "Want company?"); the member sees it on Today and replies "On it" or
     "Not today". When the member then finishes, the buddy hears "Alex did
@@ -102,17 +103,21 @@ are merged, migration 0082 is applied, the API was deployed from main on
 TestFlight 89 (uploaded 2026-12-13) carries the Push Notifications
 entitlement. P0 closes once that test push arrives.
 
-**Then (@agent):** After merge and separate release approvals, deploy the
-API with the action categories and distribute a build containing Buddies
-after the release check passes on that exact main commit. Keep buddy pushes
+**Then (@agent)** After merge and separate release approvals, apply
+`0085_buddy_invites.sql` before deploying the API, then deploy the web
+client and distribute a build containing Buddies after the release check
+passes on that exact main commit. Keep buddy pushes
 off until the owner explicitly authorizes production notifications. Check
 two consenting accounts on devices, including a cold-launch action, a reply
 from Today, a missed day, quiet hours and ending the pairing.
 
 ## Notes / open questions
 
-- The iPhone client uses the same directional pairs as the web. Group →
-  Buddies handles requests, support and sharing. Today handles asking and
+- The iPhone and desktop clients use the same private buddy codes. Codes
+  expire after 24 hours, and preview reveals just the inviter's name.
+  Confirmation activates two rows with a common connection ID. Older
+  one-way requests stay separate. Profile → Shared activity preserves
+  existing feeds on iPhone. Today handles asking and
   replying. Notification buttons require unlock and a fresh, visible event.
   In-app updates work with permission denied. P1–P3 stay open for release
   and physical-device acceptance.
@@ -123,11 +128,12 @@ from Today, a missed day, quiet hours and ending the pairing.
   A repeat request to one person has a 24-hour cooldown. A reply can be
   sent through the following member day. The in-app feed works without
   notification permission. There is no browser push subscription.
-- No further migration is needed for the iPhone notification actions.
-  Keep `BUDDY_PUSH_ENABLED` unset. Setting it to `true` with
+- Keep `BUDDY_PUSH_ENABLED` unset. Setting it to `true` with
   configured APNs credentials enables external sends and requires explicit
   production notification approval. Events created while off stay in-app.
-  Remove the flag to stop new sends. Keep the additive tables on rollback.
+  Remove the flag to stop new sends. Retain the schema on rollback.
+  Roll back clients first. Once direct connections exist, keep the API
+  aware of them so pending requests, deletion and sharing remain consistent.
 
 - The mocks are in `design/mock-kit/screens/buddy-*.html` with fictional
   members. Options A and C were not chosen; A's phases are P0 to P2 here.
@@ -147,6 +153,3 @@ from Today, a missed day, quiet hours and ending the pairing.
   person-to-person feature.
 - Production APNs credentials, the new app capability, migrations and
   any production notification need the owner's separate authorization.
-- Open: should a member be able to pick someone outside their groups by
-  invite link (creating a pair, not a group membership)? Start with group
-  members only, who already have the app and the block controls.

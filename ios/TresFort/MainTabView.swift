@@ -156,7 +156,7 @@ struct MainTabView: View {
     @State private var partnerOpen = false
     /// Profile opens as a sheet from the avatar on each tab's bar.
     @State private var showProfile = false
-    @State private var showBuddies = false
+    @State private var showJoinedFeed = false
     @State private var buddyTodayRequest = 0
     /// From opening Profile until its sheet has finished closing. Member
     /// entries (coach setup, invites, approvals) wait for it.
@@ -175,7 +175,7 @@ struct MainTabView: View {
         #endif
     }
 
-    enum Tab { case today, plan, activity, group }
+    enum Tab { case today, plan, activity, buddies }
 
     init(auth: AuthModel, defaults: LocalPersistence = .standard, now: @escaping () -> Date = Date.init,
          weightReader: (any BodyWeightReading)? = nil) {
@@ -240,29 +240,38 @@ struct MainTabView: View {
             Group {
                 if auth.isReviewAccount {
                     ContentUnavailableView("Personal sign-in required", systemImage: "person.2.fill",
-                        description: Text("This shared sample account cannot join real groups. Sign out in Profile > Account, then use Sign in with Apple to review group features."))
+                        description: Text("Sign in with a personal account to connect with a buddy."))
                 } else {
-                    GroupTabView(groupModel: groupModel, auth: auth, showBuddies: $showBuddies)
+                    NavigationStack {
+                        BuddyListView()
+                            .toolbar { ToolbarItem(placement: .topBarTrailing) { ProfileButton() } }
+                            // Preserve the destination of a previously issued
+                            // group invite. It creates no buddy relationship.
+                            .navigationDestination(isPresented: $showJoinedFeed) {
+                                GroupTabView(groupModel: groupModel, auth: auth)
+                            }
+                    }
                 }
             }
                 .tint(Theme.accent)
-                .tabItem { Label("Group", systemImage: "person.2.fill") }
-                .tag(Tab.group)
+                .tabItem { Label("Buddies", systemImage: "person.2.fill") }
+                .tag(Tab.buddies)
         }
         .environmentObject(models.buddies)
         .buddyNotifications(buddies: models.buddies) { destination in
             // Leave the runner intact. Its focused and finish screens
             // do not include the Today card, so use the full list.
-            showBuddies = destination == .group || sync.running || sync.finished
+            showJoinedFeed = false
+            let showBuddies = destination == .buddies || sync.running || sync.finished
             if !showBuddies { buddyTodayRequest &+= 1 }
-            selectedTab = showBuddies ? .group : .today
+            selectedTab = showBuddies ? .buddies : .today
         }
         .onChange(of: auth.featureJWT) { _, jwt in
             models.buddies.setSession(jwt: jwt, userID: auth.isReviewAccount ? nil : auth.userID)
         }
         .task(id: buddyRefresh) {
             guard scenePhase == .active, !auth.isReviewAccount,
-                  selectedTab == .group || selectedTab == .today else { return }
+                  selectedTab == .buddies || selectedTab == .today else { return }
             await models.buddies.refresh(afterChange: true)
         }
         // Profile isn't a tab: settings are visited rarely, so the avatar on
@@ -386,7 +395,7 @@ struct MainTabView: View {
         }
         .sheet(item: $activityLogRequest) { request in
             // Shared sheet — the Today tab toolbar dispatches the same
-            // GroupModel-backed handler the Group tab's FAB does. Logging
+            // GroupModel-backed handler the shared feed uses. Logging
             // from Today drops into the user's currently-selected group's
             // feed; if they have no group yet, the optimistic insert
             // silently no-ops on the visible feed (groupModel.selected ==
@@ -417,7 +426,10 @@ struct MainTabView: View {
         .modifier(MemberEntryPresentation(auth: auth, sync: sync, groupModel: groupModel,
                                           health: health,
                                           stationLink: models.stationLink,
-                                          onJoined: { selectedTab = .group },
+                                          onJoined: {
+                                              selectedTab = .buddies
+                                              showJoinedFeed = true
+                                          },
                                           // The approval sheet stands on its own; AI
                                           // access is managed in Profile afterwards.
                                           onCoach: {},

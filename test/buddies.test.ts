@@ -188,7 +188,7 @@ describe('directional buddies', () => {
     expect(await write('Bailey', push)).toEqual(ok);
     expect(await write('Alex', { id: uuid(), action: 'reply', pair_id, day, nudge_id: push.id, message: 'On it' })).toEqual(ok);
     await env.DB.prepare("INSERT INTO group_sharing_restrictions VALUES ('Bailey',1,'other',0)").run();
-    expect(await read('Bailey')).toEqual({ candidates: [], pairs: [], updates: [] });
+    expect(await read('Bailey')).toEqual({ candidates: [], pairs: [], updates: [], invite: null });
     expect(await write('Bailey', nudge(pair_id))).toEqual(denied);
     await env.DB.prepare("UPDATE group_sharing_restrictions SET active=0").run();
     expect((await read('Alex')).updates).toEqual([]);
@@ -224,6 +224,9 @@ describe('fixed buddy messages', () => {
     expect(await write('Alex', ask, next)).toEqual(ok);
     expect(await write('Alex', { ...ask, id: uuid() }, next)).toMatchObject({ error: 'stale_day' });
     expect((await read('Bailey')).pairs[0]!.asked_today).toBe(true);
+    expect(await write('Bailey', nudge(pair_id))).toEqual(ok);
+    expect((await read('Bailey')).pairs[0]!.asked_today).toBe(false);
+    expect((await read('Alex')).pairs[0]!.asked_today).toBe(true);
     expect((await read('Bailey', next)).pairs[0]!.asked_today).toBe(false);
     expect(await write('Alex', { ...ask, day: tomorrow, id: uuid() }, next)).toEqual(ok);
     expect(await write('Alex', { ...ask, day: '2026-12-17', id: uuid() }, next + 86_400_000)).toMatchObject({ error: 'not_planned' });

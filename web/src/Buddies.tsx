@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   BUDDY_NUDGES, BUDDY_REPLIES, DEFAULT_BUDDY_SETTINGS,
-  type BuddyCandidate, type BuddyPair, type BuddyUpdate,
+  type BuddyPair, type BuddyUpdate,
 } from '../../src/buddies';
 import { formatScheduleTime } from './model';
 import { whenText } from './connections';
-import { canReply, wantsPush, type Buddies } from './useBuddies';
+import { ApiError } from './api';
+import { buddyContacts, canReply, hasRoomForBuddy, normalizedBuddyCode, wantsPush, type Buddies } from './useBuddies';
 import './buddies.css';
 
 export { useBuddies } from './useBuddies';
@@ -23,8 +24,13 @@ export function BuddiesLink({ current, attention }: { current: boolean; attentio
   </a>;
 }
 
-function firstName(name: string) {
-  return name.trim().split(/\s+/)[0];
+function planName(pair: BuddyPair, pairs: BuddyPair[]) {
+  const first = (name: string) => name.trim().split(/\s+/)[0]!;
+  const short = first(pair.name);
+  const ambiguous = pairs.some(other => pair.id !== other.id
+    && (!pair.connection_id || pair.connection_id !== other.connection_id)
+    && first(other.name).toLowerCase() === short.toLowerCase());
+  return ambiguous || pair.name.includes('#') ? pair.name : short;
 }
 
 function Avatar({ name }: { name: string }) {
@@ -55,71 +61,144 @@ const checks = [
   ['missed', 'The morning after I miss a workout'],
   ['upcoming', 'When I have a workout after a miss'],
   ['finished', 'When I finish a workout'],
-  ['names', 'Include the workout name'],
+  ['names', 'Include workout names'],
 ] as const;
 
-/** A request and later updates carry the complete, explicitly reviewed sharing choices. */
+/** Each participant reviews their own settings before reciprocal sharing starts. */
 function Sharing({ buddies, person, close }: {
-  buddies: Buddies; person: BuddyPair | BuddyCandidate; close: () => void;
+  buddies: Buddies; person: BuddyPair | { name: string; code: string }; close: () => void;
 }) {
-  const invite = !('settings' in person);
-  const [settings, setSettings] = useState(invite ? DEFAULT_BUDDY_SETTINGS : person.settings);
-  const name = firstName(person.name);
+  const edit = 'settings' in person && person.status === 'active';
+  const [settings, setSettings] = useState(edit ? person.settings : DEFAULT_BUDDY_SETTINGS);
+  const name = person.name;
   const busy = buddies.status !== 'ready';
   async function send() {
-    const ok = await buddies.act(invite
-      ? { action: 'request', buddy_id: person.id, settings }
+    const ok = await buddies.act('code' in person
+      ? { action: 'connect', code: person.code, settings }
+      : person.status === 'pending' ? { action: 'confirm', pair_id: person.id, settings }
       : { action: 'settings', pair_id: person.id, expected: person.settings, settings });
     if (ok) close();
   }
   return <div className="buddy-stack">
-    <h3>{invite ? 'Ask ' + person.name + ' to be your buddy?' : 'When should ' + name + ' hear from you?'}</h3>
-    <p className="buddy-note">{invite ? 'If they accept, ' : ''}{name} can see your planned workout status and weekly count.
-    </p>
+    <h3>{'code' in person ? 'Ask ' + person.name + ' to be your buddy?' : 'What should ' + name + ' hear from you?'}</h3>
+    <p className="buddy-note">{!edit && 'Once you both agree, '}{name} can see your planned workout status and weekly count.</p>
     <fieldset disabled={busy} className="buddy-options">
       <legend className="visually-hidden">Updates for {name}</legend>
       {checks.map(([key, label]) => <label key={key}>
         <input type="checkbox" checked={settings[key]} onChange={e => setSettings({ ...settings, [key]: e.target.checked })} />
-        {invite && key === 'names' ? 'Include workout names' : label}
+        {label}
       </label>)}
-      <label>Alert time
+      {(settings.missed || settings.upcoming) && <label>Alert time
         <select aria-label="Alert time" value={settings.hour} onChange={e => setSettings({ ...settings, hour: Number(e.target.value) })}>
           {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{checkInTime(hour)}</option>)}
         </select>
         <span className="buddy-note">Your local time</span>
-      </label>
+      </label>}
     </fieldset>
-    <p className="buddy-note">{settings.names ? 'Workout names and status' : 'Workout status only'}.
-      {' '}{name} also gets an update if you finish after a push that day.</p>
+    <p className="buddy-note">When health workout sharing is on in Settings, imports from Apple Health and Health Connect
+      count toward completion. Your buddy sees only the completion status from these imports.</p>
+    <p className="buddy-note">{name} also gets an update if you finish after a push that day.</p>
     <div className="buddy-row">
-      <button type="button" className="primary" disabled={busy} onClick={send}>{invite ? 'Send request' : 'Save sharing'}</button>
+      <button type="button" className="primary" disabled={busy} onClick={send}>
+        {edit ? 'Save sharing' : 'code' in person ? 'Send request' : 'Accept request'}
+      </button>
       <button type="button" className="buddy-link" onClick={close}>Cancel</button>
     </div>
   </div>;
 }
 
-function Invite({ buddies, close }: { buddies: Buddies; close: () => void }) {
-  const [id, choose] = useState<string>();
+function MyCode({ buddies, room }: { buddies: Buddies; room: boolean }) {
+  const invite = buddies.data!.invite;
+  const [copy, setCopy] = useState<'copied' | 'failed'>();
+  const [expired, setExpired] = useState(() => !!invite && invite.expires_at <= Date.now());
+  useEffect(() => {
+    if (!invite) return;
+    const timeout = window.setTimeout(() => setExpired(true), Math.max(0, invite.expires_at - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [invite]);
+  const busy = buddies.status !== 'ready';
+  const disclosure = <p className="buddy-note">Anyone with the code can see your name and send a request.
+    {' '}Workout updates start when you both agree.</p>;
+  if (!invite || expired) return room ? <div className="buddy-stack">
+    <h3>Share a private code</h3>
+    <p className="buddy-note">{expired && 'Your code expired. '}Send a friend a one-use code valid for 24 hours.</p>
+    {disclosure}
+    <button className="ghost" type="button" disabled={busy} onClick={() => buddies.act({ action: 'invite' })}>Create code</button>
+  </div> : null;
+  const formatted = invite.code.match(/.{4}/g)!.join('-');
+  async function copyCode() {
+    try { await navigator.clipboard.writeText(formatted); setCopy('copied'); }
+    catch { setCopy('failed'); }
+  }
+  return <div className="buddy-stack">
+    <h3>Your buddy code</h3>
+    {disclosure}
+    {room && <>
+      <code className="buddy-code">{formatted}</code>
+      <p className="buddy-note">Share privately with one person. Expires {new Date(invite.expires_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
+    </>}
+    <div className="buddy-row">
+      {room && <button type="button" className="ghost" disabled={busy} onClick={copyCode}>Copy code</button>}
+      <button type="button" className="buddy-link" disabled={busy}
+        onClick={() => buddies.act({ action: 'revoke_invite', invite_id: invite.id })}>Revoke code</button>
+    </div>
+    {copy && <p role="status" className="buddy-note">{copy === 'copied' ? 'Copied.' : 'Select the code above to copy it.'}</p>}
+  </div>;
+}
+
+function Invite({ buddies, close, room }: { buddies: Buddies; close: () => void; room: boolean }) {
+  const [input, setInput] = useState('');
+  const [review, setReview] = useState<{ name: string; code: string }>();
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string>();
+  const preview = useRef<AbortController | null>(null);
   const picker = useRef<HTMLElement>(null);
+  useEffect(() => () => preview.current?.abort(), []);
   useEffect(() => {
     const heading = picker.current?.querySelector('h3');
     if (!heading) return;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: 'nearest' });
-  }, [id]);
-  const candidates = buddies.data!.candidates;
-  const person = candidates.find(candidate => candidate.id === id);
+  }, [review]);
+  async function check() {
+    const code = normalizedBuddyCode(input);
+    if (!code) { setError('Enter all 16 characters of the buddy code.'); return; }
+    preview.current?.abort();
+    const request = new AbortController();
+    preview.current = request;
+    setChecking(true);
+    setError(undefined);
+    try {
+      const name = await buddies.preview(code, request.signal);
+      if (!request.signal.aborted) setReview({ code, name });
+    } catch (failure) {
+      if (!request.signal.aborted) setError(failure instanceof ApiError && [400, 404].includes(failure.status)
+        ? 'That code is unavailable. Ask for a new one.' : 'Couldn’t check the buddy code. Try again.');
+    } finally {
+      if (!request.signal.aborted) setChecking(false);
+    }
+  }
   return <section ref={picker} className="buddy-pane buddy-stack">
-    {person ? <Sharing key={person.id} buddies={buddies} person={person} close={close} /> : <>
-      <h3>Choose a group member</h3>
-      {candidates.length === 0 && <p className="buddy-note">No eligible group members right now. You can ask someone from a private group you share.</p>}
-      {candidates.map(candidate => <div key={candidate.id} className="buddy-row buddy-lined">
-        <Avatar name={candidate.name} />
-        <div className="buddy-grow"><strong>{candidate.name}</strong><p className="buddy-note">{candidate.groups.join(' · ')}</p></div>
-        <button type="button" className="ghost" onClick={() => choose(candidate.id)} aria-label={'Choose ' + candidate.name}>Choose</button>
-      </div>)}
-      <button type="button" className="buddy-link" onClick={close}>Cancel</button>
+    {review && room ? <Sharing buddies={buddies} person={review} close={close} /> : <>
+      <div className="buddy-invite">
+        <MyCode buddies={buddies} room={room} key={buddies.data!.invite?.id ?? 'none'} />
+        {room && <form className="buddy-stack" onSubmit={event => { event.preventDefault(); void check(); }}>
+          <h3><label htmlFor="buddy-code">Enter a buddy code</label></h3>
+          <input id="buddy-code" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+            placeholder="XXXX-XXXX-XXXX-XXXX" value={input} onChange={event => {
+              preview.current?.abort();
+              setChecking(false);
+              setError(undefined);
+              setInput(event.target.value);
+            }} />
+          <button type="submit" disabled={buddies.status !== 'ready' || checking || !input.trim()}>
+            {checking ? 'Checking…' : 'Review buddy'}
+          </button>
+          {error && <p role="alert" className="buddy-note">{error}</p>}
+        </form>}
+      </div>
+      <button type="button" className="buddy-link" onClick={close}>Close</button>
     </>}
   </section>;
 }
@@ -127,27 +206,38 @@ function Invite({ buddies, close }: { buddies: Buddies; close: () => void }) {
 type PairProps = { buddies: Buddies; pair: BuddyPair };
 
 function Pending({ buddies, pair }: PairProps) {
+  const [review, setReview] = useState(false);
   const incoming = pair.role === 'buddy';
   const disabled = buddies.status !== 'ready';
-  return <article className="buddy-pane buddy-row">
-    <Avatar name={pair.name} />
-    <div className="buddy-grow">
-      <h3>{pair.name}{incoming ? ' asked you to be their buddy' : ''}</h3>
-      <p className="buddy-note">{incoming
-        ? 'If you accept, you’ll see their workout status' + (pair.settings.names ? ' and workout names.' : '.')
-        : 'Request pending · ' + (pair.settings.names ? 'Workout names and status' : 'Workout status only') + ' after acceptance'}</p>
+  return <article className="buddy-pane buddy-stack">
+    <div className="buddy-row">
+      <Avatar name={pair.name} />
+      <div className="buddy-grow">
+        <h3>{pair.name}{incoming && (pair.connection_id ? ' wants to be buddies' : ' asked for your support')}</h3>
+        {pair.connection_id && <p className="buddy-note">Request #{pair.connection_id.slice(0, 6).toUpperCase()}</p>}
+        <p className="buddy-note">{!incoming ? 'Waiting for a response. Your workout updates stay private until they accept.'
+          : pair.connection_id ? 'Review what you’ll share before you accept.'
+          : 'You’ll see their workout updates. Your own workouts stay private.'}</p>
+      </div>
+      {incoming ? <>
+        {pair.connection_id
+          ? <button type="button" className="ghost" disabled={disabled} aria-expanded={review}
+            onClick={() => setReview(!review)}>Review</button>
+          : <button type="button" className="primary" disabled={disabled}
+            onClick={() => buddies.act({ action: 'accept', pair_id: pair.id })}>Accept</button>}
+        <button type="button" className="ghost" disabled={disabled} onClick={() => buddies.act({ action: 'decline', pair_id: pair.id })}>Decline</button>
+      </> : <button type="button" className="buddy-link" disabled={disabled} onClick={() => buddies.act({ action: 'cancel', pair_id: pair.id })}>Cancel request</button>}
     </div>
-    {incoming ? <>
-      <button type="button" className="primary" disabled={disabled} onClick={() => buddies.act({ action: 'accept', pair_id: pair.id })}>Accept</button>
-      <button type="button" className="ghost" disabled={disabled} onClick={() => buddies.act({ action: 'decline', pair_id: pair.id })}>Decline</button>
-    </> : <button type="button" className="buddy-link" disabled={disabled} onClick={() => buddies.act({ action: 'cancel', pair_id: pair.id })}>Cancel request</button>}
+    {review && incoming && pair.connection_id && <div className="buddy-lined">
+      <Sharing buddies={buddies} person={pair} close={() => setReview(false)} />
+    </div>}
   </article>;
 }
 
 function EndPair({ buddies, pair }: PairProps) {
   const [confirm, setConfirm] = useState(false);
   return confirm ? <div className="buddy-row">
-    <span className="buddy-grow">{pair.role === 'member' ? 'Stop sharing your workout updates with ' : 'Stop supporting '}{pair.name}?</span>
+    <span className="buddy-grow">{pair.connection_id ? 'Stop sharing workout updates in both directions with ' : pair.role === 'member' ? 'Stop sharing your workout updates with ' : 'Stop supporting '}{pair.name}?</span>
     <button type="button" className="ghost danger" disabled={buddies.status !== 'ready'}
       onClick={() => buddies.act({ action: 'end', pair_id: pair.id })}>Confirm end</button>
     <button type="button" className="buddy-link" onClick={() => setConfirm(false)}>Cancel</button>
@@ -176,22 +266,27 @@ function Replies({ buddies, pair }: PairProps) {
   </div>;
 }
 
-function MyBuddy({ buddies, pair }: PairProps) {
-  const [sharing, setSharing] = useState(false);
-  return <article className="buddy-pane buddy-stack">
+function BuddyCard({ buddies, sharing, supporting }: { buddies: Buddies; sharing?: BuddyPair; supporting?: BuddyPair }) {
+  const [editing, setEditing] = useState(false);
+  const pair = sharing ?? supporting!;
+  const asked = supporting && wantsPush(supporting);
+  return <article className={'buddy-stack buddy-pane' + (asked && !editing ? ' buddy-hero' : '')}>
     <div className="buddy-row">
       <Avatar name={pair.name} />
-      <div className="buddy-grow"><h3>{pair.name}</h3>
-        <p className="buddy-note">{pair.settings.names ? 'Workout names and status' : 'Workout status only'}</p>
+      <div className="buddy-grow">
+        <h3>{pair.name}{asked && ' asked for a push.'}</h3>
+        <p className="buddy-note">{sharing && supporting ? 'You support each other'
+          : sharing ? 'Supports you' : 'You support ' + pair.name}</p>
       </div>
-      <button type="button" className="buddy-link" aria-expanded={sharing} onClick={() => setSharing(!sharing)}>Sharing</button>
+      {sharing && <button type="button" className="buddy-link" aria-expanded={editing} onClick={() => setEditing(!editing)}>Sharing</button>}
     </div>
-    {sharing && <div className="buddy-lined">
-      <Sharing key={JSON.stringify(pair.settings)} person={pair} buddies={buddies} close={() => setSharing(false)} />
+    {editing && sharing && <div className="buddy-lined">
+      <Sharing key={JSON.stringify(sharing.settings)} person={sharing} buddies={buddies} close={() => setEditing(false)} />
     </div>}
-    <Replies buddies={buddies} pair={pair} />
+    {sharing && <Replies buddies={buddies} pair={sharing} />}
+    {supporting && <Support buddies={buddies} pair={supporting} />}
     <div className="buddy-row buddy-lined">
-      <a href="#plan" className="buddy-link">Today’s workout <span aria-hidden="true">→</span></a>
+      {sharing && <a href="#plan" className="buddy-link">Today’s workout <span aria-hidden="true">→</span></a>}
       <EndPair buddies={buddies} pair={pair} />
     </div>
   </article>;
@@ -234,54 +329,42 @@ function Support({ buddies, pair }: PairProps) {
     {BUDDY_NUDGES.map(message => <button key={message} className="ghost" type="button" disabled={buddies.status !== 'ready'}
       onClick={() => buddies.act({ action: 'nudge', pair_id: pair.id, day: calendar.date, message })}>{message}</button>)}
   </div>;
-  return <article className={'buddy-stack buddy-pane' + (asked ? ' buddy-hero' : '')}>
-    <div className="buddy-row">
-      <Avatar name={pair.name} />
-      <h3 className="buddy-grow">{pair.name}{asked && ' asked for a push.'}</h3>
-    </div>
+  return <>
     <div>
       <p>{todayLabel(pair)}</p>
       {calendar.planned > 0 && <p className="buddy-note">This week · {calendar.done} of {calendar.planned} planned {calendar.planned === 1 ? 'day' : 'days'} completed</p>}
     </div>
     {last && !(asked && last.kind === 'ask') && <p className="buddy-note">{last.name} {updateText(last)} · {whenText(last.created_at)}</p>}
-    {!sent ? buttons : sent < 3 ? <details>
+    {!sent || asked ? buttons : sent < 3 ? <details>
       <summary>{sent} of 3 pushes sent today · Send another</summary>{buttons}
     </details> : <p className="buddy-note">You’ve sent all three pushes for today.</p>}
-    <EndPair buddies={buddies} pair={pair} />
-  </article>;
+  </>;
 }
 
 function BuddyList({ buddies, ask }: { buddies: Buddies; ask: boolean }) {
-  const [invite, setInvite] = useState(ask);
-  const { pairs, updates } = buddies.data!;
-  const mine = pairs.filter(pair => pair.role === 'member');
-  const incoming = pairs.filter(pair => pair.role === 'buddy' && pair.status === 'pending');
-  const supporting = pairs.filter(pair => pair.role === 'buddy' && pair.status === 'active')
-    .sort((a, b) => Number(wantsPush(b)) - Number(wantsPush(a)));
+  const [adding, setAdding] = useState(ask);
+  const data = buddies.data!;
+  const { pairs, updates } = data;
+  const room = hasRoomForBuddy(data);
+  const canInvite = data.invite !== undefined && (room || !!data.invite);
+  const requests = pairs.filter(pair => pair.status === 'pending');
+  const contacts = buddyContacts(data);
   return <>
-    {incoming.length > 0 && <section className="buddy-stack">
+    {requests.length > 0 && <section className="buddy-stack">
       <h2>Requests</h2>
-      {incoming.map(pair => <Pending key={pair.id} buddies={buddies} pair={pair} />)}
-    </section>}
-    {supporting.length > 0 && <section className="buddy-stack">
-      <h2>People you support</h2>
-      {supporting.map(pair => <Support key={pair.id} buddies={buddies} pair={pair} />)}
+      {requests.map(pair => <Pending key={pair.id} buddies={buddies} pair={pair} />)}
     </section>}
     <section className="buddy-stack">
       <div className="buddy-row">
-        <h2 className="buddy-grow">Your buddies</h2>
-        {mine.length < 3 && <button type="button" className="ghost" aria-expanded={invite}
-          onClick={() => setInvite(!invite)}>Ask a buddy</button>}
+        <h2 className="buddy-grow">{pairs.length ? 'Your buddies' : 'Keep each other going'}</h2>
+        {canInvite && <button type="button" className="ghost" aria-expanded={adding}
+          onClick={() => setAdding(!adding)}>{data.invite ? 'View buddy code' : 'Add a buddy'}</button>}
       </div>
-      {invite && mine.length < 3 && <Invite buddies={buddies} close={() => setInvite(false)} />}
-      {!mine.length && !invite && <div className="buddy-pane">
-        <h3>Want a little encouragement?</h3>
-        <p>Ask up to three people from your groups to check in when you miss a planned workout. You can also ask for a push from today’s plan.</p>
-      </div>}
-      {mine.map(pair => pair.status === 'pending'
-        ? <Pending key={pair.id} buddies={buddies} pair={pair} />
-        : <MyBuddy key={pair.id} buddies={buddies} pair={pair} />)}
-      <p className="buddy-note">Only planned workout status, weekly counts and optional workout names are shared with your buddies.
+      {!pairs.length && <p>Pair up privately with a friend. Check in after a missed workout or ask for encouragement from Plan.</p>}
+      {!room && <p className="buddy-note">You can have up to three buddies, including pending requests.</p>}
+      {adding && canInvite && <Invite key={pairs.length} buddies={buddies} room={room} close={() => setAdding(false)} />}
+      {contacts.map(contact => <BuddyCard {...contact} key={contact.id} buddies={buddies} />)}
+      <p className="buddy-note">You each choose what to share.{!adding && ' Workout updates begin when you both agree.'}
         {' '}Routes, heart rate, weights and load stay private.</p>
     </section>
     {updates.length > 0 && <section className="buddy-stack">
@@ -314,7 +397,8 @@ export function BuddiesPage({ buddies, ask = false }: { buddies: Buddies; ask?: 
 /** Keep the calendar quiet when nobody is paired or a deployment lacks Buddies. */
 export function BuddiesToday({ buddies, today, scheduled }: { buddies: Buddies; today: string; scheduled?: boolean }) {
   const { data, status } = buddies;
-  if (scheduled && status === 'ready' && data?.candidates.length && !data.pairs.some(pair => pair.role === 'member')) {
+  if (scheduled && status === 'ready' && data?.invite !== undefined && hasRoomForBuddy(data)
+      && !data.pairs.some(pair => pair.role === 'member' || pair.status === 'pending')) {
     return <a className="buddy-link" href="#buddies/ask">Ask a buddy <span aria-hidden="true">→</span></a>;
   }
   const mine = data?.pairs.filter(pair => pair.role === 'member' && pair.status === 'active' && pair.calendar?.date === today
@@ -324,7 +408,7 @@ export function BuddiesToday({ buddies, today, scheduled }: { buddies: Buddies; 
   return <section className="buddies-today buddy-stack" aria-label="Your buddies">
     <BuddyStatus buddies={buddies} />
     {mine?.map(pair => {
-      const name = firstName(pair.name);
+      const name = planName(pair, data!.pairs);
       return <div className="buddy-stack" key={pair.id}>
         {pair.calendar?.today.status === 'planned' && <>
           {pair.asked_today ? <strong>You asked {name} for a push.</strong>

@@ -67,8 +67,8 @@ private struct WelcomeStep: View {
                                  text: "Runs, lifts, sports and separate timed core on one plan.")
                 OnboardingBullet(icon: "dumbbell.fill", title: "Train and record",
                                  text: "Follow work and rest timers, log sets and record runs.")
-                OnboardingBullet(icon: "person.2.fill", title: "Your crew",
-                                 text: "Share progress with family and friends in a private group.")
+                OnboardingBullet(icon: "person.2.fill", title: "Accountability buddies",
+                                 text: "Pair up privately with a friend and check in on each other.")
             }
             .padding(.vertical, 8)
 

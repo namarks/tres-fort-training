@@ -1,7 +1,7 @@
 import Foundation
 
-// Matches src/buddies.ts. A pair is directional. A reciprocal agreement
-// has its own ID, settings and calendar.
+// Matches src/buddies.ts. A mutual connection has two directional rows
+// with independent sharing settings and calendars.
 struct BuddySettings: Decodable, Equatable {
     var missed = true
     var upcoming = true
@@ -14,6 +14,28 @@ struct BuddyCandidate: Decodable, Identifiable, Equatable {
     let id: String
     let name: String
     let groups: [String]
+}
+
+struct BuddyInvite: Decodable, Identifiable, Equatable {
+    let id: String
+    let code: String
+    let expiresAt: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id, code
+        case expiresAt = "expires_at"
+    }
+
+    var formattedCode: String {
+        stride(from: 0, to: code.count, by: 4)
+            .map { String(code.dropFirst($0).prefix(4)) }.joined(separator: "-")
+    }
+
+    static func normalized(_ input: String) -> String? {
+        let code = input.filter { !$0.isWhitespace && $0 != "-" }
+        guard code.count == 16, code.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return code.uppercased()
+    }
 }
 
 struct BuddyDay: Decodable, Equatable {
@@ -52,11 +74,14 @@ struct BuddyPair: Decodable, Equatable, Identifiable {
     let calendar: BuddyCalendar?
     let askedToday: Bool
     let nudgesToday: Int
+    /// Shared by both directions of a code connection. Legacy pairs have none.
+    var connectionID: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, role, status, name, settings, calendar
         case askedToday = "asked_today"
         case nudgesToday = "nudges_today"
+        case connectionID = "connection_id"
     }
 
     func canReply(to update: BuddyUpdate) -> Bool {
@@ -107,11 +132,16 @@ struct BuddyState: Decodable, Equatable {
     let candidates: [BuddyCandidate]
     let pairs: [BuddyPair]
     let updates: [BuddyUpdate]
+    var invite: BuddyInvite? = nil
 
     static let empty = BuddyState(candidates: [], pairs: [], updates: [])
 }
 
 enum BuddyAction: Equatable {
+    case invite
+    case revokeInvite(inviteID: String)
+    case connect(code: String, settings: BuddySettings)
+    case confirm(pairID: String, settings: BuddySettings)
     case request(buddyID: String, settings: BuddySettings)
     case accept(pairID: String)
     case decline(pairID: String)

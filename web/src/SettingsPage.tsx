@@ -169,13 +169,15 @@ export function ConnectionRows({ status, onSignedOut, detailed = false, onLeavin
         </details>}>
         <a className="ghost small button-link" href={APP_STORE_URL} target="_blank" rel="noopener noreferrer">Get the iPhone app</a>
       </ConnectionRow>
-      {detailed && me.kind === 'ready' && (
+      {detailed && me.kind === 'ready' && <>
         <label className="check settings-switch">
-          <input type="checkbox" checked={!!me.value.health?.sharing_in_group} disabled={working !== null}
+          <input type="checkbox" aria-describedby="health-sharing-help" checked={!!me.value.health?.sharing_in_group} disabled={working !== null}
             onChange={(event) => run('health', () => connectionWrites.setHealthSharing(event.target.checked, accountId), 'That setting didn’t save. Try again.')} />
           Share my Apple Health and Health Connect workouts with my groups
         </label>
-      )}
+        <p className="muted" id="health-sharing-help">When this is on, Apple Health and Health Connect imports also
+          count toward workout completion for Buddies. Your buddies see only the completion status from these imports.</p>
+      </>}
       {problem && <p className="problem" role="alert">{problem}</p>}
     </div>
   );

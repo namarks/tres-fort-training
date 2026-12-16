@@ -34,35 +34,49 @@ final class BuddyJourneyTests: XCTestCase {
 
     func testAcceptAndEncourageEvenWithNotificationsDenied() {
         let app = launch("buddy-support", permission: "denied")
-        app.tabBars.buttons["Group"].tap()
-        let accept = app.buttons["buddies.accept.\(pair)"]
-        reveal(accept, in: app)
+        app.tabBars.buttons["Buddies"].tap()
+        let review = app.buttons["buddies.review.\(pair)"]
+        reveal(review, in: app)
         XCTAssertFalse(app.buttons["buddies.nudge.\(pair).0"].exists)
         capture("buddy-request")
+        review.tap()
+        let accept = app.buttons["buddies.confirm"]
+        reveal(accept, in: app)
+        capture("buddy-review")
         accept.tap()
         let send = app.buttons["buddies.nudge.\(pair).0"]
         reveal(send, in: app)
         capture("buddy-support")
         send.tap()
         XCTAssertTrue(app.buttons["Sent 1 of 3 today · Send another"].waitForExistence(timeout: UITestWait.screen))
-        app.buttons["buddies.open"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["buddy.notifications.settings"]
-            .waitForExistence(timeout: UITestWait.screen))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "buddies.person.\(pair)").count, 1)
+        reveal(app.descendants(matching: .any)["buddy.notifications.settings"].firstMatch, in: app)
         capture("buddy-settings")
     }
 
-    func testAskingBackAndCancellingLeavesTheIncomingRequestIntact() {
-        let app = launch("buddy-support", permission: "granted")
-        app.tabBars.buttons["Group"].tap()
-        let open = app.buttons["buddies.open"]
-        reveal(open, in: app)
-        open.tap()
+    func testPrivateCodeInvitationPreviewAndCancellation() {
+        let app = launch("buddy-invite", permission: "granted")
+        app.tabBars.buttons["Buddies"].tap()
+        XCTAssertFalse(app.tabBars.buttons["Group"].exists)
         let invite = app.buttons["buddies.invite"]
         reveal(invite, in: app)
+        capture("buddy-empty")
         invite.tap()
-        let candidate = app.buttons["buddies.choose.synthetic-ui-user"]
-        reveal(candidate, in: app)
-        candidate.tap()
+        let create = app.buttons["buddies.createCode"]
+        reveal(create, in: app)
+        create.tap()
+        let revoke = app.buttons["buddies.revokeCode"]
+        reveal(revoke, in: app)
+        capture("buddy-code")
+        revoke.tap()
+        XCTAssertTrue(create.waitForExistence(timeout: UITestWait.screen))
+        let code = app.textFields["buddies.code"]
+        reveal(code, in: app)
+        code.tap()
+        code.typeText("1234-5678-90AB-CDEF")
+        let preview = app.buttons["buddies.preview"]
+        reveal(preview, in: app)
+        preview.tap()
         let send = app.buttons["buddies.sendRequest"]
         reveal(send, in: app)
         capture("buddy-invite")
@@ -71,7 +85,7 @@ final class BuddyJourneyTests: XCTestCase {
         reveal(cancel, in: app)
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: UITestWait.screen))
-        XCTAssertTrue(app.buttons["buddies.accept.\(pair)"].exists)
+        XCTAssertTrue(invite.waitForExistence(timeout: UITestWait.screen))
     }
 
     func testColdLaunchNotificationReplyReachesToday() {
@@ -94,10 +108,7 @@ final class BuddyJourneyTests: XCTestCase {
         reveal(ask, in: app)
         ask.tap()
         XCTAssertTrue(ask.waitForNonExistence(timeout: UITestWait.screen))
-        app.tabBars.buttons["Group"].tap()
-        let open = app.buttons["buddies.open"]
-        reveal(open, in: app)
-        open.tap()
+        app.tabBars.buttons["Buddies"].tap()
         let sharing = app.buttons["buddies.sharing.\(pair)"]
         reveal(sharing, in: app)
         sharing.tap()

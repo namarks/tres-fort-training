@@ -17,7 +17,8 @@ enum UIFixtureScenario: String, CaseIterable {
     case appStore = "app-store"
     case groupSafety = "group-safety"
     case buddyMember = "buddy-member", buddySupport = "buddy-support"
-    var isBuddy: Bool { self == .buddyMember || self == .buddySupport }
+    case buddyInvite = "buddy-invite"
+    var isBuddy: Bool { self == .buddyMember || self == .buddySupport || self == .buddyInvite }
     case coachApproval = "coach-approval"
     case timedNavigation = "timed-navigation", timedPreviewCompletion = "timed-preview-completion"
     var isTimerNavigation: Bool { self == .timedNavigation || self == .timedPreviewCompletion }
@@ -606,11 +607,6 @@ private struct UIFixtureServer {
             members.append(["group_id": "synthetic-group", "user_id": safetyPeerID,
                 "display_name": "Sample member", "effective_display_name": "Sample member", "joined_at": 2])
         }
-        if scenario.isBuddy {
-            members.append(["group_id": "synthetic-group", "joined_at": 2,
-                "user_id": scenario == .buddySupport ? "synthetic-ui-user" : "synthetic-peer",
-                "display_name": "Sam", "effective_display_name": "Sam"])
-        }
         return ["id": "synthetic-group", "name": "Synthetic Crew", "created_by": "synthetic-owner", "created_at": 1, "members": members]
     }
     var planRestored = false
@@ -621,7 +617,7 @@ private struct UIFixtureServer {
 
     init(scenario: UIFixtureScenario) {
         self.scenario = scenario
-        if scenario == .groupSafety || scenario.isBuddy { joined = true }
+        if scenario == .groupSafety { joined = true }
         coachConnected = [.activationOwner, .activationCoach, .activationInvite].contains(scenario)
         if ![.signIn, .empty, .loadFailure, .serverFailure, .cachedEmpty, .cachedPlan, .onboarding, .activationManual].contains(scenario) {
             plan = makePlan()
@@ -906,6 +902,9 @@ private struct UIFixtureServer {
         switch (method, path) {
         case ("GET", "/api/buddies"):
             response = buddyFixture.state(for: scenario)
+        case ("POST", "/api/buddies/preview") where scenario == .buddyInvite:
+            guard body["code"] as? String == BuddyFixture.friendCode else { return (404, Data()) }
+            response = ["name": "Sam"]
         case ("POST", "/api/buddies") where scenario.isBuddy:
             guard buddyFixture.apply(body, for: scenario) else { return (409, Data()) }
             response = ["ok": true]

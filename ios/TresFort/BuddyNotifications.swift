@@ -29,7 +29,7 @@ struct BuddyNotification: Identifiable {
         }
     }
 
-    enum Destination { case today, group }
+    enum Destination { case today, buddies }
     let id = UUID()
     let reference: String
     let category: Category
@@ -70,6 +70,7 @@ struct BuddyNotification: Identifiable {
         switch category {
         case .encourage:
             guard [.ask, .missed, .upcoming, .missedUpcoming].contains(update.kind),
+                  update.kind != .ask || (pair.askedToday && pair.calendar?.today.status == .planned),
                   pair.role == .buddy, pair.calendar?.date == update.day, pair.nudgesToday < 3,
                   let nudge = BuddyNudge(rawValue: message) else { return nil }
             return .nudge(pairID: pair.id, day: update.day, message: nudge)
@@ -89,11 +90,11 @@ struct BuddyNotification: Identifiable {
         buddies.notificationFeedback = nil
         guard refreshed else {
             buddies.notificationFeedback = "Couldn’t check this update. Nothing was sent."
-            return .group
+            return .buddies
         }
         guard let update = buddies.state.updates.first(where: { Self.reference(for: $0.id) == reference }) else {
             buddies.notificationFeedback = "This buddy update is no longer available."
-            return .group
+            return .buddies
         }
         let pair = buddies.state.pairs.first { $0.id == update.pairID }
         // Today shows just the newest unanswered message per person.
@@ -101,15 +102,15 @@ struct BuddyNotification: Identifiable {
         let visibleOnToday = pair.flatMap { person in
             buddies.state.updates.first(where: person.canReply)
         }
-        let destination: Destination = visibleOnToday?.id == update.id ? .today : .group
+        let destination: Destination = visibleOnToday?.id == update.id ? .today : .buddies
         guard let message else { return destination }
         guard let pair, let action = action(for: update, pair: pair) else {
             buddies.notificationFeedback = "This update no longer accepts that response."
-            return .group
+            return .buddies
         }
         guard buddies.canSend else {
             buddies.notificationFeedback = "Finish your other buddy action first. Nothing new was sent."
-            return .group
+            return .buddies
         }
         let sent = await buddies.send(action, id: receipt(for: userID))
         guard buddies.hasCurrentSession, buddies.userID == userID, !Task.isCancelled else { return nil }
@@ -117,7 +118,7 @@ struct BuddyNotification: Identifiable {
             // Opening the destination can immediately trigger another GET.
             // Keep a definitive rejection visible across that refresh.
             if !buddies.canRetry { buddies.notificationFeedback = buddies.error }
-            return .group
+            return .buddies
         }
         buddies.notice = nil
         buddies.notificationFeedback = "Sent “\(message)”."

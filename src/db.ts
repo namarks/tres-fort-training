@@ -1443,6 +1443,7 @@ export async function deleteUserAccount(
 
   // Explicit cleanup also covers the owner's retained tombstone account.
   statements.push(
+    db.prepare('DELETE FROM buddy_invites WHERE owner_id=?1').bind(userId),
     db.prepare('DELETE FROM buddy_pairs WHERE member_id=?1 OR buddy_id=?1').bind(userId),
     db.prepare('DELETE FROM route_record_participation WHERE user_id=?1').bind(userId),
     db.prepare('DELETE FROM route_record_groups WHERE shared_by=?1').bind(userId),
@@ -2912,7 +2913,7 @@ export async function exportUserData(
     db.prepare('SELECT * FROM planned_classes WHERE user_id=?1 ORDER BY date,start_time,id').bind(userId),
     // Include only the caller's decisions and outgoing messages. Never
     // export a counterpart's contact details, schedule or notification log.
-    db.prepare(`SELECT id, CASE WHEN member_id=?1 THEN 'member' ELSE 'buddy' END AS role,
+    db.prepare(`SELECT id, connection_id, CASE WHEN member_id=?1 THEN 'member' ELSE 'buddy' END AS role,
       status, created_at, accepted_at, updated_at,
       CASE WHEN member_id=?1 THEN missed END AS missed, CASE WHEN member_id=?1 THEN upcoming END AS upcoming,
       CASE WHEN member_id=?1 THEN finished END AS finished, CASE WHEN member_id=?1 THEN names END AS names,
@@ -10689,7 +10690,7 @@ export {
   PLANNED_CLASS_LIMITS,
 } from './services/plannedClasses';
 export type { PlannedClassRow, CalendarClassSync, CalendarClassInput } from './services/plannedClasses';
-export { readBuddies, writeBuddy } from './services/buddies';
+export { previewBuddyInvite, readBuddies, writeBuddy } from './services/buddies';
 export { deliverBuddyUpdates, runBuddyCron } from './services/buddyNotifications';
 export {
   countPushTokens,

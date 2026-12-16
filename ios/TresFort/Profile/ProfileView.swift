@@ -24,8 +24,7 @@ private struct AccountExportDocument: FileDocument {
 
 /// Profile — one place to manage your setup: account, the AI coach
 /// connection, integrations and preferences. It opens as a sheet from the
-/// avatar on every tab's bar (`ProfileButton`). Groups live on the Group
-/// tab. Server connection state
+/// avatar on every tab's bar (`ProfileButton`). Server connection state
 /// comes from GET /api/me; Apple Health reflects the device's local opt-ins.
 struct ProfileView: View {
     @ObservedObject var groupModel: GroupModel
@@ -105,8 +104,11 @@ struct ProfileView: View {
                 } else {
                 coachSection
                 integrationsSection
-                // Joining, creating and switching groups live on the Group tab.
                 Section {
+                    NavigationLink("Shared activity") {
+                        GroupTabView(groupModel: groupModel, auth: auth)
+                    }
+                    .accessibilityIdentifier("profile.sharedActivity")
                     NavigationLink("Group safety") { GroupSafetyView(model: groupModel) }
                 }
                 }
@@ -166,7 +168,7 @@ struct ProfileView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently deletes your training plan, workout history, connected-service credentials, AI connection tokens, and group memberships. Groups with other members will continue under another member. This cannot be undone.")
+            Text("This permanently deletes your training plan, workout history, connected-service credentials, AI connection tokens, buddy connections, and group memberships. Groups with other members will continue under another member. This cannot be undone.")
         }
         .alert("Account wasn’t deleted", isPresented: $showDeletionError) {
             Button("OK", role: .cancel) {}
@@ -213,7 +215,7 @@ struct ProfileView: View {
             accountExportDocument = nil
         }
         .task {
-            // Loads groups if Profile is opened before the Group tab;
+            // Load groups for the shared activity and safety screens.
             // load() also refreshes `me`. Otherwise just refresh the snapshot.
             if groupModel.groups.isEmpty {
                 await groupModel.load()

@@ -8,7 +8,6 @@ struct GroupDetailView: View {
     let group: GroupSummary
     @ObservedObject var groupModel: GroupModel
     @ObservedObject var auth: AuthModel
-    @EnvironmentObject private var buddies: BuddyModel
 
     @State private var showActivity = false
     @State private var selectedItem: FeedItem?
@@ -21,7 +20,6 @@ struct GroupDetailView: View {
     /// from here would merge with GroupTabView's app-settings gear and
     /// show two identical icons — confusing UX, beta-feedback #39.
     @Binding var showGroupSettings: Bool
-    @Binding var showBuddies: Bool
 
     var body: some View {
         // Single vertical scroll view (mirrors TodayView / HistoryView).
@@ -38,7 +36,6 @@ struct GroupDetailView: View {
             Theme.background
             ScrollView {
                 VStack(spacing: 14) {
-                    BuddyGroupSection(showBuddies: $showBuddies)
                     // The member strip is FIXED top content (a handful of
                     // member rows). Keep it in an EAGER VStack — inside the
                     // LazyVStack its height was estimated lazily at the top
@@ -56,7 +53,6 @@ struct GroupDetailView: View {
             }
             .refreshable {
                 await groupModel.refreshGroup(groupID: group.id)
-                await buddies.refresh()
             }
             .overlay(alignment: .bottomTrailing) { logActivityButton }
         }

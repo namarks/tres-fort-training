@@ -151,7 +151,7 @@ type View =
  * overview, `#analysis/load` training load, `#analysis/event` its Event page and
  * `#analysis/methodology[/<section>]` its Methodology page, `#diagnostics`
  * the owner's Diagnostics page, `#members` the owner's Members page,
- * `#buddies` accountability buddies, `#buddies/ask` the group picker, `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
+ * `#buddies` accountability buddies, `#buddies/ask` private buddy codes, `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
  * (a provider's return query after it is ignored), `#block/start` program
  * setup; anything else the Plan page. */
 export function viewFromHash(hash: string): View {

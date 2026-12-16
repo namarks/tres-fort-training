@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// One in-memory projection for Today, Group and notification actions.
+/// One in-memory projection for Today, Buddies and notification actions.
 /// Never persist another member's calendar or replay messages in the background.
 @MainActor
 final class BuddyModel: ObservableObject {
@@ -11,6 +11,8 @@ final class BuddyModel: ObservableObject {
     @Published private(set) var isSaving = false
     @Published private(set) var isStale = true
     @Published private(set) var refreshFailed = false
+    @Published private(set) var isPreviewing = false
+    @Published private(set) var previewError: String?
     @Published var error: String?
     @Published var notice: String?
     @Published var notificationFeedback: String?
@@ -19,6 +21,7 @@ final class BuddyModel: ObservableObject {
     private let isCurrent: @MainActor () -> Bool
     private var jwt: String?
     private var generation: UInt64 = 0
+    private var previewGeneration: UInt64 = 0
     private var read: Task<Bool, Never>?
     private var needsFreshRead = false
     private var pending: (action: BuddyAction, id: String)?
@@ -54,6 +57,7 @@ final class BuddyModel: ObservableObject {
     /// Group safety changes can revoke visibility while a request is in flight.
     func invalidate() {
         generation &+= 1
+        clearPreview()
         read?.cancel()
         read = nil
         pending = nil
@@ -65,6 +69,39 @@ final class BuddyModel: ObservableObject {
         error = nil
         notice = nil
         notificationFeedback = nil
+    }
+
+    func clearPreview() {
+        previewGeneration &+= 1
+        isPreviewing = false
+        previewError = nil
+    }
+
+    /// Only a complete code is eligible. The display name belongs to the
+    /// review screen and must not be cached or applied after changing codes.
+    func preview(code input: String) async -> String? {
+        clearPreview()
+        guard hasCurrentSession, let jwt, !Task.isCancelled else { return nil }
+        guard let code = BuddyInvite.normalized(input) else {
+            previewError = "Enter all 16 characters of the buddy code."
+            return nil
+        }
+        let ticket = previewGeneration
+        isPreviewing = true
+        defer { if previewGeneration == ticket { isPreviewing = false } }
+        do {
+            let name = try await api.previewBuddy(code: code, jwt: jwt)
+            guard previewGeneration == ticket, hasCurrentSession, !Task.isCancelled else { return nil }
+            return name
+        } catch {
+            guard previewGeneration == ticket, hasCurrentSession, !Task.isCancelled else { return nil }
+            switch (error as? APIError)?.httpStatus {
+            case 400, 404: previewError = "That code is unavailable. Ask for a new one."
+            case 429: previewError = "Too many attempts. Try again later."
+            default: previewError = "Couldn’t check the buddy code. Try again."
+            }
+            return nil
+        }
     }
 
     @discardableResult
@@ -170,8 +207,10 @@ final class BuddyModel: ObservableObject {
 private extension BuddyAction {
     var confirmation: String {
         switch self {
-        case .request: "Request sent."
-        case .accept: "Request accepted."
+        case .invite: "Buddy code created."
+        case .revokeInvite: "Buddy code revoked."
+        case .request, .connect: "Request sent."
+        case .accept, .confirm: "Request accepted."
         case .decline: "Request declined."
         case .cancel: "Request canceled."
         case .end: "Pairing ended."
@@ -190,10 +229,14 @@ private extension BuddyAction {
         case "not_planned": return "There’s no longer a workout planned for today."
         case "buddy_limit": return "You can have up to three buddies, including pending requests."
         case "daily_limit":
-            if case .request = self { return "Wait 24 hours between requests to the same person." }
-            return "You’ve reached today’s limit. Try again tomorrow."
+            switch self {
+            case .request, .connect: return "Wait 24 hours between requests to the same person."
+            default: return "You’ve reached today’s limit. Try again tomorrow."
+            }
         case "conflict": return "This pairing or message has changed. Review the latest update."
-        case "unavailable": return "That person or request is no longer available."
+        case "unavailable":
+            if case .connect = self { return "That code is unavailable. Ask for a new one." }
+            return "That person or request is no longer available."
         default: return "That change wasn’t accepted. Check your buddies before trying again."
         }
     }

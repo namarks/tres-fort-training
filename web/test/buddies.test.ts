@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BUDDY_SETTINGS, type BuddyAction, type BuddyPair, type BuddyState, type BuddyUpdate } from '../../src/buddies';
 import { hashFor, viewFromHash } from '../src/App';
 import { BuddiesLink, BuddiesPage, BuddiesToday } from '../src/Buddies';
-import { AccountChangedError, fetchBuddies, fetchState, saveBuddyAction } from '../src/api';
-import { attentionCount, canReply, type Buddies } from '../src/useBuddies';
+import { AccountChangedError, fetchBuddies, fetchState, previewBuddy, saveBuddyAction } from '../src/api';
+import { attentionCount, buddyContacts, canReply, hasRoomForBuddy, normalizedBuddyCode, type Buddies } from '../src/useBuddies';
 
 const today = '2026-12-14';
 const mine: BuddyPair = {
@@ -23,11 +23,11 @@ const nudge: BuddyUpdate = {
   id: 'nudge', pair_id: mine.id, name: mine.name, day: today, created_at: new Date(2026, 11, 14, 8).getTime(),
   kind: 'nudge', message: 'You got this', reply: null,
 };
-const empty: BuddyState = { pairs: [], candidates: [], updates: [] };
+const empty: BuddyState = { pairs: [], candidates: [], updates: [], invite: null };
 
 function model(pairs: BuddyPair[], updates: BuddyUpdate[] = []): Buddies {
   const data = { ...empty, pairs, updates };
-  return { data, status: 'ready', attention: attentionCount(data), act: vi.fn(), refresh: vi.fn(), retry: vi.fn() };
+  return { data, status: 'ready', attention: attentionCount(data), preview: vi.fn(), act: vi.fn(), refresh: vi.fn(), retry: vi.fn() };
 }
 function page(buddies: Buddies) {
   return renderToStaticMarkup(createElement(BuddiesPage, { buddies }));
@@ -43,7 +43,7 @@ describe('Accountability in the signed-in web app', () => {
     const pending: BuddyPair = { ...supporting, id: 'request', status: 'pending', calendar: null };
     const buddies = model([
       pending, { ...pending, id: 'out', role: 'member' }, mine, supporting,
-      { ...supporting, id: 'done', nudges_today: 1 },
+      { ...supporting, id: 'done', asked_today: false, nudges_today: 1 },
     ], [nudge, { ...nudge, reply: 'On it' }, { ...nudge, day: '2026-12-12' }, { ...nudge, pair_id: 'ended' }]);
     expect(buddies.attention).toBe(3);
     const html = renderToStaticMarkup(createElement(BuddiesLink, { current: true, attention: buddies.attention }));
@@ -53,18 +53,88 @@ describe('Accountability in the signed-in web app', () => {
     expect(renderToStaticMarkup(createElement(BuddiesLink, { current: false, attention: 0 }))).not.toContain('buddy-count');
   });
 
-  it('opens the group picker from a scheduled day only when a buddy can be invited', () => {
+  it('surfaces a new push request even after earlier nudges, up to the daily limit', () => {
+    const waiting = model([{ ...supporting, nudges_today: 2 }]);
+    expect(waiting.attention).toBe(1);
+    expect(page(waiting)).toContain('asked for a push');
+    expect(page(waiting)).toContain('You got this');
+    expect(page(waiting)).not.toContain('Send another');
+    const full = model([{ ...supporting, nudges_today: 3 }]);
+    expect(full.attention).toBe(0);
+    expect(page(full)).not.toContain('asked for a push');
+  });
+
+  it('offers codes without shared groups and never projects candidate or group names', () => {
     const candidates = [{ id: 'one', name: 'Taylor Fisher', groups: ['Gym'] }];
     const buddy = { ...model([]), data: { ...empty, candidates } };
     const render = (buddies: Buddies) => renderToStaticMarkup(createElement(BuddiesToday, { buddies, today, scheduled: true }));
     expect(render(buddy)).toContain('href="#buddies/ask"');
     expect(plan(buddy)).toBe('');
-    expect(render(model([]))).toBe('');
+    expect(render(model([]))).toContain('href="#buddies/ask"');
+    expect(render({ ...buddy, data: { ...empty, invite: undefined } })).toBe('');
     expect(render({ ...buddy, data: { ...empty, pairs: [{ ...mine, status: 'pending' }], candidates } })).toBe('');
     expect(hashFor(viewFromHash('#buddies/ask'))).toBe('#buddies/ask');
     const html = renderToStaticMarkup(createElement(BuddiesPage, { buddies: buddy, ask: true }));
-    expect(html).toContain('Choose Taylor Fisher');
-    expect(html).toContain('Gym');
+    expect(html).toContain('Create code');
+    expect(html).toContain('Enter a buddy code');
+    expect(html).toContain('Anyone with the code can see your name and send a request.');
+    expect(html).toContain('Workout updates start when you both agree.');
+    expect(html).not.toMatch(/Taylor Fisher|Gym|group member/);
+  });
+
+  it('normalizes only complete codes and shows the member’s own code only on request', () => {
+    const code = 'ABCD0123456789EF';
+    expect(normalizedBuddyCode('  abcd-0123 4567-89ef\n')).toBe(code);
+    for (const invalid of ['0001', 'GBCD0123456789EF', 'ＡBCD0123456789EF', code + '0', 'ABCD/0123456789EF']) {
+      expect(normalizedBuddyCode(invalid)).toBeNull();
+    }
+    const invite = { id: 'private', code, expires_at: Date.now() + 86_400_000 };
+    const buddies = { ...model([]), data: { ...empty, invite } };
+    expect(page(buddies)).not.toMatch(/ABCD|Revoke code/);
+    const html = renderToStaticMarkup(createElement(BuddiesPage, { buddies, ask: true }));
+    expect(html).toContain('ABCD-0123-4567-89EF');
+    expect(html).toContain('Anyone with the code can see your name and send a request.');
+    expect(html).toContain('Workout updates start when you both agree.');
+    expect(html).toContain('Copy code');
+    expect(html).toContain('Revoke code');
+    invite.expires_at = Date.now() - 1;
+    const expired = renderToStaticMarkup(createElement(BuddiesPage, { buddies, ask: true }));
+    expect(expired).not.toContain('ABCD');
+    expect(expired).toContain('Create code');
+  });
+
+  it('shows one mutual card with both actions without joining unrelated one-way agreements', () => {
+    const sharing = { ...mine, connection_id: 'mutual' };
+    const support = { ...supporting, name: mine.name, connection_id: 'mutual' };
+    const html = page(model([support, sharing], [nudge]));
+    expect(html.match(/<article/g)).toHaveLength(1);
+    expect(html.match(/End pairing/g)).toHaveLength(1);
+    for (const value of ['You support each other', 'Sharing', 'On it', 'Want company?']) expect(html).toContain(value);
+    const legacy = { ...supporting, name: mine.name };
+    expect(buddyContacts({ ...empty, pairs: [mine, legacy] })).toHaveLength(2);
+    expect(hasRoomForBuddy({ ...empty, pairs: [support, sharing, mine] })).toBe(true);
+  });
+
+  it('reserves both sides of a private request and requires reviewing sharing before acceptance', () => {
+    const incoming: BuddyPair = { ...supporting, connection_id: 'abcdef12-3456-4000-8000-000000000001', status: 'pending', calendar: null };
+    const buddies = model([incoming, mine, { ...mine, id: 'second' }]);
+    expect(hasRoomForBuddy(buddies.data!)).toBe(false);
+    const html = page(buddies);
+    expect(html).toContain('>Review<');
+    expect(html).toContain('Request #ABCDEF');
+    expect(page(model([{ ...incoming, role: 'member' }]))).toContain('Request #ABCDEF');
+    expect(html).not.toContain(incoming.connection_id);
+    expect(html).toContain('Decline');
+    expect(html).not.toMatch(/>Accept|Add a buddy/);
+  });
+
+  it('uses full names in Plan for ambiguous first names and numbered member labels', () => {
+    const html = plan(model([mine, { ...mine, id: 'second', name: 'Sam Parker' }]));
+    expect(html).toContain('Ask Sam Rivera for a push');
+    expect(html).toContain('Ask Sam Parker for a push');
+    expect(plan(model([{ ...mine, name: 'Member #A2B3C4' }]))).toContain('Ask Member #A2B3C4 for a push');
+    expect(plan(model([{ ...mine, connection_id: 'shared' },
+      { ...supporting, name: mine.name, connection_id: 'shared' }]))).toContain('Ask Sam for a push');
   });
 
   it('separates incoming and outgoing requests, and limits invitations to three including pending', () => {
@@ -73,10 +143,10 @@ describe('Accountability in the signed-in web app', () => {
     expect(html).toContain('Accept');
     expect(html).toContain('Decline');
     expect(html).toContain('Cancel request');
-    expect(html).toContain('Ask a buddy');
+    expect(html).toContain('Add a buddy');
     expect(html).not.toContain('Today’s workout');
     expect(html).not.toContain('You got this');
-    expect(page(model([mine, { ...pending, id: 'two' }, { ...pending, id: 'three' }]))).not.toContain('Ask a buddy');
+    expect(page(model([mine, { ...pending, id: 'two' }, { ...pending, id: 'three' }]))).not.toContain('Add a buddy');
     expect(plan(model([pending]))).toBe('');
   });
 
@@ -114,7 +184,7 @@ describe('Accountability in the signed-in web app', () => {
     const unavailable: Buddies = { ...model([]), data: null, status: 'unavailable' };
     expect(plan(unavailable)).toBe('');
     expect(page(unavailable)).toContain('isn’t available');
-    expect(page(model([]))).toContain('Ask a buddy');
+    expect(page(model([]))).toContain('Add a buddy');
     const ack = page({ ...unavailable, status: 'error', notice: { kind: 'done', text: 'Push sent.' } });
     expect(ack).toContain('Push sent.');
     expect(ack).toContain('Refresh buddies');
@@ -128,6 +198,23 @@ describe('Accountability in the signed-in web app', () => {
 describe('Buddy transport', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
   const action: BuddyAction = { id: 'intent', action: 'ask', pair_id: 'pair', day: today };
+
+  it('posts private codes only in the request body, requires the reviewed account and returns only a name', async () => {
+    const code = 'ABCD0123456789EF';
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ name: 'Alex', unrelated: 'hidden' }))
+      .mockResolvedValueOnce(Response.json({ error: 'account_changed' }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal('fetch', fetcher);
+    const controller = new AbortController();
+    await expect(previewBuddy('account', code, controller.signal)).resolves.toBe('Alex');
+    expect(fetcher).toHaveBeenCalledWith('/api/buddies/preview', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ code }), signal: controller.signal,
+      headers: expect.objectContaining({ 'x-tresfort-account': 'account' }),
+    }));
+    await expect(previewBuddy('account', code)).rejects.toBeInstanceOf(AccountChangedError);
+    await expect(previewBuddy('account', code)).rejects.toThrow('unreadable_buddy_preview');
+  });
 
   it('scopes reads and writes to the account, and sends a browser zone only to Buddies', async () => {
     const fetcher = vi.fn()
@@ -151,12 +238,14 @@ describe('Buddy transport', () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json({ error: 'account_changed' }, { status: 409 }))
       .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ ...empty, invite: { id: 'bad', code: 'invalid', expires_at: 123 } }))
       .mockResolvedValueOnce(new Response('<html />'));
     vi.stubGlobal('fetch', fetcher);
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
       .mockReturnValueOnce({} as Intl.ResolvedDateTimeFormatOptions);
     await expect(fetchBuddies('old-account')).rejects.toBeInstanceOf(AccountChangedError);
     expect(fetcher.mock.calls[0]![1].headers).not.toHaveProperty('x-device-tz');
+    await expect(fetchBuddies('me')).rejects.toThrow('unreadable_buddies');
     await expect(fetchBuddies('me')).rejects.toThrow('unreadable_buddies');
     await expect(saveBuddyAction('me', action)).rejects.toThrow('unconfirmed_buddy_action');
   });

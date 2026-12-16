@@ -72,6 +72,7 @@ const SEGMENT = '[^/]+';
  */
 const WRITE_ROUTES: { method: string; path: RegExp }[] = [
   { method: 'POST', path: /^\/api\/buddies$/ },
+  { method: 'POST', path: /^\/api\/buddies\/preview$/ },
   // Activity → Routes: immutable courses, the member's own history checks,
   // and explicit group publication/participation. Group membership stays blocked.
   { method: 'POST', path: /^\/api\/route-records$/ },
@@ -588,7 +589,7 @@ async function forwardToApi(request: Request, env: GatewayEnv, url: URL, upstrea
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
-  if (url.pathname === '/api/buddies') {
+  if (url.pathname === '/api/buddies' || url.pathname === '/api/buddies/preview') {
     if (!headers.get('x-tresfort-account')) return json({ error: 'account_required' }, 400);
     const zone = request.headers.get('x-device-tz');
     if (zone) headers.set('x-device-tz', zone);

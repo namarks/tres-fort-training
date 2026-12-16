@@ -1,73 +1,37 @@
 import SwiftUI
 
-private extension BuddyState {
-    var requests: [BuddyPair] {
-        pairs.filter { $0.status == .pending && $0.role == .buddy }
-    }
+/// Only the explicit shared ID joins two directions. Earlier agreements
+/// remain independent, even when two people have the same display name.
+struct BuddyContact: Identifiable {
+    let id: String
+    let name: String
+    let sharing: BuddyPair?
+    let supporting: BuddyPair?
 
-    var supporting: [BuddyPair] {
-        pairs.filter { $0.status == .active && $0.role == .buddy }
-            .sorted { $0.wantsPush && !$1.wantsPush }
+    var wantsPush: Bool {
+        guard let supporting else { return false }
+        return supporting.askedToday && supporting.nudgesToday < 3
     }
-
-    var mine: [BuddyPair] { pairs.filter { $0.role == .member } }
 }
 
-private extension BuddyPair {
-    var wantsPush: Bool { askedToday && nudgesToday == 0 }
-}
-
-/// A single check-in above the group feed. Pairings span every group and
-/// remain available even if the last group is gone.
-struct BuddyGroupSection: View {
-    @EnvironmentObject private var buddies: BuddyModel
-    @Binding var showBuddies: Bool
-
-    var body: some View {
-        let state = buddies.state
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                showBuddies = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "person.2.fill").foregroundStyle(Theme.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Buddies").font(.headline).foregroundStyle(Theme.text)
-                        Text(subtitle)
-                            .font(.footnote).foregroundStyle(Theme.muted)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold)).foregroundStyle(Theme.accent)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+extension BuddyState {
+    var contacts: [BuddyContact] {
+        let active = pairs.filter { $0.status == .active }
+        return Dictionary(grouping: active) { $0.connectionID ?? $0.id }
+            .compactMap { id, rows -> BuddyContact? in
+                guard let first = rows.first else { return nil }
+                return BuddyContact(id: id, name: first.name,
+                                    sharing: rows.first { $0.role == .member },
+                                    supporting: rows.first { $0.role == .buddy })
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("buddies.open")
-
-            if buddies.error != nil || buddies.isSaving || buddies.notice != nil {
-                BuddyActionStatus()
+            .sorted {
+                if $0.wantsPush != $1.wantsPush { return $0.wantsPush }
+                return $0.name == $1.name ? $0.id < $1.id : $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
-            if let request = state.requests.first {
-                BuddyRequest(pair: request)
-            } else if let pair = state.supporting.first {
-                BuddySupport(pair: pair, showsManagement: false).id(pair.id)
-            }
-            if !state.pairs.isEmpty { BuddyPermissionView() }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .todayCardShell()
-        .readableColumn()
     }
 
-    private var subtitle: String {
-        let state = buddies.state
-        if buddies.isStale { return "Check requests and updates" }
-        if !state.requests.isEmpty { return "Private requests · View all" }
-        if !state.supporting.isEmpty { return "Private check-ins · View all" }
-        if !state.mine.isEmpty { return "Private check-ins · Manage sharing" }
-        return "Ask a group member for one-on-one support"
+    var hasRoomForBuddy: Bool {
+        pairs.filter { $0.role == .member || ($0.connectionID != nil && $0.status == .pending) }.count < 3
     }
 }
 
@@ -77,59 +41,48 @@ struct BuddyListView: View {
 
     var body: some View {
         let state = buddies.state
+        let requests = state.pairs.filter { $0.status == .pending }
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 BuddyNotificationFeedback()
                 BuddyActionStatus()
-                if !state.requests.isEmpty {
-                    section("Requests") {
-                        ForEach(state.requests) { pair in
-                            BuddyRequest(pair: pair).buddyCard()
-                        }
-                    }
-                }
-                if !state.pairs.isEmpty { BuddyPermissionView() }
-                if !state.supporting.isEmpty {
-                    section("People you support") {
-                        ForEach(state.supporting) { pair in
-                            BuddySupport(pair: pair).buddyCard()
-                        }
-                    }
-                }
                 if !buddies.isStale {
-                    section("Your buddies") {
-                        ForEach(state.mine) { pair in
-                            mine(pair).buddyCard()
+                    if !requests.isEmpty {
+                        TodaySectionLabel(text: "REQUESTS").accessibilityAddTraits(.isHeader)
+                        ForEach(requests) { pair in
+                            BuddyRequest(pair: pair) { editor = .review(pair) }.buddyCard()
                         }
-                        if state.mine.count < 3 {
-                            if state.mine.isEmpty {
-                                Text("Choose up to three people from your groups to check in if you miss a planned workout. You can also ask them for a push on Today.")
-                                    .font(.subheadline).foregroundStyle(Theme.muted)
-                            }
-                            Button {
-                                editor = .invite
-                            } label: {
-                                Label("Ask a buddy", systemImage: "person.badge.plus")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(!buddies.canSend)
-                            .accessibilityIdentifier("buddies.invite")
+                    }
+                    ForEach(state.contacts) { person in
+                            BuddyCard(person: person) { editor = .edit($0) }
+                            .buddyCard()
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("buddies.person.\(person.id)")
+                    }
+                    if state.pairs.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Image(systemName: "person.2.fill").font(.title).foregroundStyle(Theme.accent)
+                                .accessibilityHidden(true)
+                            Text("Keep each other going").font(.title2.bold()).foregroundStyle(Theme.text)
+                            Text("Pair up privately with a friend. You can check in after a missed workout or ask for a push on Today.")
+                                .font(.body).foregroundStyle(Theme.text)
+                            addButton.buttonStyle(WorkoutPrimaryButtonStyle()).padding(.top, 4)
+                        }
+                        .heroCard()
+                        Text("You each choose what to share. Workout updates start when you both agree.")
+                            .font(.subheadline).foregroundStyle(Theme.muted)
+                    } else {
+                        if state.hasRoomForBuddy || state.invite != nil {
+                            addButton.buttonStyle(.bordered).controlSize(.large)
                         } else {
                             Text("You can have up to three buddies, including pending requests.")
                                 .font(.footnote).foregroundStyle(Theme.muted)
                         }
+                        BuddyPermissionView()
                     }
-                }
-                if !state.updates.isEmpty {
-                    section("Recent updates") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(state.updates) { update in
-                                if update.id != state.updates.first?.id { Divider() }
-                                BuddyUpdateLine(update: update)
-                            }
-                        }
-                        .buddyCard()
+                    let past = state.updates.filter { $0.kind == .declined || $0.kind == .ended }
+                    if !past.isEmpty {
+                        BuddyHistory(updates: past, title: "Past connections")
                     }
                 }
             }
@@ -139,131 +92,155 @@ struct BuddyListView: View {
         .background(Theme.background)
         .navigationTitle("Buddies")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await buddies.refresh() }
-                } label: {
-                    Label("Refresh buddies", systemImage: "arrow.clockwise")
-                }
-                .disabled(buddies.isLoading || buddies.isSaving || buddies.canRetry)
-                .accessibilityIdentifier("buddies.refresh")
-            }
-        }
         .sheet(item: $editor) { item in
             BuddySharingView(editor: item)
         }
         .refreshable { await buddies.refresh() }
-        .task { await buddies.refresh() }
     }
 
-    private func section<Content: View>(_ heading: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TodaySectionLabel(text: heading.uppercased()).accessibilityAddTraits(.isHeader)
-            content()
+    private var addButton: some View {
+        let hasCode = buddies.state.invite != nil
+        return Button {
+            editor = .invite
+        } label: {
+            Label(hasCode ? "View buddy code" : "Add a buddy",
+                  systemImage: hasCode ? "ticket" : "person.badge.plus")
+                .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func mine(_ pair: BuddyPair) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            BuddyPerson(name: pair.name, detail: pair.status == .pending ? "Request pending" :
-                (pair.settings.names ? "Workout status and names" : "Workout status only"))
-            if pair.status == .pending {
-                Button("Cancel request") {
-                    Task { await buddies.send(.cancel(pairID: pair.id)) }
-                }
-                .frame(minHeight: 44)
-                .disabled(!buddies.canSend)
-                .accessibilityIdentifier("buddies.cancel.\(pair.id)")
-            } else {
-                BuddyReplies(pair: pair)
-                HStack(spacing: 16) {
-                    Button("Sharing") { editor = .edit(pair) }
-                        .frame(minHeight: 44)
-                        .disabled(!buddies.canSend)
-                        .accessibilityLabel("Sharing with \(pair.name)")
-                        .accessibilityIdentifier("buddies.sharing.\(pair.id)")
-                    Spacer(minLength: 0)
-                    BuddyEndButton(pair: pair)
-                }
-            }
-        }
+        .disabled(!buddies.canSend)
+        .accessibilityIdentifier("buddies.invite")
     }
 }
 
 private struct BuddyRequest: View {
     @EnvironmentObject private var buddies: BuddyModel
     let pair: BuddyPair
+    let review: () -> Void
 
     var body: some View {
+        let mutual = pair.connectionID != nil
         VStack(alignment: .leading, spacing: 8) {
-            BuddyPerson(name: pair.name, detail: "Asked you to be their buddy")
-            Text(pair.settings.names
-                 ? "You’ll see their planned workout status, weekly count and workout names."
-                 : "You’ll see their planned workout status and weekly count.")
-                .font(.subheadline).foregroundStyle(Theme.muted)
-            HStack(spacing: 8) {
-                Button {
-                    Task { await buddies.pairFromScreen(.accept(pairID: pair.id)) }
-                } label: {
-                    Text("Accept").frame(maxWidth: .infinity, minHeight: 44)
+            if pair.role == .member {
+                BuddyPerson(name: pair.name, detail: "Waiting for a response")
+                if let connection = pair.connectionID {
+                    Text("Request #\(connection.prefix(6).uppercased())")
+                        .font(.footnote).foregroundStyle(Theme.muted)
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityLabel("Accept \(pair.name)’s request")
-                .accessibilityIdentifier("buddies.accept.\(pair.id)")
-                Button {
-                    Task { await buddies.send(.decline(pairID: pair.id)) }
-                } label: {
-                    Text("Decline").frame(maxWidth: .infinity, minHeight: 44)
+                Button("Cancel request") {
+                    Task { await buddies.send(.cancel(pairID: pair.id)) }
                 }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Decline \(pair.name)’s request")
-                .accessibilityIdentifier("buddies.decline.\(pair.id)")
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("buddies.cancel.\(pair.id)")
+            } else {
+                BuddyPerson(name: pair.name, detail: mutual ? "Wants to be buddies" : "Asked for your support")
+                if let connection = pair.connectionID {
+                    Text("Request #\(connection.prefix(6).uppercased()) · Review what you’ll share before you accept.")
+                        .font(.subheadline).foregroundStyle(Theme.muted)
+                } else {
+                    Text("You’ll see their planned workout status and weekly count. Accepting shares none of your training.")
+                        .font(.subheadline).foregroundStyle(Theme.muted)
+                }
+                HStack(spacing: 8) {
+                    Button {
+                        if mutual {
+                            review()
+                        } else {
+                            Task { await buddies.pairFromScreen(.accept(pairID: pair.id)) }
+                        }
+                    } label: {
+                        Text(mutual ? "Review" : "Accept").frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel(mutual ? "Review \(pair.name)’s request" : "Accept \(pair.name)’s request")
+                    .accessibilityIdentifier(mutual ? "buddies.review.\(pair.id)" : "buddies.accept.\(pair.id)")
+                    Button {
+                        Task { await buddies.send(.decline(pairID: pair.id)) }
+                    } label: {
+                        Text("Decline").frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Decline \(pair.name)’s request")
+                    .accessibilityIdentifier("buddies.decline.\(pair.id)")
+                }
             }
-            .disabled(!buddies.canSend)
         }
+        .disabled(!buddies.canSend)
+    }
+}
+
+private struct BuddyCard: View {
+    @EnvironmentObject private var buddies: BuddyModel
+    let person: BuddyContact
+    let edit: (BuddyPair) -> Void
+
+    var body: some View {
+        let updates = buddies.state.updates.filter { $0.pairID == person.sharing?.id || $0.pairID == person.supporting?.id }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                BuddyPerson(name: person.name, detail: subtitle)
+                Spacer(minLength: 0)
+                if let pair = person.sharing {
+                    Button("Sharing") { edit(pair) }
+                        .frame(minHeight: 44)
+                        .disabled(!buddies.canSend)
+                        .accessibilityLabel("Sharing with \(person.name)")
+                        .accessibilityIdentifier("buddies.sharing.\(pair.id)")
+                }
+            }
+            if let pair = person.sharing {
+                BuddyReplies(pair: pair)
+            }
+            if let pair = person.supporting {
+                BuddySupport(pair: pair, last: updates.first { $0.pairID == pair.id })
+                if person.sharing == nil { BuddyEndButton(pair: pair) }
+            }
+            if !updates.isEmpty {
+                BuddyHistory(updates: updates, title: "Recent updates")
+            }
+        }
+    }
+
+    private var subtitle: String {
+        if person.wantsPush { return "Asked for a push" }
+        if person.sharing == nil { return "You support them" }
+        if person.supporting == nil { return "Supports you" }
+        return "You support each other"
     }
 }
 
 private struct BuddySupport: View {
     @EnvironmentObject private var buddies: BuddyModel
     let pair: BuddyPair
-    var showsManagement = true
+    let last: BuddyUpdate?
     @State private var showMore = false
 
     var body: some View {
         if let calendar = pair.calendar {
-            VStack(alignment: .leading, spacing: 12) {
-                BuddyPerson(name: pair.name, detail: pair.wantsPush ? "Asked for a push" : "You’re their buddy")
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(today).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
-                    if calendar.planned > 0 {
-                        Text("\(calendar.done) of \(calendar.planned) planned \(calendar.planned == 1 ? "day" : "days") done this week")
-                            .font(.footnote).foregroundStyle(Theme.muted)
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(today).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                if calendar.planned > 0 {
+                    Text("\(calendar.done) of \(calendar.planned) planned \(calendar.planned == 1 ? "day" : "days") done this week")
+                        .font(.footnote).foregroundStyle(Theme.muted)
                 }
-                if let last = buddies.state.updates.first(where: { $0.pairID == pair.id }),
-                   !(pair.wantsPush && last.kind == .ask) {
-                    BuddyUpdateLine(update: last)
-                }
-                if pair.nudgesToday < 3 {
-                    if pair.nudgesToday == 0 || showMore {
-                        BuddyMessageButtons(messages: BuddyNudge.allCases, recipient: pair.name,
-                                            identifier: "buddies.nudge.\(pair.id)") { message in
-                            showMore = false
-                            Task {
-                                await buddies.send(.nudge(pairID: pair.id, day: calendar.date, message: message))
-                            }
+            }
+            if let last, last.kind != .ask {
+                BuddyUpdateLine(update: last)
+            }
+            if pair.nudgesToday < 3 {
+                if pair.askedToday || pair.nudgesToday == 0 || showMore {
+                    BuddyMessageButtons(messages: BuddyNudge.allCases, recipient: pair.name,
+                                        identifier: "buddies.nudge.\(pair.id)") { message in
+                        showMore = false
+                        Task {
+                            await buddies.send(.nudge(pairID: pair.id, day: calendar.date, message: message))
                         }
-                    } else {
-                        Button("Sent \(pair.nudgesToday) of 3 today · Send another") { showMore = true }
-                            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                     }
                 } else {
-                    Text("You’ve sent all three pushes for today.").font(.footnote).foregroundStyle(Theme.muted)
+                    Button("Sent \(pair.nudgesToday) of 3 today · Send another") { showMore = true }
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                 }
-                if showsManagement { BuddyEndButton(pair: pair) }
+            } else {
+                Text("You’ve sent all three pushes for today.").font(.footnote).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -279,26 +256,21 @@ private struct BuddySupport: View {
     }
 }
 
-private struct BuddyEndButton: View {
-    @EnvironmentObject private var buddies: BuddyModel
-    let pair: BuddyPair
-    @State private var confirming = false
+private struct BuddyHistory: View {
+    let updates: [BuddyUpdate]
+    let title: String
 
     var body: some View {
-        Button("End pairing") { confirming = true }
-            .frame(minHeight: 44)
-            .disabled(!buddies.canSend)
-            .accessibilityLabel("End pairing with \(pair.name)")
-            .accessibilityIdentifier("buddies.end.\(pair.id)")
-            .confirmationDialog(pair.role == .member
-                ? "Stop sharing your updates with \(pair.name)?"
-                : "Stop supporting \(pair.name)?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("End pairing", role: .destructive) {
-                    Task { await buddies.send(.end(pairID: pair.id)) }
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(updates) { update in
+                    Divider()
+                    BuddyUpdateLine(update: update)
                 }
-                .accessibilityIdentifier("buddies.confirmEnd")
-                Button("Cancel", role: .cancel) {}
             }
+        } label: {
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).frame(minHeight: 44)
+        }
     }
 }
 
@@ -316,7 +288,7 @@ private struct BuddyUpdateLine: View {
 
     private var description: String {
         switch update.kind {
-        case .request: return "asked you to be their buddy."
+        case .request: return "sent you a buddy request."
         case .accepted: return "accepted your request."
         case .declined: return "declined your request."
         case .ended: return "ended your pairing."

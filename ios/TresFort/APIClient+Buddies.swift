@@ -3,12 +3,19 @@ import Foundation
 @MainActor
 protocol BuddyAPI {
     func getBuddies(jwt: String) async throws -> BuddyState
+    func previewBuddy(code: String, jwt: String) async throws -> String
     func sendBuddyAction(_ action: BuddyAction, id: String, jwt: String) async throws
 }
 
 extension APIClient: BuddyAPI {
     func getBuddies(jwt: String) async throws -> BuddyState {
         try await get("api/buddies", jwt: jwt)
+    }
+
+    func previewBuddy(code: String, jwt: String) async throws -> String {
+        struct Preview: Decodable { let name: String }
+        let preview: Preview = try await post("api/buddies/preview", body: ["code": code], jwt: jwt)
+        return preview.name
     }
 
     func sendBuddyAction(_ action: BuddyAction, id: String, jwt: String) async throws {
@@ -29,6 +36,14 @@ extension BuddyAction {
     /// previously reviewed settings so a stale edit cannot re-enable sharing.
     func body(id: String) -> [String: Any] {
         switch self {
+        case .invite:
+            return ["id": id, "action": "invite"]
+        case let .revokeInvite(inviteID):
+            return ["id": id, "action": "revoke_invite", "invite_id": inviteID]
+        case let .connect(code, settings):
+            return ["id": id, "action": "connect", "code": code, "settings": settings.fields]
+        case let .confirm(pairID, settings):
+            return ["id": id, "action": "confirm", "pair_id": pairID, "settings": settings.fields]
         case let .request(buddyID, settings):
             return ["id": id, "action": "request", "buddy_id": buddyID, "settings": settings.fields]
         case let .accept(pairID):

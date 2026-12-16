@@ -8,8 +8,10 @@ final class BuddyModelTests: XCTestCase {
         var snapshot = BuddyState(candidates: [.init(id: "sam", name: "Sam", groups: ["Runners"])],
                                   pairs: [], updates: [])
         var onRead: (() async throws -> Void)?
+        var onPreview: (() async throws -> String)?
         var onWrite: (() async throws -> Void)?
         var reads: [String] = []
+        var previews: [(code: String, bearer: String)] = []
         var writes: [(action: BuddyAction, id: String, bearer: String)] = []
 
         func getBuddies(jwt: String) async throws -> BuddyState {
@@ -17,6 +19,11 @@ final class BuddyModelTests: XCTestCase {
             let result = snapshot
             try await onRead?()
             return result
+        }
+
+        func previewBuddy(code: String, jwt: String) async throws -> String {
+            previews.append((code, jwt))
+            return try await onPreview?() ?? "Sam"
         }
 
         func sendBuddyAction(_ action: BuddyAction, id: String, jwt: String) async throws {
@@ -50,6 +57,8 @@ final class BuddyModelTests: XCTestCase {
         """#
         let state = try JSONDecoder().decode(BuddyState.self, from: Data(json.utf8))
         let pair = try XCTUnwrap(state.pairs.first)
+        XCTAssertNil(state.invite)
+        XCTAssertNil(pair.connectionID)
         XCTAssertEqual(pair.settings, BuddySettings())
         XCTAssertEqual(pair.calendar?.yesterday.status, .silent)
         XCTAssertTrue(pair.askedToday)
@@ -63,6 +72,142 @@ final class BuddyModelTests: XCTestCase {
             let changed = try JSONDecoder().decode(BuddyState.self, from: data)
             XCTAssertFalse(changed.pairs[0].canReply(to: changed.updates[0]))
         }
+    }
+
+    func testMutualConnectionAndPersonalCodeDecodeAlongsideOlderPairs() throws {
+        let json = #"""
+        {"candidates":[],"updates":[],
+         "invite":{"id":"i","code":"ABCD0123456789EF","expires_at":1835479000000},
+         "pairs":[{"id":"a","connection_id":"c","role":"member","status":"active","name":"Sam",
+                   "settings":{"missed":true,"upcoming":true,"finished":false,"names":false,"hour":8},
+                   "calendar":null,"asked_today":false,"nudges_today":0},
+                  {"id":"b","connection_id":"c","role":"buddy","status":"active","name":"Sam",
+                   "settings":{"missed":false,"upcoming":false,"finished":true,"names":true,"hour":9},
+                   "calendar":null,"asked_today":false,"nudges_today":0}]}
+        """#
+        let state = try JSONDecoder().decode(BuddyState.self, from: Data(json.utf8))
+        let invite = try XCTUnwrap(state.invite)
+        XCTAssertEqual(invite.id, "i")
+        XCTAssertEqual(invite.expiresAt, 1_835_479_000_000)
+        XCTAssertEqual(invite.formattedCode, "ABCD-0123-4567-89EF")
+        XCTAssertEqual(BuddyInvite.normalized(invite.formattedCode), invite.code)
+        XCTAssertEqual(state.pairs.compactMap(\.connectionID), ["c", "c"])
+        XCTAssertEqual(state.pairs.map(\.role), [.member, .buddy])
+        XCTAssertEqual(state.pairs.map { $0.settings.names }, [false, true])
+        XCTAssertEqual(state.contacts.map(\.id), ["c"])
+        XCTAssertEqual(state.contacts.first?.sharing, state.pairs[0])
+        XCTAssertEqual(state.contacts.first?.supporting, state.pairs[1])
+        XCTAssertTrue(state.hasRoomForBuddy)
+    }
+
+    func testOnlyDirectConnectionsCombineAndPendingDirectRequestsReserveSpace() {
+        func pair(_ id: String, _ role: BuddyPair.Role, _ connection: String? = nil,
+                  pending: Bool = false) -> BuddyPair {
+            BuddyPair(id: id, role: role, status: pending ? .pending : .active, name: "Sam",
+                      settings: BuddySettings(), calendar: nil, askedToday: false,
+                      nudgesToday: 0, connectionID: connection)
+        }
+        let existing = [
+            pair("old-1", .member), pair("old-2", .buddy),
+            pair("direct-1", .buddy, "both"), pair("direct-2", .member, "both"),
+            pair("old-request", .buddy, pending: true)
+        ]
+        let state = BuddyState(candidates: [], pairs: existing, updates: [])
+        XCTAssertEqual(Set(state.contacts.map(\.id)), ["old-1", "old-2", "both"])
+        XCTAssertNil(state.contacts.first { $0.id == "old-1" }?.supporting)
+        XCTAssertNil(state.contacts.first { $0.id == "old-2" }?.sharing)
+        XCTAssertTrue(state.hasRoomForBuddy)
+        for role in [BuddyPair.Role.member, .buddy] {
+            let pending = pair("new", role, "new", pending: true)
+            let full = BuddyState(candidates: [], pairs: existing + [pending], updates: [])
+            XCTAssertFalse(full.hasRoomForBuddy)
+            XCTAssertEqual(full.contacts.map(\.id), state.contacts.map(\.id))
+        }
+    }
+
+    func testMutualActionsUseSeparateReceiptsAndTheReviewedSharingChoices() {
+        XCTAssertEqual(BuddyAction.invite.body(id: "first") as? [String: String],
+                       ["id": "first", "action": "invite"])
+        XCTAssertEqual(BuddyAction.revokeInvite(inviteID: "old").body(id: "next") as? [String: String],
+                       ["id": "next", "action": "revoke_invite", "invite_id": "old"])
+        let settings = BuddySettings(names: false, hour: 19)
+        let choices = ["missed": true, "upcoming": true, "finished": false, "names": false, "hour": 19] as NSDictionary
+        let connect = BuddyAction.connect(code: "ABCD0123456789EF", settings: settings)
+        XCTAssertEqual(connect.body(id: "request") as NSDictionary, [
+            "id": "request", "action": "connect", "code": "ABCD0123456789EF", "settings": choices
+        ] as NSDictionary)
+        let confirm = BuddyAction.confirm(pairID: "p", settings: settings)
+        XCTAssertEqual(confirm.body(id: "accept") as NSDictionary, [
+            "id": "accept", "action": "confirm", "pair_id": "p", "settings": choices
+        ] as NSDictionary)
+    }
+
+    func testCodePreviewRequiresASessionAndACompleteCodeWithoutWriting() async {
+        let api = FakeAPI()
+        let model = BuddyModel(api: api)
+        _ = await model.preview(code: "ABCD0123456789EF")
+        model.setSession(jwt: "first", userID: "me")
+        for code in ["", "ABCD0123456789E", "ABCD0123456789EG", "ABCD0123456789EF1", "ＡBCD0123456789EF"] {
+            let result = await model.preview(code: code)
+            XCTAssertNil(result)
+            XCTAssertNotNil(model.previewError)
+        }
+        XCTAssertTrue(api.previews.isEmpty)
+        let name = await model.preview(code: " abcd-0123 4567-89ef\n")
+        XCTAssertEqual(name, "Sam")
+        XCTAssertNil(model.previewError)
+        XCTAssertEqual(api.previews.map(\.code), ["ABCD0123456789EF"])
+        XCTAssertEqual(api.previews.map(\.bearer), ["first"])
+        XCTAssertTrue(api.writes.isEmpty)
+    }
+
+    func testChangingCodeOrAccountDiscardsPreviewNameAndFailure() async {
+        let api = FakeAPI()
+        let model = await ready(api)
+        api.onPreview = { [weak model] in
+            model?.clearPreview()
+            return "Previous code"
+        }
+        let discarded = await model.preview(code: "ABCD0123456789EF")
+        XCTAssertNil(discarded)
+        api.onPreview = { [weak model] in
+            model?.setSession(jwt: "other", userID: "other")
+            return "Previous account"
+        }
+        let switched = await model.preview(code: "ABCD0123456789EF")
+        XCTAssertNil(switched)
+        api.onPreview = { [weak model] in
+            model?.invalidate()
+            throw APIError.http(404, "unavailable")
+        }
+        let unavailable = await model.preview(code: "ABCD0123456789EF")
+        XCTAssertNil(unavailable)
+        XCTAssertNil(model.previewError)
+        XCTAssertFalse(model.isPreviewing)
+        XCTAssertTrue(api.writes.isEmpty)
+    }
+
+    func testUnavailablePreviewDoesNotEchoPrivateInputOrRetireValidFeed() async {
+        let api = FakeAPI()
+        let model = await ready(api)
+        api.onPreview = { throw APIError.http(404, "private input ABCD0123456789EF") }
+        let name = await model.preview(code: "ABCD0123456789EF")
+        XCTAssertNil(name)
+        XCTAssertEqual(model.previewError, "That code is unavailable. Ask for a new one.")
+        XCTAssertTrue(model.canSend)
+        XCTAssertEqual(model.state, api.snapshot)
+        XCTAssertFalse(model.canRetry)
+        XCTAssertTrue(api.writes.isEmpty)
+    }
+
+    func testPreviewPostsTheCodeToTheSignedInEndpoint() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [BuddyPreviewProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let api = APIClient(baseURL: URL(string: "https://buddy.test")!, transport: session)
+        let name = try await api.previewBuddy(code: "ABCD0123456789EF", jwt: "fixture")
+        XCTAssertEqual(name, "Sam")
     }
 
     func testWireActionsPreserveExpectedSharingAndOnlySendFixedMessages() {
@@ -217,4 +362,28 @@ final class BuddyModelTests: XCTestCase {
         await model.send(request)
         XCTAssertTrue(api.writes.isEmpty)
     }
+}
+
+private final class BuddyPreviewProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        XCTAssertEqual(request.url?.absoluteString, "https://buddy.test/api/buddies/preview")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
+        let body: Any?
+        if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            body = try? JSONSerialization.jsonObject(with: stream)
+        } else {
+            body = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())
+        }
+        XCTAssertEqual(body as? [String: String], ["code": "ABCD0123456789EF"])
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200,
+            httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"name":"Sam"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

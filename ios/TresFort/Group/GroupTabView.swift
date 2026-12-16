@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Root of the Group tab. Routes on `groupModel.phase`:
+/// Shared activity in Profile and the destination of existing group links.
 ///   * `.loading`    → spinner
 ///   * `.error(msg)` → error state with Retry
 ///   * `.none`       → big "Join with code" / "Create group" CTAs
@@ -9,8 +9,6 @@ import SwiftUI
 struct GroupTabView: View {
     @ObservedObject var groupModel: GroupModel
     @ObservedObject var auth: AuthModel
-    @EnvironmentObject private var buddies: BuddyModel
-    @Binding var showBuddies: Bool
 
     @State private var showCreate = false
     @State private var showJoin = false
@@ -25,18 +23,16 @@ struct GroupTabView: View {
     @State private var showGroupSettings = false
 
     var body: some View {
-        NavigationStack {
+        Group {
             ZStack {
                 Theme.background
                 content
             }
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(isPresented: $showBuddies) { BuddyListView() }
             .toolbar {
                 // The title doubles as the group switcher (see titleSwitcher).
                 ToolbarItem(placement: .principal) { titleSwitcher }
-                ToolbarItem(placement: .topBarTrailing) { ProfileButton() }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
                             showJoin = true
@@ -48,9 +44,7 @@ struct GroupTabView: View {
                         } label: {
                             Label("Create group", systemImage: "plus.circle")
                         }
-                        // Per-group settings (invite / rename / leave) for the
-                        // ACTIVE group. App-level settings live in Profile,
-                        // behind the avatar, so there's no gear here.
+                        // Invite, rename or leave this particular feed.
                         if case .ready = groupModel.phase,
                            groupModel.selectedGroup != nil {
                             Divider()
@@ -76,7 +70,7 @@ struct GroupTabView: View {
                 LogActivitySheet(groupModel: groupModel)
             }
             .task {
-                // Opening the tab keeps what's showing and refreshes it in
+                // Opening the feed keeps what's showing and refreshes it in
                 // place; safety and name changes still start from nothing.
                 await groupModel.load(revalidate: true)
             }
@@ -133,39 +127,22 @@ struct GroupTabView: View {
         case .loading:
             ProgressView().tint(Theme.accent)
         case .error(let msg):
-            withoutGroup { errorState(msg) }
+            errorState(msg)
         case .none:
-            withoutGroup { emptyState }
+            emptyState
         case .ready:
             if let g = groupModel.selectedGroup {
                 GroupDetailView(
                     group: g,
                     groupModel: groupModel,
                     auth: auth,
-                    showGroupSettings: $showGroupSettings,
-                    showBuddies: $showBuddies)
+                    showGroupSettings: $showGroupSettings)
             } else {
                 // Ready with no selection only happens while groups are being
                 // reloaded: a safety or name change drops the cached list
                 // before `load()` runs. Show loading, not the "no group" CTAs.
                 ProgressView().tint(Theme.accent)
             }
-        }
-    }
-
-    // An accepted pairing continues after the last shared group is gone.
-    private func withoutGroup<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                BuddyGroupSection(showBuddies: $showBuddies)
-                content()
-            }
-            .readableColumn()
-            .padding(16)
-        }
-        .refreshable {
-            await groupModel.load(revalidate: true)
-            await buddies.refresh()
         }
     }
 
@@ -177,7 +154,7 @@ struct GroupTabView: View {
             Text("No group yet")
                 .font(.title3.weight(.bold))
                 .foregroundStyle(Theme.text)
-            Text("Join a friends-and-family group, or start one.\nCheer each other on.")
+            Text("Share a workout feed with friends and family. Your buddy check-ins stay private.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -198,7 +175,7 @@ struct GroupTabView: View {
             }
             .padding(.top, 4)
         }
-        .padding(.vertical, 24)
+        .padding(32)
     }
 
     private func errorState(_ msg: String) -> some View {

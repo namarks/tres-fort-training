@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addDays } from '../../src/calendarProjection';
-import type { BuddyAction, BuddyPair, BuddyState, BuddyUpdate } from '../../src/buddies';
-import { ApiError, SignedOutError, fetchBuddies, saveBuddyAction, type StateResponse } from './api';
+import { isBuddyInviteCode, type BuddyAction, type BuddyPair, type BuddyState, type BuddyUpdate } from '../../src/buddies';
+import { ApiError, SignedOutError, fetchBuddies, previewBuddy, saveBuddyAction, type StateResponse } from './api';
 
 type WithoutID<T> = T extends unknown ? Omit<T, 'id'> : never;
 type Intent = WithoutID<BuddyAction>;
@@ -13,10 +13,38 @@ type Snapshot = {
 };
 export type Buddies = Snapshot & {
   attention: number;
+  preview: (code: string, signal: AbortSignal) => Promise<string>;
   act: (intent: Intent) => Promise<boolean>;
   refresh: () => void;
   retry: () => void;
 };
+
+export function normalizedBuddyCode(input: string): string | null {
+  if (/[^A-Fa-f0-9\s-]/.test(input)) return null;
+  const code = input.replace(/[\s-]/g, '').toUpperCase();
+  return isBuddyInviteCode(code) ? code : null;
+}
+
+export function hasRoomForBuddy(data: BuddyState) {
+  return data.pairs.filter(pair => pair.role === 'member' || (pair.status === 'pending' && pair.connection_id)).length < 3;
+}
+
+/** Only an explicit connection joins two sharing directions. Earlier
+ * agreements stay independent, even if the display names match. */
+export function buddyContacts(data: BuddyState) {
+  type Contact = { id: string; sharing?: BuddyPair; supporting?: BuddyPair };
+  const contacts = new Map<string, Contact>();
+  for (const pair of data.pairs) {
+    if (pair.status !== 'active') continue;
+    const id = pair.connection_id ? 'connection:' + pair.connection_id : 'pair:' + pair.id;
+    const contact = contacts.get(id) ?? { id };
+    if (pair.role === 'member') contact.sharing = pair;
+    else contact.supporting = pair;
+    contacts.set(id, contact);
+  }
+  const asked = (c: Contact) => Number(!!c.supporting && wantsPush(c.supporting));
+  return [...contacts.values()].sort((a, b) => asked(b) - asked(a));
+}
 
 export function canReply(pair: BuddyPair, update: BuddyUpdate): boolean {
   const today = pair.calendar?.date;
@@ -26,7 +54,7 @@ export function canReply(pair: BuddyPair, update: BuddyUpdate): boolean {
 }
 
 export function wantsPush(pair: BuddyPair): boolean {
-  return pair.role === 'buddy' && pair.status === 'active' && pair.asked_today && pair.nudges_today === 0;
+  return pair.role === 'buddy' && pair.status === 'active' && pair.asked_today && pair.nudges_today < 3;
 }
 
 /** A count of things someone can answer, never a count of all past events. */
@@ -38,19 +66,21 @@ export function attentionCount(data: BuddyState) {
 }
 
 const saved: Record<Intent['action'], string> = {
+  invite: 'Buddy code created.', revoke_invite: 'Buddy code revoked.', connect: 'Request sent.', confirm: 'Request accepted.',
   request: 'Request sent.', accept: 'Request accepted.', decline: 'Request declined.', cancel: 'Request canceled.',
   end: 'Pairing ended.', settings: 'Sharing saved.', ask: 'You asked for a push.', nudge: 'Push sent.', reply: 'Reply sent.',
 };
 
-function rejection(error: ApiError) {
+function rejection(error: ApiError, action: Intent['action']) {
   const code = (error.body as { error?: unknown } | null)?.error;
   switch (code) {
     case 'stale_day': return 'The day changed. Check the current workout before trying again.';
     case 'not_planned': return 'There’s no longer a workout planned for today.';
     case 'buddy_limit': return 'You can have up to three buddies, including pending requests.';
-    case 'daily_limit': return 'You’ve reached today’s limit. Try again tomorrow.';
+    case 'daily_limit': return action === 'connect' || action === 'request'
+      ? 'Wait 24 hours between requests to the same person.' : 'You’ve reached today’s limit. Try again tomorrow.';
     case 'conflict': return 'This pairing or message has changed. Review the latest update.';
-    case 'unavailable': return 'That person or request is no longer available.';
+    case 'unavailable': return action === 'connect' ? 'That code is unavailable. Ask for a new one.' : 'That person or request is no longer available.';
     default: return 'That change wasn’t accepted. Check your buddies before trying again.';
   }
 }
@@ -131,7 +161,7 @@ export function useBuddies(accountId: string, onSignedOut: (error?: unknown) => 
         set({ data: snapshot.data, status: 'unconfirmed' });
         return false;
       }
-      notice = { kind: 'error', text: rejection(error) };
+      notice = { kind: 'error', text: rejection(error, action.action) };
     } finally {
       saving.current = false;
     }
@@ -144,6 +174,14 @@ export function useBuddies(accountId: string, onSignedOut: (error?: unknown) => 
   return {
     ...snapshot,
     attention: snapshot.data ? attentionCount(snapshot.data) : 0,
+    preview: async (code, signal) => {
+      try {
+        return await previewBuddy(accountId, code, signal);
+      } catch (error) {
+        if (!signal.aborted && live.current && error instanceof SignedOutError) onSignedOut(error);
+        throw error;
+      }
+    },
     refresh: () => void refresh(),
     retry: () => { if (pending.current) void submit(pending.current); },
     act: intent => {

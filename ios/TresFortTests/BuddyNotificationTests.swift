@@ -23,12 +23,13 @@ final class BuddyNotificationTests: XCTestCase {
                     createdAt: 1_797_422_400_000, message: kind == .nudge ? "You got this" : nil, reply: reply)
     }
 
-    private func pair(_ role: BuddyPair.Role, status: BuddyPair.Status = .active, sent: Int = 0) -> BuddyPair {
+    private func pair(_ role: BuddyPair.Role, status: BuddyPair.Status = .active, sent: Int = 0,
+                      asked: Bool = true, today: BuddyDay.Status = .planned) -> BuddyPair {
         let calendar = BuddyCalendar(date: day, planned: 2, done: 1,
-                                     today: BuddyDay(status: .planned, name: nil),
+                                     today: BuddyDay(status: today, name: nil),
                                      yesterday: BuddyDay(status: .missed, name: nil))
         return BuddyPair(id: pairID, role: role, status: status, name: "Sam", settings: BuddySettings(),
-                         calendar: calendar, askedToday: false, nudgesToday: sent)
+                         calendar: calendar, askedToday: asked, nudgesToday: sent)
     }
 
     func testCategoriesExposeOnlyAuthenticatedForegroundChoices() {
@@ -69,6 +70,8 @@ final class BuddyNotificationTests: XCTestCase {
                            .nudge(pairID: pairID, day: day, message: .wantCompany))
         }
         XCTAssertNil(button.action(for: update(.ask), pair: pair(.buddy, sent: 3)))
+        XCTAssertNil(button.action(for: update(.ask), pair: pair(.buddy, sent: 1, asked: false)))
+        XCTAssertNil(button.action(for: update(.ask), pair: pair(.buddy, today: .done)))
         XCTAssertNil(button.action(for: update(.ask), pair: pair(.member)))
         XCTAssertNil(button.action(for: update(.ask), pair: pair(.buddy, status: .pending)))
         XCTAssertNil(button.action(for: update(.ask, day: "2026-12-15"), pair: pair(.buddy)))
@@ -90,6 +93,10 @@ final class BuddyNotificationTests: XCTestCase {
         var reading: (() -> Void)?
         var failRead = false
         var writes: [(BuddyAction, String)] = []
+        func previewBuddy(code: String, jwt: String) async throws -> String {
+            XCTFail("Notification actions must never look up an invite")
+            throw URLError(.badURL)
+        }
         func getBuddies(jwt: String) async throws -> BuddyState {
             reading?()
             if failRead { throw URLError(.notConnectedToInternet) }
@@ -130,7 +137,7 @@ final class BuddyNotificationTests: XCTestCase {
                                 createdAt: 1_797_422_500_000, message: "Want company?", reply: nil)
         api.feed = BuddyState(candidates: [], pairs: [pair(.member)], updates: [newer, update(.nudge)])
         let destination = await notification(.reply).handle(using: model)
-        XCTAssertEqual(destination, .group)
+        XCTAssertEqual(destination, .buddies)
         XCTAssertTrue(api.writes.isEmpty)
     }
 
@@ -144,13 +151,13 @@ final class BuddyNotificationTests: XCTestCase {
         let button = notification(.encourage, message: "Go do it today")
         api.feed = .empty
         let withdrawn = await button.handle(using: model)
-        XCTAssertEqual(withdrawn, .group)
+        XCTAssertEqual(withdrawn, .buddies)
         XCTAssertNotNil(model.notificationFeedback)
         api.feed = feed
         await model.refresh()
         api.failRead = true
         let offline = await button.handle(using: model)
-        XCTAssertEqual(offline, .group)
+        XCTAssertEqual(offline, .buddies)
         api.failRead = false
         api.reading = { [weak model] in model?.setSession(jwt: "other-fixture", userID: "other") }
         let switched = await button.handle(using: model)

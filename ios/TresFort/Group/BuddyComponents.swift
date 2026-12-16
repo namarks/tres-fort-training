@@ -8,7 +8,7 @@ extension BuddyModel {
         let acknowledged = retrying ? await retry() : await send(action)
         guard acknowledged else { return false }
         switch action {
-        case .request, .accept: await BuddyPermission.requestAfterPairing()
+        case .connect, .confirm, .accept: await BuddyPermission.requestAfterPairing()
         default: break
         }
         return true
@@ -42,7 +42,7 @@ struct BuddyPerson: View {
 
 struct BuddyActionStatus: View {
     @EnvironmentObject private var buddies: BuddyModel
-    var onRetrySuccess: (() -> Void)?
+    var onRetrySuccess: ((BuddyAction) -> Void)?
 
     var body: some View {
         if buddies.isSaving || (buddies.isLoading && buddies.isStale) {
@@ -60,7 +60,7 @@ struct BuddyActionStatus: View {
                         Button("Retry same action") {
                             Task {
                                 if await buddies.pairFromScreen(action, retrying: true) {
-                                    onRetrySuccess?()
+                                    onRetrySuccess?(action)
                                 }
                             }
                         }
@@ -144,7 +144,7 @@ struct BuddyReplies: View {
                 Text("“Not today” says you’re skipping. Your plan stays the same.")
                     .font(.caption).foregroundStyle(Theme.muted)
                 if compact && unanswered.count > 1 {
-                    Text("See all pushes in Group → Buddies.").font(.footnote).foregroundStyle(Theme.muted)
+                    Text("See all pushes in Buddies.").font(.footnote).foregroundStyle(Theme.muted)
                 }
             }
         } else if let latest = nudges.first, let reply = latest.reply, latest.day == pair.calendar?.date {
