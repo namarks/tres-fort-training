@@ -4,12 +4,15 @@ final class BuddyJourneyTests: XCTestCase {
     private let pair = "00000000-0000-4000-8000-000000000001"
     private let nudge = "00000000-0000-4000-8000-000000000002"
 
-    private func launch(_ scenario: String, permission: String, notificationReply: Bool = false) -> XCUIApplication {
+    private func launch(_ scenario: String, permission: String, notificationReply: Bool = false,
+                        inbox: Bool = false, largeText: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["TRESFORT_UI_FIXTURE"] = scenario
         app.launchEnvironment["TRESFORT_UI_REMINDER_PERMISSION"] = permission
         if notificationReply { app.launchEnvironment["TRESFORT_UI_BUDDY_REPLY"] = "1" }
+        if inbox { app.launchEnvironment["TRESFORT_UI_BUDDY_INBOX"] = "1" }
+        if largeText { app.launchEnvironment["TRESFORT_UI_LARGE_TEXT"] = "1" }
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.staticTexts["fixture.scenario"].waitForExistence(timeout: UITestWait.screen))
@@ -102,9 +105,68 @@ final class BuddyJourneyTests: XCTestCase {
     func testColdLaunchNotificationReplyReachesToday() {
         let app = launch("buddy-member", permission: "granted", notificationReply: true)
         XCTAssertTrue(app.staticTexts["buddy.notification.result"].waitForExistence(timeout: UITestWait.screen))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You replied"))
+        let row = app.descendants(matching: .any)["buddies.today.\(pair)"]
+        XCTAssertTrue(row.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "You replied"))
             .firstMatch.waitForExistence(timeout: UITestWait.screen))
         XCTAssertFalse(app.buttons["buddies.reply.\(nudge).0"].exists)
+    }
+
+    func testMultipleBuddiesKeepIndependentAsksAndPromoteUnansweredPushes() {
+        let app = launch("buddy-member", permission: "granted", inbox: true)
+        let lee = "00000000-0000-4000-8000-000000000007"
+        let earlier = app.buttons["buddies.reply.00000000-0000-4000-8000-000000000005.1"]
+        let repeated = app.buttons["buddies.reply.00000000-0000-4000-8000-000000000008.1"]
+        let reply = app.buttons["buddies.reply.\(nudge).0"]
+        let ask = app.buttons["buddies.ask.\(pair)"]
+        let details = app.buttons["buddies.details.\(pair)"]
+        reveal(details, in: app)
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'buddies.today.'"))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(app.staticTexts["Sam · 3 pushes"].exists)
+        capture("buddy-today-inbox")
+        XCTAssertTrue(rows["buddies.today.\(lee)"].buttons["buddies.ask.\(lee)"].exists)
+        XCTAssertFalse(earlier.exists)
+        XCTAssertFalse(repeated.exists)
+        XCTAssertFalse(ask.exists)
+        details.tap()
+        reveal(ask, in: app)
+        XCTAssertTrue(app.staticTexts["See all pushes in Buddies."].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "tomorrow")).firstMatch.exists)
+        capture("buddy-today-details")
+        details.tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: UITestWait.screen))
+        details.tap()
+        reveal(ask, in: app)
+        ask.tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: UITestWait.screen))
+        reveal(reply, in: app)
+        reply.tap()
+        reveal(repeated, in: app)
+        XCTAssertFalse(reply.exists)
+        XCTAssertTrue(app.staticTexts["Sam · 2 pushes"].exists)
+        repeated.tap()
+        reveal(earlier, in: app)
+        XCTAssertTrue(app.staticTexts["Yesterday · Want company?"].exists)
+        XCTAssertFalse(app.staticTexts["Sam · 2 pushes"].exists)
+        earlier.tap()
+        XCTAssertTrue(earlier.waitForNonExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(rows["buddies.today.\(pair)"].staticTexts["You replied"].exists)
+        XCTAssertTrue(rows["buddies.today.\(pair)"].staticTexts["You asked Sam for a push"].exists)
+        XCTAssertTrue(rows["buddies.today.\(lee)"].buttons["buddies.ask.\(lee)"].exists)
+    }
+
+    func testTodayRepliesAndAskAtLargestTextSize() {
+        let app = launch("buddy-member", permission: "granted", largeText: true)
+        let reply = app.buttons["buddies.reply.\(nudge).0"]
+        UITestScrolling.reveal(reply, in: app, maxAttempts: 8)
+        XCTAssertGreaterThanOrEqual(reply.frame.height, 44)
+        XCTAssertTrue(app.buttons["buddies.reply.\(nudge).1"].exists)
+        capture("buddy-today-large-text")
+        reply.tap()
+        let ask = app.buttons["buddies.ask.\(pair)"]
+        UITestScrolling.reveal(ask, in: app, maxAttempts: 8)
+        ask.tap()
+        XCTAssertTrue(app.staticTexts["You asked Sam for a push"].waitForExistence(timeout: UITestWait.screen))
     }
 
     func testReplyAndAskOnToday() {
