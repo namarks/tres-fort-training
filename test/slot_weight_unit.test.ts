@@ -149,7 +149,9 @@ describe('per-slot target_weight_unit (migration 0055)', () => {
     const patched = await ok(`sets/${explicit.set.id}`, 'PATCH', { weight_unit: 'lb' });
     expect(patched).toMatchObject({ weight: 24, weight_unit: 'lb' });
     expect(patched.updated_at).toBeGreaterThan(explicit.set.updated_at);
-  });
+    // Fifteen sequential Worker requests span three sessions. Use the same
+    // bounded timeout as the multi-session journey in set_weight_unit.test.ts.
+  }, 10_000);
 
   it('separates recent duplicates by unit when the coach names one', async () => {
     const day = await ok('workouts', 'POST', { name: 'Bells' });
