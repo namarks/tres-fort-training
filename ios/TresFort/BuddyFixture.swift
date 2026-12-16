@@ -6,11 +6,14 @@ struct BuddyFixture {
     static let friendCode = "1234567890ABCDEF"
     private let pair = "00000000-0000-4000-8000-000000000001"
     private let nudge = "00000000-0000-4000-8000-000000000002"
+    private let earlierNudge = "00000000-0000-4000-8000-000000000005"
+    private let repeatedNudge = "00000000-0000-4000-8000-000000000008"
+    private let inbox = ProcessInfo.processInfo.environment["TRESFORT_UI_BUDDY_INBOX"] == "1"
     private let day = "2026-09-08"
     private var accepted = false
     private var asked = false
     private var sent = 0
-    private var reply: String?
+    private var replies: [String: String] = [:]
     private var invite: [String: Any]?
     private var pending: [String: Any]?
 
@@ -31,7 +34,7 @@ struct BuddyFixture {
         var relationship: [String: Any] = [
             "id": pair, "connection_id": pair, "name": "Sam", "role": member ? "member" : "buddy",
             "status": active ? "active" : "pending", "asked_today": member ? asked : (accepted && sent == 0),
-            "nudges_today": member ? 1 : sent,
+            "nudges_today": member ? (inbox ? 2 : 1) : sent,
             "settings": ["missed": true, "upcoming": true, "finished": false, "names": true, "hour": 8] as [String: Any]
         ]
         if active { relationship["calendar"] = calendar }
@@ -42,9 +45,10 @@ struct BuddyFixture {
         ]
         if member {
             update["message"] = "You got this"
-            update["reply"] = reply
+            update["reply"] = replies[nudge]
         }
         var pairs = [relationship]
+        var updates = [update]
         if active {
             var reverse = relationship
             reverse["id"] = "00000000-0000-4000-8000-000000000004"
@@ -52,8 +56,34 @@ struct BuddyFixture {
             reverse["asked_today"] = false
             reverse["nudges_today"] = 0
             pairs.append(reverse)
+            if member && inbox {
+                var repeated = update
+                repeated["id"] = repeatedNudge
+                repeated["created_at"] = 1_788_911_000_000
+                repeated["reply"] = replies[repeatedNudge]
+                updates.append(repeated)
+
+                var earlier = update
+                earlier["id"] = earlierNudge
+                earlier["day"] = "2026-09-07"
+                earlier["created_at"] = 1_788_825_600_000
+                earlier["message"] = "Want company?"
+                earlier["reply"] = replies[earlierNudge]
+                updates.append(earlier)
+
+                // Lee's supporting direction comes first. Only the member
+                // direction owns an ask, even though both share a connection.
+                let connection = "00000000-0000-4000-8000-000000000006"
+                reverse["name"] = "Lee"
+                reverse["connection_id"] = connection
+                reverse["id"] = connection
+                pairs.append(reverse)
+                reverse["id"] = "00000000-0000-4000-8000-000000000007"
+                reverse["role"] = "member"
+                pairs.append(reverse)
+            }
         }
-        return ["pairs": pairs, "updates": [update], "candidates": []]
+        return ["pairs": pairs, "updates": updates, "candidates": []]
     }
 
     mutating func apply(_ body: [String: Any], for scenario: UIFixtureScenario) -> Bool {
@@ -82,8 +112,13 @@ struct BuddyFixture {
         case (.buddySupport, "nudge") where accepted && currentDay && body["message"] as? String == "You got this":
             sent += 1
         case (.buddyMember, "ask") where currentDay && !asked: asked = true
-        case (.buddyMember, "reply") where currentDay && body["nudge_id"] as? String == nudge && body["message"] as? String == "On it":
-            reply = "On it"
+        case (.buddyMember, "reply"):
+            guard let target = body["nudge_id"] as? String, replies[target] == nil,
+                  let message = body["message"] as? String, BuddyReply(rawValue: message) != nil else { return false }
+            let todayPush = currentDay && (target == nudge || (inbox && target == repeatedNudge))
+            let yesterdayPush = inbox && target == earlierNudge && body["day"] as? String == "2026-09-07"
+            guard todayPush || yesterdayPush else { return false }
+            replies[target] = message
         default: return false
         }
         return true

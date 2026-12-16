@@ -87,65 +87,87 @@ struct BuddyMessageButtons<Message: RawRepresentable>: View where Message.RawVal
     let messages: [Message]
     let recipient: String
     let identifier: String
+    var compact = false
     let send: (Message) -> Void
 
     var body: some View {
-        let layout = typeSize >= .xxLarge
-            ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            ForEach(messages.indices, id: \.self) { index in
-                let message = messages[index]
-                Button {
-                    send(message)
-                } label: {
-                    Text(message.rawValue)
-                        .font(.footnote.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(4)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(Theme.accent)
+        if compact {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) { buttons }
+            }
+        } else {
+            let layout = typeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            layout { buttons }
+        }
+    }
+
+    private var buttons: some View {
+        ForEach(messages.indices, id: \.self) { index in
+            let message = messages[index]
+            Button {
+                send(message)
+            } label: {
+                let label = Text(message.rawValue)
+                    .font(.footnote.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Theme.accent)
+                if compact {
+                    label.padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Theme.surface2, in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                } else {
+                    label.padding(4).frame(maxWidth: .infinity, minHeight: 44)
                         .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Send “\(message.rawValue)” to \(recipient)")
-                .accessibilityIdentifier("\(identifier).\(index)")
+            }
+            .buttonStyle(.plain)
+            .disabled(!buddies.canSend)
+            .accessibilityLabel("Send “\(message.rawValue)” to \(recipient)")
+            .accessibilityIdentifier("\(identifier).\(index)")
+        }
+    }
+}
+
+/// Today and Buddies must reply to the same original push and member day.
+struct BuddyReplyButtons: View {
+    @EnvironmentObject private var buddies: BuddyModel
+    let update: BuddyUpdate
+    var compact = false
+
+    var body: some View {
+        BuddyMessageButtons(messages: BuddyReply.allCases, recipient: update.name,
+                            identifier: "buddies.reply.\(update.id)", compact: compact) { message in
+            Task {
+                await buddies.send(.reply(pairID: update.pairID, nudgeID: update.id,
+                                          day: update.day, message: message))
             }
         }
-        .disabled(!buddies.canSend)
     }
 }
 
 struct BuddyReplies: View {
     @EnvironmentObject private var buddies: BuddyModel
     let pair: BuddyPair
-    var compact = false
 
     var body: some View {
         let nudges = buddies.state.updates.filter { $0.kind == .nudge && $0.pairID == pair.id }
         let unanswered = nudges.filter(pair.canReply)
         if !unanswered.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(compact ? Array(unanswered.prefix(1)) : unanswered) { update in
+                ForEach(unanswered) { update in
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(pair.name) · \(FeedDateFormat.relative(epochMs: Int(update.createdAt)))")
                             .font(.footnote).foregroundStyle(Theme.muted)
                         Text(update.message ?? "").font(.headline).foregroundStyle(Theme.text)
                     }
                     .accessibilityElement(children: .combine)
-                    BuddyMessageButtons(messages: BuddyReply.allCases, recipient: pair.name,
-                                        identifier: "buddies.reply.\(update.id)") { message in
-                        Task {
-                            await buddies.send(.reply(pairID: pair.id, nudgeID: update.id,
-                                                       day: update.day, message: message))
-                        }
-                    }
+                    BuddyReplyButtons(update: update)
                 }
                 Text("“Not today” says you’re skipping. Your plan stays the same.")
                     .font(.caption).foregroundStyle(Theme.muted)
-                if compact && unanswered.count > 1 {
-                    Text("See all pushes in Buddies.").font(.footnote).foregroundStyle(Theme.muted)
-                }
             }
         } else if let latest = nudges.first, let reply = latest.reply, latest.day == pair.calendar?.date {
             Text("\(pair.name) sent “\(latest.message ?? "")” · You replied “\(reply.rawValue)”")

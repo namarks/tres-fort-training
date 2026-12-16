@@ -64,9 +64,10 @@ never connects them to one another or opens a shared activity feed.
   - The hourly cron sends at the member's chosen hour (default 8 AM in the
     member's time zone): one notification per buddy per day that combines
     yesterday's miss with today's workout and the push request.
-  - Today shows the stake under the day's list ("Sam hears tomorrow
-    morning if this isn't done"), and a day row's ••• offers "Ask Sam for
-    a push", which sends one now (at most once a day).
+  - On iPhone, Today shows one compact row per buddy below the day's list.
+    Tap the info button to see when the buddy hears about a miss. While a
+    reply is pending, ask for a push from details or the workout's •••
+    menu. Otherwise the request is inline (once per buddy per planned day).
   - Buddies leads with people asking for a push and shows planned days
     completed this week, today's workout, and the last alert.
 - [ ] **P3 — One-tap push and reply**

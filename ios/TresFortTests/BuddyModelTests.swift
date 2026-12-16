@@ -74,6 +74,39 @@ final class BuddyModelTests: XCTestCase {
         }
     }
 
+    func testTodayShowsOnlyTheMembersDirectionAndPromotesTheNextReplyablePush() throws {
+        let today = "2026-09-08"
+        func pair(_ id: String, role: BuddyPair.Role = .member, day: String = "2026-09-08",
+                  status: BuddyDay.Status = .planned, connection: String? = nil) -> BuddyPair {
+            let calendar = BuddyCalendar(date: day, planned: 1, done: 0,
+                                         today: BuddyDay(status: status, name: nil),
+                                         yesterday: BuddyDay(status: .rest, name: nil))
+            return BuddyPair(id: id, role: role, status: .active, name: "Sam", settings: BuddySettings(),
+                             calendar: calendar, askedToday: false, nudgesToday: 0, connectionID: connection)
+        }
+        func push(_ id: String, _ day: String, reply: BuddyReply? = nil) -> BuddyUpdate {
+            BuddyUpdate(id: id, pairID: "mine", name: "Sam", day: day, kind: .nudge,
+                        createdAt: 0, message: "You got this", reply: reply)
+        }
+        let pairs = [pair("theirs", role: .buddy, connection: "mutual"),
+                     pair("mine", status: .done, connection: "mutual"),
+                     pair("legacy"), pair("rest", status: .rest), pair("old", day: "2026-09-07")]
+        func rows(_ updates: [BuddyUpdate]) -> [TodayBuddy] {
+            TodayBuddy.rows(in: BuddyState(candidates: [], pairs: pairs, updates: updates), on: today)
+        }
+        let earlier = push("earlier", "2026-09-07")
+        let inbox = rows([push("new", today), earlier, push("expired", "2026-09-06")])
+        XCTAssertEqual(inbox.map(\.id), ["mine", "legacy"])
+        XCTAssertEqual(inbox.first?.pending.map(\.id), ["new", "earlier"])
+        XCTAssertEqual(inbox.first?.message?.id, "new")
+        XCTAssertFalse(try XCTUnwrap(inbox.first).planned)
+        XCTAssertNil(inbox.last?.message)
+        let answered = push("new", today, reply: .onIt)
+        XCTAssertEqual(rows([answered, earlier]).first?.message, earlier)
+        XCTAssertEqual(rows([answered]).first?.message, answered)
+        XCTAssertEqual(rows([push("earlier", "2026-09-07", reply: .notToday)]).map(\.id), ["legacy"])
+    }
+
     func testMutualConnectionAndPersonalCodeDecodeAlongsideOlderPairs() throws {
         let json = #"""
         {"candidates":[],"updates":[],
