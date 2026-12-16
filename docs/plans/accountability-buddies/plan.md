@@ -1,6 +1,6 @@
 # Accountability Buddies
 
-Slug: accountability-buddies · Status: active · Updated: 2026-12-14 · Theme: connected-training
+Slug: accountability-buddies · Status: active · Updated: 2026-12-16 · Theme: connected-training
 
 ## Goal
 
@@ -10,9 +10,9 @@ from their groups to be their accountability buddy; the buddy has to accept;
 the buddy gets a push notification the morning after a missed planned
 workout, and on a workout day that follows a miss; and the buddy can answer
 with one tap from a short fixed set of messages that the member sees on
-Today and can reply to. Everything is decided by fixed rules from the plan
-the member already keeps, works without an AI coach, and shares nothing but
-whether a planned workout happened.
+Today and can reply to. Fixed rules use the plan the member already keeps.
+Buddies can see planned workout status, weekly counts and optional workout
+names. The feature works without an AI coach.
 
 The owner (2026-12-13) found that a group's passive feed doesn't keep anyone
 on plan until members are already engaged. This plan adds the active half:
@@ -92,8 +92,9 @@ encouragement between members.)
 
 ## Next step
 
-**Now (@owner):** on TestFlight 89, tap Profile → Notifications → "Send a
-test notification". Everything else in P0 has shipped: the Worker side
+**Now (@owner):** on an entitled TestFlight build (89 or later), tap
+Profile → Notifications → "Send a test notification" on a physical iPhone
+and confirm receipt. The Worker side
 ([PR #65](https://github.com/namarks/tres-fort-training/pull/65)) and the
 iPhone half ([PR #67](https://github.com/namarks/tres-fort-training/pull/67))
 are merged, migration 0082 is applied, the API was deployed from main on
@@ -101,23 +102,29 @@ are merged, migration 0082 is applied, the API was deployed from main on
 TestFlight 89 (uploaded 2026-12-13) carries the Push Notifications
 entitlement. P0 closes once that test push arrives.
 
-**Then (@agent):** Use the shared buddy endpoints for native pairing and
-permission recovery (P1), Today and Group cards (P2) and notification actions
-and replies (P3). Check the native experience with two accounts. Keep live
-buddy pushes off until the owner separately approves them.
+**Then (@agent):** After merge and separate release approvals, deploy the
+API with the action categories and distribute a build containing Buddies
+after the release check passes on that exact main commit. Keep buddy pushes
+off until the owner explicitly authorizes production notifications. Check
+two consenting accounts on devices, including a cold-launch action, a reply
+from Today, a missed day, quiet hours and ending the pairing.
 
 ## Notes / open questions
 
-- Desktop and shared API work for P1–P3 (2026-12-14, repository only) is
-  covered by local D1, stubbed APNs and two-account browser tests. The phases
-  stay open for native work. The desktop calendar shows today's ask, reply
+- The iPhone client uses the same directional pairs as the web. Group →
+  Buddies handles requests, support and sharing. Today handles asking and
+  replying. Notification buttons require unlock and a fresh, visible event.
+  In-app updates work with permission denied. P1–P3 stay open for release
+  and physical-device acceptance.
+- The desktop and shared API release on 2026-12-14 included migration
+  `0084_buddies.sql`, the API Worker and the web Worker, with external
+  buddy pushes disabled. The desktop calendar shows today's ask, reply
   and next alert time. Buddies handles requests, support and sharing.
   A repeat request to one person has a 24-hour cooldown. A reply can be
   sent through the following member day. The in-app feed works without
   notification permission. There is no browser push subscription.
-- After separate release approval, apply `0084_buddies.sql` before the API
-  Worker (including its export, deletion and hourly paths), then release the
-  web Worker. Keep `BUDDY_PUSH_ENABLED` unset. Setting it to `true` with
+- No further migration is needed for the iPhone notification actions.
+  Keep `BUDDY_PUSH_ENABLED` unset. Setting it to `true` with
   configured APNs credentials enables external sends and requires explicit
   production notification approval. Events created while off stay in-app.
   Remove the flag to stop new sends. Keep the additive tables on rollback.

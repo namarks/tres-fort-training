@@ -458,6 +458,17 @@ the existing notification log. It requires explicit opt-in at event creation
 and delivery via `BUDDY_PUSH_ENABLED=true` plus APNs configuration. Lock
 screens receive generic text. See the [release boundary](plans/accountability-buddies/plan.md).
 
+On iPhone, Group hosts pairing and support. Today shows requests for a
+push and replies. Both read the same in-memory account projection. APNs
+uses `BUDDY_ENCOURAGE`, `BUDDY_REPLY` or `BUDDY_OPEN` and a top-level
+`buddy_event` (lowercase hex SHA-256 of UTF-8 `tresfort.buddy.v1:` followed
+by the event ID). Automatic IDs embed a pair and date, so raw IDs never
+travel in the notification. The reference confers no authority. After
+unlock, the app checks the current account's fresh feed, pairing and
+member day before acting. It derives one receipt per notification and
+account to deduplicate taps across devices. A missing or expired event
+opens Buddies without sending.
+
 ### Workout-only exercise substitutions
 
 Migration `0050_session_exercise_swaps.sql` adds nullable `sessions.exercise_swaps`

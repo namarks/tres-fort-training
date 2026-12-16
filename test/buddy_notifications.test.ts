@@ -61,8 +61,55 @@ describe('buddy updates', () => {
     await runBuddyCron(db, deps(now + 7 * hour));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('buddy update');
-    expect(calls[0]).not.toMatch(/Secret|Private|missed|2026/);
+    const payload = JSON.parse(calls[0]!);
+    expect(payload).toEqual({
+      aps: { alert: { title: 'Très Fort · Buddies', body: 'You have a new buddy update.' },
+        sound: 'default', category: 'BUDDY_ENCOURAGE' },
+      buddy_event: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(JSON.stringify(payload.aps)).not.toMatch(/Secret|Private|missed|2026/);
     expect(calls[0]).not.toContain(pair_id);
+  });
+
+  it('routes a fixed encouragement to the member and a reply to the buddy without exposing either message', async () => {
+    await registerPushToken(db, 'member', 'phone', 'b'.repeat(64), 'sandbox', now);
+    const nudge_id = '00000000-0000-4000-8000-000000000002';
+    await write('buddy', { id: nudge_id, action: 'nudge', pair_id, day, message: 'Want company?' }, now);
+    await deliverBuddyUpdates(db, deps(), nudge_id);
+    expect(calls.map(body => JSON.parse(body))).toEqual([{
+      aps: { alert: { title: 'Très Fort · Buddies', body: 'A buddy sent you encouragement.' },
+        sound: 'default', category: 'BUDDY_REPLY' },
+      // Same fixed event as the iPhone notification tests.
+      buddy_event: '3c7df49cba6d3bf2fe8f830f60396ae6f2fd1008f51a715aa6efc2e1fdf6df29',
+    }]);
+    const reply = id();
+    await write('member', { id: reply, action: 'reply', pair_id, day, nudge_id, message: 'On it' }, now + 1);
+    await deliverBuddyUpdates(db, deps(now + 6 * hour), reply);
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(calls[1]!)).toMatchObject({ aps: { category: 'BUDDY_OPEN' } });
+    expect(calls[1]).not.toContain('On it');
+    expect(calls[1]).not.toContain(reply);
+  });
+
+  it('offers encouragement after quiet hours if it is still the requested day for the member', async () => {
+    const ask = id();
+    await write('member', { id: ask, action: 'ask', pair_id, day }, now);
+    await deliverBuddyUpdates(db, deps(), ask);
+    expect(calls).toHaveLength(0);
+    await deliverBuddyUpdates(db, deps(now + 6 * hour));
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!).aps.category).toBe('BUDDY_ENCOURAGE');
+  });
+
+  it('keeps a late ask in the feed without sending unusable buttons the next day', async () => {
+    await db.prepare("UPDATE users SET timezone='America/Los_Angeles' WHERE id='buddy'").run();
+    const ask = id();
+    const evening = now + 14 * hour;
+    await write('member', { id: ask, action: 'ask', pair_id, day }, evening);
+    await deliverBuddyUpdates(db, deps(evening), ask);
+    await deliverBuddyUpdates(db, deps(now + 23 * hour));
+    expect(calls).toHaveLength(0);
+    expect(await kinds(now + 23 * hour)).toContain('ask');
   });
 
   it('makes the alert available in the app when external delivery is off and never sends a backlog', async () => {

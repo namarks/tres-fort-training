@@ -9,6 +9,8 @@ import SwiftUI
 struct GroupTabView: View {
     @ObservedObject var groupModel: GroupModel
     @ObservedObject var auth: AuthModel
+    @EnvironmentObject private var buddies: BuddyModel
+    @Binding var showBuddies: Bool
 
     @State private var showCreate = false
     @State private var showJoin = false
@@ -29,6 +31,7 @@ struct GroupTabView: View {
                 content
             }
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $showBuddies) { BuddyListView() }
             .toolbar {
                 // The title doubles as the group switcher (see titleSwitcher).
                 ToolbarItem(placement: .principal) { titleSwitcher }
@@ -130,22 +133,39 @@ struct GroupTabView: View {
         case .loading:
             ProgressView().tint(Theme.accent)
         case .error(let msg):
-            errorState(msg)
+            withoutGroup { errorState(msg) }
         case .none:
-            emptyState
+            withoutGroup { emptyState }
         case .ready:
             if let g = groupModel.selectedGroup {
                 GroupDetailView(
                     group: g,
                     groupModel: groupModel,
                     auth: auth,
-                    showGroupSettings: $showGroupSettings)
+                    showGroupSettings: $showGroupSettings,
+                    showBuddies: $showBuddies)
             } else {
                 // Ready with no selection only happens while groups are being
                 // reloaded: a safety or name change drops the cached list
                 // before `load()` runs. Show loading, not the "no group" CTAs.
                 ProgressView().tint(Theme.accent)
             }
+        }
+    }
+
+    // An accepted pairing continues after the last shared group is gone.
+    private func withoutGroup<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                BuddyGroupSection(showBuddies: $showBuddies)
+                content()
+            }
+            .readableColumn()
+            .padding(16)
+        }
+        .refreshable {
+            await groupModel.load(revalidate: true)
+            await buddies.refresh()
         }
     }
 
@@ -178,7 +198,7 @@ struct GroupTabView: View {
             }
             .padding(.top, 4)
         }
-        .padding(32)
+        .padding(.vertical, 24)
     }
 
     private func errorState(_ msg: String) -> some View {

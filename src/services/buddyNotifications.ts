@@ -100,21 +100,41 @@ function notice(kind: BuddyEventKind) {
   return 'You have a new buddy update.';
 }
 
+// Match only against the recipient's current /api/buddies response. Never
+// pass an automatic event ID (which embeds a pair and day) through APNs.
+async function buddyNotice(id: string, kind: BuddyEventKind) {
+  const input = new TextEncoder().encode('tresfort.buddy.v1:' + id);
+  const digest = await crypto.subtle.digest('SHA-256', input);
+  const reference = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  const category = kind === 'nudge' ? 'BUDDY_REPLY'
+    : ['ask', 'missed', 'upcoming', 'missed_upcoming'].includes(kind) ? 'BUDDY_ENCOURAGE'
+    : 'BUDDY_OPEN';
+  return {
+    alert: { title: 'Très Fort · Buddies', body: notice(kind) },
+    category, data: { buddy_event: reference },
+  };
+}
+
 export async function deliverBuddyUpdates(db: D1Database, deps: PushDeps, eventId?: string) {
   if (!deps.config) return;
   const now = deps.now ?? Date.now();
   // Only events created with delivery enabled can leave the app. Quiet
   // recipients don't consume the delivery budget for other time zones.
-  const pending = await db.prepare(`SELECT e.id,u.timezone,p.member_id,p.accepted_at,e.day,e.kind
+  const pending = await db.prepare(`SELECT e.id,u.timezone,p.member_id,p.accepted_at,e.day,e.kind,m.timezone AS member_zone
     FROM buddy_events e JOIN users u ON u.id=e.recipient_id JOIN buddy_pairs p ON p.id=e.pair_id
+    JOIN users m ON m.id=p.member_id
     WHERE e.push_enabled=1 AND e.delivered_at IS NULL AND e.withdrawn=0 AND e.created_at BETWEEN ?1 AND ?2
       AND (?3 IS NULL OR e.id=?3) AND ${BUDDY_ALLOWED} AND ${BUDDY_EVENT_ALLOWED} ORDER BY e.created_at,e.id`)
     .bind(now - dayMs, now, eventId ?? null).all<{
-      id: string; timezone: string | null; member_id: string; accepted_at: number; day: string; kind: BuddyEventKind;
+      id: string; timezone: string | null; member_id: string; member_zone: string | null;
+      accepted_at: number; day: string; kind: BuddyEventKind;
     }>();
   let remaining = 50;
   for (const event of pending.results) {
     if (inQuietHours(event.timezone, now)) continue;
+    // Quiet hours may outlast the member's day. Keep the ask in their
+    // history but don't wake a buddy with buttons that can no longer work.
+    if (event.kind === 'ask' && buddyLocalTime(event.member_zone, now).date !== event.day) continue;
     // Automatic ids are namespaced. All manual ids are client UUIDs.
     if (event.id.includes(':')) {
       const current = await buddyCalendar(db, event.member_id, now, event.accepted_at);
@@ -129,7 +149,7 @@ export async function deliverBuddyUpdates(db: D1Database, deps: PushDeps, eventI
     if (!row) continue;
     const { status } = await sendPushNotification(db, deps, {
       recipientId: row.recipient_id, dedupeKey: 'buddy:' + event.id, kind: 'buddy_' + row.kind,
-      message: { alert: { title: 'Très Fort · Buddies', body: notice(row.kind) } },
+      message: await buddyNotice(event.id, row.kind),
     });
     if (status === 'sent' || status === 'no_device' || status === 'uncertain') {
       await db.prepare('UPDATE buddy_events SET delivered_at=?2 WHERE id=?1').bind(event.id, now).run();

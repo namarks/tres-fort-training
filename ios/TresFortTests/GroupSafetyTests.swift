@@ -155,10 +155,12 @@ final class GroupSafetyTests: XCTestCase {
         auth.jwt = "header." + payload.base64EncodedString().replacingOccurrences(of: "=", with: "") + ".signature"
         var reloads = 0
         var model: GroupModel!
+        var buddyAccessPaused: [Bool] = []
         model = GroupModel(auth: auth, defaults: defaults, groupLister: { _ in
             reloads += 1
             return []
         }, profileLoader: { _ in throw URLError(.notConnectedToInternet) }, groupRestrictionWriter: { _, _, _, _ in
+            XCTAssertEqual(buddyAccessPaused, [true])
             XCTAssertTrue(model.groups.isEmpty)
             XCTAssertTrue(model.feed.isEmpty)
             XCTAssertTrue(model.stats.isEmpty)
@@ -166,6 +168,9 @@ final class GroupSafetyTests: XCTestCase {
         }, groupSafetyLoader: { _ in
             .init(blocks: [], restriction: .init(active: 1, reason: "harassment", updated_at: 2), can_moderate: true)
         })
+        model.onBuddyAccessChanged = { [weak model] in
+            buddyAccessPaused.append(model?.changingGroupSafety == true)
+        }
         model.phase = .ready
         model.groups = [.init(id: "group", name: "Crew", created_by: "user-b", created_at: 1, members: [])]
         model.feed["group"] = [.unknown(.init(id: "activity", user_id: "user-b", user_display_name: "Restricted member",
@@ -176,6 +181,7 @@ final class GroupSafetyTests: XCTestCase {
             try await model.setSharingRestriction(userID: "user-b", active: true, reason: .harassment)
             XCTFail("The lost response must remain an error")
         } catch { XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost) }
+        XCTAssertEqual(buddyAccessPaused, [true, false])
         XCTAssertEqual(reloads, 1)
         XCTAssertTrue(model.groups.isEmpty)
         XCTAssertTrue(model.feed.isEmpty)

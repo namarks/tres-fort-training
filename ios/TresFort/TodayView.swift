@@ -178,6 +178,7 @@ private struct PendingTerminalBanner: View {
 }
 
 struct TodayView: View {
+    @EnvironmentObject private var buddies: BuddyModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var sync: SyncModel
@@ -204,6 +205,8 @@ struct TodayView: View {
     var onPartnerOpenChange: ((Bool) -> Void)? = nil
     /// Shows the Activity tab, from this week's fort.
     var onOpenActivity: (() -> Void)? = nil
+    /// A notification can open Today while its card is swiped to another date.
+    var buddyTodayRequest = 0
     /// Studio classes from the calendar (classes-on-the-plan P0); nil where
     /// they don't ship.
     var classes: ClassesModel? = nil
@@ -520,7 +523,7 @@ struct TodayView: View {
                 pendingChoice = nil
                 perform(pending.choice, on: pending.item)
             }) { item in
-                TodayItemChoicesSheet(item: item, choices: choices(for: item)) { choice in
+                TodayItemChoicesSheet(item: item, today: sync.todayString, choices: choices(for: item)) { choice in
                     pendingChoice = (choice, item)
                     itemChoices = nil
                 }
@@ -542,6 +545,7 @@ struct TodayView: View {
         }
         // Coming back to the app later starts on today again.
         .onChange(of: scenePhase) { _, phase in if phase == .background { shownDate = nil } }
+        .onChange(of: buddyTodayRequest) { _, _ in shownDate = nil }
         .task(id: auth.featureSessionEpoch) {
             guard UIDevice.current.userInterfaceIdiom == .phone else { return }
             partner.bind(auth: auth, sync: sync, link: stationLink)
@@ -741,6 +745,7 @@ struct TodayView: View {
                         }
                         .todayCardShell()
                     }
+                    BuddyTodaySection(today: sync.todayString)
                     if let classes {
                         TodayClassesSection(model: classes, today: sync.todayString)
                     }
@@ -775,6 +780,7 @@ struct TodayView: View {
                 Button("Set up my coach") { auth.requestEntry(.coach) }
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("today.setUpCoach")
+                BuddyTodaySection(today: sync.todayString)
                 // A member who only books classes still sees them here.
                 if let classes {
                     TodayClassesSection(model: classes, today: sync.todayString)
@@ -784,7 +790,7 @@ struct TodayView: View {
             .padding(24)
             .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .refreshable { await sync.load(); await classes?.sync() }
+            .refreshable { await sync.load(); await classes?.sync(); await buddies.refresh() }
             }
         } else if let other = otherDate {
             ScrollView {
@@ -820,6 +826,7 @@ struct TodayView: View {
                         }
                         RecoveryCard(auth: auth)
                     }
+                    BuddyTodaySection(today: sync.todayString)
                     if let classes {
                         TodayClassesSection(model: classes, today: sync.todayString)
                     }
@@ -831,7 +838,7 @@ struct TodayView: View {
                 .readableColumn()
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
-            .refreshable { await sync.load(); await classes?.sync() }
+            .refreshable { await sync.load(); await classes?.sync(); await buddies.refresh() }
         } else if sync.todayIsCompleted {
             // Today's session is already COMPLETED. Show a done/recap
             // state with NO start and NO override: one session per
@@ -857,6 +864,7 @@ struct TodayView: View {
                         }
                         RecoveryCard(auth: auth)
                     }
+                    BuddyTodaySection(today: sync.todayString)
                     if let classes {
                         TodayClassesSection(model: classes, today: sync.todayString)
                     }
@@ -868,7 +876,7 @@ struct TodayView: View {
                 .readableColumn()
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
             }
-            .refreshable { await sync.load(); await classes?.sync() }
+            .refreshable { await sync.load(); await classes?.sync(); await buddies.refresh() }
         }
     }
 
@@ -1592,6 +1600,7 @@ struct TodayView: View {
 /// days still tell you what's next; pull-to-refresh remains so a server
 /// change is reflected.
 private struct WorkoutDoneView<QuickStarts: View>: View {
+    @EnvironmentObject private var buddies: BuddyModel
     @ObservedObject var sync: SyncModel
     let onOpenCalendar: () -> Void
     let onOpenActivity: (() -> Void)?
@@ -1760,6 +1769,7 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
                     DayWorkoutsView(sync: sync, onLogPlannedActivity: onLogActivity)
                 }
 
+                BuddyTodaySection(today: sync.todayString)
                 if let classes {
                     TodayClassesSection(model: classes, today: sync.todayString)
                 }
@@ -1773,7 +1783,7 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
             .readableColumn()
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
-        .refreshable { await sync.load(); await classes?.sync() }
+        .refreshable { await sync.load(); await classes?.sync(); await buddies.refresh() }
         .sheet(item: $recordDate) { date in
             NavigationStack {
                 DayAgendaView(sync: sync, dateString: date.id)

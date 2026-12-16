@@ -122,6 +122,12 @@ final class GroupModel: ObservableObject {
     /// FAB, or replayed from the offline outbox.
     var onActivityPersisted: (() async -> Void)?
 
+    /// Group membership changes who can be invited. Blocking or restricting
+    /// someone also ends their active buddy relationships.
+    var onBuddyAccessChanged: (() -> Void)?
+    private var safetyWrites = 0
+    var changingGroupSafety: Bool { safetyWrites > 0 }
+
     init(
         auth: AuthModel,
         defaults: LocalPersistence = .standard,
@@ -512,6 +518,7 @@ final class GroupModel: ObservableObject {
         let generation = identityCacheGeneration
         let res = try await api.joinGroup(code: code, jwt: jwt)
         guard isCurrentBearer(jwt) else { return res.group }
+        onBuddyAccessChanged?()
         if generation != identityCacheGeneration {
             await load()
             guard isCurrentBearer(jwt) else { return res.group }
@@ -572,6 +579,7 @@ final class GroupModel: ObservableObject {
         guard let jwt = currentJWT else { return }
         try await api.leaveGroup(id: id, jwt: jwt)
         guard isCurrentBearer(jwt) else { return }
+        onBuddyAccessChanged?()
         // A list request still pending predates leaving, so fence it.
         groupListGeneration += 1
         groups.removeAll { $0.id == id }
@@ -905,6 +913,14 @@ final class GroupModel: ObservableObject {
     /// Both safety writes share the same uncertain-response and refresh rules.
     private func changeGroupSafety(_ write: (String) async throws -> Void) async throws {
         guard let jwt = currentJWT else { throw APIError.http(401, "not_signed_in") }
+        // Hide buddy information before sending a block. Do not repopulate
+        // it from a foreground refresh until all safety writes settle.
+        safetyWrites += 1
+        onBuddyAccessChanged?()
+        defer {
+            safetyWrites -= 1
+            if !changingGroupSafety && isCurrentAccount { onBuddyAccessChanged?() }
+        }
         invalidateSharedGroups()
         do {
             try await write(jwt)

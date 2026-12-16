@@ -418,6 +418,7 @@ enum TodayItemChoice: Equatable {
 
 struct TodayItemChoicesSheet: View {
     let item: DailyWorkoutAgenda.Item
+    let today: String
     let choices: [TodayItemChoice]
     let onChoose: (TodayItemChoice) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -442,6 +443,9 @@ struct TodayItemChoicesSheet: View {
                             Text("Changes here are for today only. Your week stays the same.")
                         }
                     }
+                }
+                if !item.isDone && item.status != "skipped" {
+                    BuddyAskChoices(today: today)
                 }
             }
             .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
