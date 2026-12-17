@@ -128,6 +128,16 @@ final class AppStoreScreenshotTests: XCTestCase {
         #endif
     }
 
+    /// Profile and Shared activity share a centered sheet on iPad. The
+    /// usual scroll helper drags at the screen's edge, outside that sheet.
+    private func revealInProfileSheet(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 where !element.exists || !element.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+    }
+
     func testCaptureTodayPlanActivityAndGroup() {
         let app = launch()
         // One day, three sports: the lift leads, the run and ride follow.
@@ -157,19 +167,20 @@ final class AppStoreScreenshotTests: XCTestCase {
         let shared = app.buttons["profile.sharedActivity"]
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: UITestWait.screen))
         if UIDevice.current.userInterfaceIdiom == .pad {
-            // Profile is a centered sheet on iPad. The usual scroll helper
-            // drags at the screen's leading edge, outside that sheet.
-            for _ in 0..<8 where !shared.exists || !shared.isHittable {
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
-                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-            }
+            revealInProfileSheet(shared, in: app)
         } else {
             XCTAssertTrue(app.scroll(toReveal: shared))
         }
         shared.tapWhenReady()
         XCTAssertTrue(labeled("Morning Crew", in: app).waitForExistence(timeout: UITestWait.screen))
-        XCTAssertTrue(labeled("Hill repeats", in: app).waitForExistence(timeout: UITestWait.screen))
+        let ride = labeled("Hill repeats", in: app)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // The lazy feed begins below the member rows in the shorter sheet.
+            revealInProfileSheet(ride, in: app)
+            XCTAssertTrue(ride.waitUntilTappable(), "Show the ride in the iPad capture")
+        } else {
+            XCTAssertTrue(ride.waitForExistence(timeout: UITestWait.screen))
+        }
         capture("06-group")
     }
 
