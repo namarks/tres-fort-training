@@ -83,9 +83,15 @@ struct ShareCardStats: Equatable {
     /// "TEMPO RUN · SAT, DEC 13"
     let kicker: String
 
-    init(_ source: ShareCardSource, unit: RunDistanceUnit, showHeartRate: Bool) {
-        let distance = Self.distance(source, unit: unit)
-        let time = source.seconds.flatMap { $0 > 0 ? Figure(label: "Time", value: RunFormat.duration(Double($0)), unit: "") : nil }
+    /// `progress` (0 to 1) counts the distance and time up from zero for
+    /// the animated story; every other word stays as it ends, so the card
+    /// never changes shape while it plays.
+    init(_ source: ShareCardSource, unit: RunDistanceUnit, showHeartRate: Bool, progress: Double = 1) {
+        let counted = progress.isFinite ? min(max(progress, 0), 1) : 1
+        let distance = Self.distance(source, unit: unit, counted: counted)
+        let time = source.seconds.flatMap {
+            $0 > 0 ? Figure(label: "Time", value: RunFormat.duration(Double($0) * counted), unit: "") : nil
+        }
         var rest: [Figure] = []
         if let distance {
             headline = distance
@@ -102,12 +108,14 @@ struct ShareCardStats: Equatable {
     }
 
     /// Two decimals in the member's unit; swims in yards or meters.
-    static func distance(_ source: ShareCardSource, unit: RunDistanceUnit) -> Figure? {
-        guard let meters = source.meters, meters.isFinite, meters > 0 else { return nil }
+    /// `counted` is the share of the distance shown so far (see `init`).
+    static func distance(_ source: ShareCardSource, unit: RunDistanceUnit, counted: Double = 1) -> Figure? {
+        guard let total = source.meters, total.isFinite, total > 0 else { return nil }
+        let meters = total * counted
         if source.kind == "swim" {
             let yards = unit == .miles
+            guard (yards ? total / 0.9144 : total) < 1e9 else { return nil }
             let value = yards ? meters / 0.9144 : meters
-            guard value < 1e9 else { return nil }
             return Figure(label: "Distance", value: Int(value.rounded()).formatted(), unit: yards ? "yd" : "m")
         }
         return Figure(label: "Distance", value: RunFormat.distance(meters, in: unit), unit: unit.abbreviation)

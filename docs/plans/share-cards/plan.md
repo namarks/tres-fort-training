@@ -1,6 +1,6 @@
 # Share Cards for Stories
 
-Slug: share-cards · Status: active · Updated: 2026-12-14 · Theme: platform
+Slug: share-cards · Status: active · Updated: 2026-12-18 · Theme: platform
 
 ## Goal
 
@@ -30,7 +30,7 @@ first, tidied plan card, the Share sheet).
 
 ## Phases
 
-- [ ] **P0 — Stats sticker and the Share sheet (iPhone)**
+- [x] **P0 — Stats sticker and the Share sheet (iPhone)** (PR #77)
   - Share on an activity's detail (`DayAgendaView` focused on one
     activity) and on the run summary after recording. It covers runs, rides,
     walks and other workouts with a distance or a time. Lifting days follow
@@ -61,18 +61,33 @@ first, tidied plan card, the Share sheet).
     days (see Notes). Activities from intervals.icu keep their existing
     attribution through `SourceAttributionLabel`. WHOOP workouts offer no
     Share while WHOOP data stays out of group views.
-- [ ] **P1 — Straight to Instagram Stories**
-  - Share to Stories, the one orange action on the Share sheet, opens
-    Instagram's story composer with the sticker as the sticker layer and the
-    photo (or the navy background) as the background layer. It uses
-    Instagram's `instagram-stories://share` URL scheme and pasteboard
-    items, `instagram-stories` in `LSApplicationQueriesSchemes`, and the
-    Meta app ID as `source_application`.
-  - Before Instagram opens, the link is copied, and one line on the Share
-    sheet says to paste it with a Link sticker. Instagram doesn't let other
-    apps add a tappable link to a Story.
-  - When Instagram isn't installed, Share to Stories falls back to the
-    share sheet.
+- [ ] **P1 — Straight to Instagram Stories, still or animated**
+  - Share to Instagram Stories, the one orange action on the Share sheet,
+    opens Instagram's story composer with the sticker (cut to its own size)
+    as a movable sticker layer over the member's photo, or over the navy
+    background as Instagram's background colors. A clear card goes as the
+    sticker alone. It uses Instagram's `instagram-stories://share` URL
+    scheme and pasteboard items, `instagram-stories` in
+    `LSApplicationQueriesSchemes`, and the Meta app ID as
+    `source_application` (`ios/TresFort/Share/InstagramStories.swift`).
+  - Animate (owner, 2026-12-18: focus on Instagram Stories): the card as a
+    6-second 1080 × 1920 H.264 video in which the route draws itself and
+    the distance and time count up, then hold
+    (`ShareStoryVideo.swift`). It goes to Instagram as the story's
+    background video, and works without the app ID too: More… shares the
+    video and Save video adds it to Photos. The preview plays it, still
+    when Reduce Motion is on.
+  - The link rides in the same pasteboard item as plain text, so pasting
+    into Instagram's Link sticker gives the Tres Fort link, and one line
+    on the Share sheet says so. Instagram doesn't let other apps add a
+    tappable link to a Story. Check on the device that Instagram leaves
+    the text on the pasteboard; if it doesn't, copy the link on return.
+  - The button stays hidden while `InstagramStories.appID` is empty or
+    Instagram isn't installed, and falls back to the share sheet when
+    Instagram doesn't open. The code ships ahead of the app ID; setting it
+    is a one-line change.
+  - Reels and Facebook Stories take the same app ID and could reuse the
+    video later; the owner chose Stories only for now.
 - [ ] **P2 — A link that opens the app or the App Store**
   - A short `tresfort.app` path such as `/get` is a Universal Link, next to
     the `/join/*` paths in the AASA. It opens Tres Fort when the app is
@@ -111,11 +126,14 @@ first, tidied plan card, the Share sheet).
 
 ## Next step
 
-**Now (@agent):** Drive the P0 iPhone build (`ios/TresFort/Share/`) through
-CI and Codex, then the owner checks it on TestFlight with a real run.
+**Now (@agent):** Drive the P1 build (Instagram handoff and the animated
+story) through CI and Codex. When the owner sends the Meta app ID, set
+`InstagramStories.appID` in a one-line PR.
 
-**Owner:** Create a Meta developer app for P1 and send its app ID. Email
-Garmin the share mockups if Garmin-direct runs should be shareable.
+**Owner:** Create a Meta developer app, switch it to Live (it needs the
+privacy policy URL, `tresfort.app/privacy`), and send its app ID. Try P0
+and the animated story's Save video on a TestFlight build. Email Garmin
+the share mockups if Garmin-direct runs should be shareable.
 
 ## Notes / open questions
 

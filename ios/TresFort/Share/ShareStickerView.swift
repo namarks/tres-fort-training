@@ -48,6 +48,15 @@ struct ShareCardOptions: Equatable {
     func ink(hasPhoto: Bool) -> ShareCardInk {
         background == .navy || (background == .photo && !hasPhoto) ? .white : ink
     }
+
+    /// The same card as a sticker alone: no background, in the ink the full
+    /// card would use.
+    func sticker(hasPhoto: Bool) -> ShareCardOptions {
+        var out = self
+        out.ink = ink(hasPhoto: hasPhoto)
+        out.background = .clear
+        return out
+    }
 }
 
 /// A story share card at 360 × 640 points, rendered at 3x to 1080 × 1920.
@@ -60,30 +69,62 @@ struct ShareStickerView: View {
     let options: ShareCardOptions
     let unit: RunDistanceUnit
     var photo: UIImage? = nil
+    /// How far the animated story has played (0 to 1): the route draws on
+    /// and the distance and time count up. A still card is 1.
+    var progress: Double = 1
+    /// Only the sticker itself, cut to its own size on a clear background,
+    /// for Instagram's movable sticker layer.
+    var cropped = false
 
     private var ink: ShareCardInk { options.ink(hasPhoto: photo != nil) }
     private var inkColor: Color { ink == .white ? BrandPalette.stickerWhite : BrandPalette.fortNavy }
     private var softColor: Color { inkColor.opacity(ink == .white ? 0.8 : 0.72) }
     private var shadowColor: Color { ink == .white ? BrandPalette.stickerShadow.opacity(0.45) : .clear }
-    private var stats: ShareCardStats { ShareCardStats(source, unit: unit, showHeartRate: options.showsHeartRate) }
+    private var stats: ShareCardStats {
+        ShareCardStats(source, unit: unit, showHeartRate: options.showsHeartRate, progress: progress)
+    }
+    private var drawn: CGFloat { CGFloat(progress.isFinite ? min(max(progress, 0), 1) : 1) }
     private var route: [[ShareCardSource.Point]] {
         options.hidesEnds ? ShareRoute.trimmed(source.route, meters: ShareCard.trimMeters(unit)) : source.route
     }
 
     var body: some View {
-        ZStack {
-            background
-            Group {
-                switch options.layout {
-                case .corner: corner
-                case .centered: centered
+        if cropped {
+            sticker
+                .padding(16)
+                .fixedSize()
+        } else {
+            ZStack {
+                background
+                Group {
+                    switch options.layout {
+                    case .corner:
+                        sticker
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 150)
+                    case .centered:
+                        sticker
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .padding(.top, 150)
+                    }
                 }
             }
-            .foregroundStyle(inkColor)
-            .shadow(color: shadowColor, radius: 3, x: 0, y: 1)
+            .frame(width: Self.size.width, height: Self.size.height)
+            .clipped()
         }
-        .frame(width: Self.size.width, height: Self.size.height)
-        .clipped()
+    }
+
+    /// The words, numbers, route and brand, without the background.
+    private var sticker: some View {
+        Group {
+            switch options.layout {
+            case .corner: corner
+            case .centered: centered
+            }
+        }
+        .foregroundStyle(inkColor)
+        .shadow(color: shadowColor, radius: 3, x: 0, y: 1)
     }
 
     @ViewBuilder private var background: some View {
@@ -112,6 +153,7 @@ struct ShareStickerView: View {
                 let line = route
                 if !line.isEmpty {
                     ShareRouteShape(segments: line)
+                        .trim(from: 0, to: drawn)
                         .stroke(inkColor, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                         .frame(width: 78, height: 64)
                 }
@@ -137,10 +179,6 @@ struct ShareStickerView: View {
                 .padding(.top, 4)
             attribution
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .padding(.leading, 24)
-        .padding(.trailing, 24)
-        .padding(.bottom, 150)
     }
 
     /// The route and every number across the middle.
@@ -149,6 +187,7 @@ struct ShareStickerView: View {
             let line = route
             if !line.isEmpty {
                 ShareRouteShape(segments: line)
+                    .trim(from: 0, to: drawn)
                     .stroke(inkColor, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                     .frame(width: 170, height: 120)
             }
@@ -171,8 +210,7 @@ struct ShareStickerView: View {
             attribution
         }
         .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.top, 150)
+        .frame(width: Self.size.width)
     }
 
     private func kicker(size: CGFloat) -> some View {
@@ -272,6 +310,30 @@ enum ShareCardRenderer {
         renderer.proposedSize = ProposedViewSize(ShareStickerView.size)
         renderer.isOpaque = options.background != .clear
         return renderer.uiImage?.pngData()
+    }
+
+    /// The sticker alone, cut to its own size with a clear background, for
+    /// Instagram's movable sticker layer.
+    static func stickerPNG(source: ShareCardSource, options: ShareCardOptions, unit: RunDistanceUnit,
+                           hasPhoto: Bool) -> Data? {
+        let renderer = ImageRenderer(content: ShareStickerView(source: source, options: options.sticker(hasPhoto: hasPhoto),
+                                                               unit: unit, cropped: true))
+        renderer.scale = 3
+        renderer.isOpaque = false
+        return renderer.uiImage?.pngData()
+    }
+
+    /// One frame of the animated story, at 1080 × 1920.
+    static func frame(source: ShareCardSource, options: ShareCardOptions, unit: RunDistanceUnit,
+                      photo: UIImage?, progress: Double) -> CGImage? {
+        var options = options
+        if options.background == .clear { options.background = .navy }
+        let renderer = ImageRenderer(content: ShareStickerView(source: source, options: options, unit: unit,
+                                                               photo: photo, progress: progress))
+        renderer.scale = 3
+        renderer.proposedSize = ProposedViewSize(ShareStickerView.size)
+        renderer.isOpaque = true
+        return renderer.cgImage
     }
 
     /// The chosen photo upright and no larger than the card needs.

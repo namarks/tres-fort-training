@@ -28,6 +28,10 @@
     <string>Transcribe workout feedback on this device. Only text you save is shared with your coach.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Save the share cards you make of your workouts to Photos.</string>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>instagram-stories</string>
+    </array>
   <key>CFBundleIdentifier</key>
   <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key>

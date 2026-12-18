@@ -45,25 +45,35 @@ struct ShareActivityButton: View {
 }
 
 /// Make a story card from one activity: pick a layout and a background (your
-/// photo, navy, or clear for a sticker), then share or save it. The image is
-/// made on the iPhone; nothing about the activity is uploaded.
+/// photo, navy, or clear for a sticker), still or animated, then send it to
+/// Instagram Stories, share or save it. The card is made on the iPhone;
+/// nothing about the activity is uploaded.
 struct ShareActivitySheet: View {
     let source: ShareCardSource
     var onClose: () -> Void
 
     @AppStorage(RunDistanceUnit.preferenceKey) private var unitRaw = RunDistanceUnit.miles.rawValue
     private var unit: RunDistanceUnit { RunDistanceUnit(rawValue: unitRaw) ?? .miles }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var options = ShareCardOptions()
+    @State private var animated = false
     @State private var photoItem: PhotosPickerItem?
     @State private var photo: UIImage?
     @State private var payload: SharePayload?
     @State private var status: String?
-    @State private var saving = false
+    @State private var busy: String?
+    @State private var instagram = false
+    @State private var video: MadeVideo?
 
     private static let previewScale: CGFloat = 0.55
     private var hasRoute: Bool { source.route.contains { $0.count > 1 } }
     private var hasHeartRate: Bool { (source.averageHeartRate ?? 0) > 0 }
+    private var shownPhoto: UIImage? { options.background == .photo ? photo : nil }
+    /// A video always has a background, so Clear is for still cards only.
+    private var backgrounds: [ShareCardBackground] {
+        animated ? ShareCardBackground.allCases.filter { $0 != .clear } : ShareCardBackground.allCases
+    }
 
     var body: some View {
         NavigationStack {
@@ -71,6 +81,8 @@ struct ShareActivitySheet: View {
                 VStack(spacing: 16) {
                     preview
                     controls
+                        // The video in the making keeps the choices it started with.
+                        .disabled(busy != nil)
                     Text("For an Instagram Story, Tres Fort copies its link as you share. Paste it with Instagram’s Link sticker.")
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
@@ -92,9 +104,16 @@ struct ShareActivitySheet: View {
                 }
             }
         }
+        .task { instagram = InstagramStories.isAvailable }
         .task(id: photoItem) { await loadPhoto() }
+        .onChange(of: animated) { _, on in
+            if on, options.background == .clear { options.background = .navy }
+        }
+        .onDisappear {
+            if let video { ShareStoryVideo.discard(video.url) }
+        }
         .sheet(item: $payload) { payload in
-            ShareCardActivityView(items: [payload.image, ShareCardLinkItem(url: ShareCard.link)])
+            ShareCardActivityView(items: payload.items)
                 .presentationDetents([.medium, .large])
         }
     }
@@ -105,16 +124,28 @@ struct ShareActivitySheet: View {
             if options.background == .clear {
                 ShareCheckerboard()
             }
-            ShareStickerView(source: source, options: options, unit: unit,
-                             photo: options.background == .photo ? photo : nil)
-                .scaleEffect(scale, anchor: .topLeading)
+            Group {
+                if animated && !reduceMotion {
+                    // Plays the story on a loop, the way the video will.
+                    TimelineView(.animation) { context in
+                        let timing = ShareStoryVideo.Timing()
+                        let time = context.date.timeIntervalSinceReferenceDate
+                            .truncatingRemainder(dividingBy: timing.duration)
+                        ShareStickerView(source: source, options: options, unit: unit, photo: shownPhoto,
+                                         progress: ShareStoryVideo.progress(at: time, timing: timing))
+                    }
+                } else {
+                    ShareStickerView(source: source, options: options, unit: unit, photo: shownPhoto)
+                }
+            }
+            .scaleEffect(scale, anchor: .topLeading)
         }
         .frame(width: ShareStickerView.size.width * scale, height: ShareStickerView.size.height * scale,
                alignment: .topLeading)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.surface2, lineWidth: 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Preview of the share card")
+        .accessibilityLabel(animated ? "Preview of the animated share card" : "Preview of the share card")
         .accessibilityIdentifier("share.preview")
     }
 
@@ -129,7 +160,7 @@ struct ShareActivitySheet: View {
             }
             labeled("Background") {
                 Picker("Background", selection: $options.background) {
-                    ForEach(ShareCardBackground.allCases) { Text($0.title).tag($0) }
+                    ForEach(backgrounds) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("share.background")
@@ -152,6 +183,16 @@ struct ShareActivitySheet: View {
                     .accessibilityIdentifier("share.ink")
                 }
             }
+            Toggle(isOn: $animated) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Animate")
+                    Text(hasRoute ? "The route draws itself and the numbers count up, as a video"
+                                  : "The numbers count up, as a video")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                }
+            }
+            .tint(Theme.accent)
+            .accessibilityIdentifier("share.animated")
             if hasRoute {
                 Toggle(isOn: $options.hidesEnds) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -186,32 +227,57 @@ struct ShareActivitySheet: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if let status {
-                Text(status)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("share.status")
+            if let note = busy ?? status {
+                HStack(spacing: 8) {
+                    if busy != nil { ProgressView() }
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                        .multilineTextAlignment(.center)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("share.status")
             }
-            Button {
-                share()
-            } label: {
-                Label("Share", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
+            if instagram {
+                // Instagram is the one orange action; the share sheet is More.
+                Button {
+                    Task { await shareToInstagram() }
+                } label: {
+                    Label("Share to Instagram Stories", systemImage: "camera")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WorkoutPrimaryButtonStyle())
+                .accessibilityIdentifier("share.instagram")
+                Button {
+                    Task { await share() }
+                } label: {
+                    Label("More…", systemImage: "square.and.arrow.up")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .foregroundStyle(Theme.accent)
+                .accessibilityIdentifier("share.send")
+            } else {
+                Button {
+                    Task { await share() }
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WorkoutPrimaryButtonStyle())
+                .accessibilityIdentifier("share.send")
             }
-            .buttonStyle(WorkoutPrimaryButtonStyle())
-            .accessibilityIdentifier("share.send")
             Button {
                 Task { await save() }
             } label: {
-                Text(saving ? "Saving…" : "Save image")
+                Text(animated ? "Save video" : "Save image")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .foregroundStyle(Theme.accent)
-            .disabled(saving)
             .accessibilityIdentifier("share.save")
         }
+        .disabled(busy != nil)
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 8)
@@ -219,27 +285,103 @@ struct ShareActivitySheet: View {
     }
 
     private func render() -> Data? {
-        ShareCardRenderer.pngData(source: source, options: options, unit: unit,
-                                  photo: options.background == .photo ? photo : nil)
+        ShareCardRenderer.pngData(source: source, options: options, unit: unit, photo: shownPhoto)
     }
 
-    private func share() {
-        guard let data = render(), let image = UIImage(data: data) else {
-            status = "The card couldn’t be made. Try again."
-            return
+    /// The animated story for the current choices, made once and reused
+    /// until a choice changes.
+    private func makeVideo() async -> URL? {
+        let key = videoKey
+        if let video, video.key == key { return video.url }
+        busy = "Making the video…"
+        defer { busy = nil }
+        guard let url = try? await ShareStoryVideo.write(source: source, options: options, unit: unit,
+                                                         photo: shownPhoto) else { return nil }
+        // Never hand on a video made from choices that have since changed.
+        guard videoKey == key else {
+            ShareStoryVideo.discard(url)
+            return nil
         }
+        if let video { ShareStoryVideo.discard(video.url) }
+        video = MadeVideo(key: key, url: url)
+        return url
+    }
+
+    private var videoKey: MadeVideo.Key {
+        MadeVideo.Key(options: options, unit: unit, photo: shownPhoto.map { ObjectIdentifier($0) })
+    }
+
+    private func share() async {
         status = nil
-        payload = SharePayload(image: image)
+        let link = ShareCardLinkItem(url: ShareCard.link)
+        if animated {
+            guard let url = await makeVideo() else {
+                status = "The video couldn’t be made. Try again."
+                return
+            }
+            payload = SharePayload(items: [url, link])
+        } else {
+            guard let data = render(), let image = UIImage(data: data) else {
+                status = "The card couldn’t be made. Try again."
+                return
+            }
+            payload = SharePayload(items: [image, link])
+        }
+    }
+
+    private func shareToInstagram() async {
+        status = nil
+        let background: InstagramStories.Background?
+        var sticker: Data?
+        if animated {
+            guard let url = await makeVideo(), let data = try? Data(contentsOf: url) else {
+                status = "The video couldn’t be made. Try again."
+                return
+            }
+            background = .video(data)
+        } else {
+            sticker = ShareCardRenderer.stickerPNG(source: source, options: options, unit: unit,
+                                                   hasPhoto: shownPhoto != nil)
+            guard sticker != nil else {
+                status = "The card couldn’t be made. Try again."
+                return
+            }
+            switch options.background {
+            case .photo where shownPhoto != nil:
+                background = shownPhoto?.jpegData(compressionQuality: 0.9).map { InstagramStories.Background.image($0) }
+            case .clear:
+                // Instagram picks colors from the sticker; add a photo there.
+                background = nil
+            case .photo, .navy:
+                background = .colors(top: InstagramStories.navyHex, bottom: InstagramStories.navyHex)
+            }
+        }
+        if await InstagramStories.share(background: background, sticker: sticker, link: ShareCard.link) {
+            status = "Link copied. In Instagram, add a Link sticker and paste it."
+        } else {
+            await share()
+        }
     }
 
     private func save() async {
-        guard let data = render() else {
-            status = "The card couldn’t be made. Try again."
-            return
+        status = nil
+        if animated {
+            guard let url = await makeVideo() else {
+                status = "The video couldn’t be made. Try again."
+                return
+            }
+            busy = "Saving…"
+            status = await ShareCardPhotos.save(video: url)
+            busy = nil
+        } else {
+            guard let data = render() else {
+                status = "The card couldn’t be made. Try again."
+                return
+            }
+            busy = "Saving…"
+            status = await ShareCardPhotos.save(png: data)
+            busy = nil
         }
-        saving = true
-        defer { saving = false }
-        status = await ShareCardPhotos.save(png: data)
     }
 
     private func loadPhoto() async {
@@ -256,20 +398,41 @@ struct ShareActivitySheet: View {
 
 private struct SharePayload: Identifiable {
     let id = UUID()
-    let image: UIImage
+    let items: [Any]
 }
 
-/// Saves a card to Photos as PNG, so a clear sticker keeps its transparency.
+/// A story video already made, and the choices it was made with.
+private struct MadeVideo {
+    struct Key: Equatable {
+        let options: ShareCardOptions
+        let unit: RunDistanceUnit
+        let photo: ObjectIdentifier?
+    }
+
+    let key: Key
+    let url: URL
+}
+
+/// Saves a card to Photos: a still as PNG, so a clear sticker keeps its
+/// transparency, or the animated story as a video.
 enum ShareCardPhotos {
     /// What to tell the member afterwards.
     static func save(png: Data) async -> String {
+        await save { $0.addResource(with: .photo, data: png, options: nil) }
+    }
+
+    static func save(video url: URL) async -> String {
+        await save { $0.addResource(with: .video, fileURL: url, options: nil) }
+    }
+
+    private static func save(_ add: @escaping @Sendable (PHAssetCreationRequest) -> Void) async -> String {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             return "Tres Fort can’t add to Photos. Allow it in Settings → Tres Fort → Photos."
         }
         do {
             try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: png, options: nil)
+                add(PHAssetCreationRequest.forAsset())
             }
             return "Saved to Photos."
         } catch {
