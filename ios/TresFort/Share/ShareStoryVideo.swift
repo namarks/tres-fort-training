@@ -101,6 +101,11 @@ enum ShareStoryVideo {
                 last = (shown, made)
             }
             while !input.isReadyForMoreMediaData {
+                // A writer that failed (a full disk, say) never gets ready again.
+                guard writer.status == .writing else {
+                    writer.cancelWriting()
+                    throw writer.error ?? Failure.writer
+                }
                 try await Task.sleep(nanoseconds: 5_000_000)
             }
             let time = CMTime(value: CMTimeValue(index), timescale: CMTimeScale(timing.framesPerSecond))

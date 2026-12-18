@@ -81,6 +81,8 @@ struct ShareActivitySheet: View {
                 VStack(spacing: 16) {
                     preview
                     controls
+                        // The video in the making keeps the choices it started with.
+                        .disabled(busy != nil)
                     Text("For an Instagram Story, Tres Fort copies its link as you share. Paste it with Instagram’s Link sticker.")
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
@@ -289,15 +291,24 @@ struct ShareActivitySheet: View {
     /// The animated story for the current choices, made once and reused
     /// until a choice changes.
     private func makeVideo() async -> URL? {
-        let key = MadeVideo.Key(options: options, unit: unit, photo: shownPhoto.map { ObjectIdentifier($0) })
+        let key = videoKey
         if let video, video.key == key { return video.url }
         busy = "Making the video…"
         defer { busy = nil }
         guard let url = try? await ShareStoryVideo.write(source: source, options: options, unit: unit,
                                                          photo: shownPhoto) else { return nil }
+        // Never hand on a video made from choices that have since changed.
+        guard videoKey == key else {
+            ShareStoryVideo.discard(url)
+            return nil
+        }
         if let video { ShareStoryVideo.discard(video.url) }
         video = MadeVideo(key: key, url: url)
         return url
+    }
+
+    private var videoKey: MadeVideo.Key {
+        MadeVideo.Key(options: options, unit: unit, photo: shownPhoto.map { ObjectIdentifier($0) })
     }
 
     private func share() async {
