@@ -22,6 +22,7 @@ import { diagnosticErrorType } from '../errors';
 import { FitParseError, parseFit, type FitActivity } from '../fitFile';
 import { encodeHeartRate, type EncodedHeartRate } from '../heartRateSeries';
 import { fitPowerSeries, type EncodedPowerSeries } from '../powerSeries';
+import { fitRunParts } from '../runParts';
 import { heartRateStreamSummary, powerStreamSummary } from '../trainingLoad';
 import {
   deleteGarminRegistration, downloadGarminFile, fetchGarminPermissions, garminCodeVerifier, refreshGarminTokens,
@@ -76,6 +77,9 @@ export interface GarminWorkout {
   /** A ride's power and cadence (run-detail-charts P7); absent from a file
    * queued before it. */
   power_series?: EncodedPowerSeries | null;
+  /** A run's running and walking parts (run-detail-charts P9); absent from a
+   * file queued before it. */
+  run_parts?: { parts: string | null; key: string } | null;
 }
 
 export function garminWorkoutFromFit(fit: FitActivity): GarminWorkout {
@@ -102,6 +106,7 @@ export function garminWorkoutFromFit(fit: FitActivity): GarminWorkout {
     stream_hr_sec: hr ? Math.round(hr.seconds) : null,
     heart_rate: encodeHeartRate(fit.hr, fit.start_utc_ms),
     power_series: fitPowerSeries(fit),
+    run_parts: fitRunParts(fit),
   };
 }
 

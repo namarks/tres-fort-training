@@ -31,7 +31,7 @@ import {
 import { isSport } from '../sports';
 import { parseSwimDetail } from '../swimDetail';
 import { asEncodedRoute } from '../activityRoute';
-import { importFitActivity, deleteFitActivity, setActivityEffort } from '../db';
+import { importFitActivity, deleteFitActivity, setActivityEffort, setActivityPaceBasis } from '../db';
 import type { EventBuildResult, ExerciseReplacementTargets, HealthKitStreams, ProgramInput, ScheduleInput, SetProgramResult } from '../db';
 import { isGroupId } from '../exerciseGroups';
 import { isPartnerStartInput } from '../partnerTraining';
@@ -2184,6 +2184,22 @@ apiRoutes.put('/activities/:id/effort', async (c) => {
     return c.json({ error: 'invalid_fields', fields: ['effort'] }, 400);
   }
   const activity = await setActivityEffort(c.env.DB, c.get('userId'), c.req.param('id'), effort as number | null);
+  if (!activity) return c.json({ error: 'not_found' }, 404);
+  return c.json({ activity });
+});
+
+// PUT /api/activities/:id/pace — which pace one of the member's runs leads
+// with (docs/plans/run-detail-charts P9). Body `{ basis: 'whole' }` when a
+// stretch taken for a walk wasn't one, or `{ basis: null }` to lead with the
+// running pace again. The parts, the time and the distance stay as they are.
+// Idempotent. 404 for an activity that isn't one of the member's runs.
+apiRoutes.put('/activities/:id/pace', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const parsed = await readMutationBody(c);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const basis = parsed.body.basis;
+  if (basis !== null && basis !== 'whole') return c.json({ error: 'invalid_fields', fields: ['basis'] }, 400);
+  const activity = await setActivityPaceBasis(c.env.DB, c.get('userId'), c.req.param('id'), basis);
   if (!activity) return c.json({ error: 'not_found' }, 404);
   return c.json({ activity });
 });

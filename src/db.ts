@@ -6,6 +6,8 @@ import {
 } from './services/intervalsSync';
 import { createOAuthGrantService } from './services/oauthGrants';
 import { refreshActivityLoads } from './services/activityLoad';
+import { keepRunPartsStatement, refreshRunParts, type RunPartsRow } from './services/runParts';
+import { distancePointsFromStreams, fitRunParts, runPartsKey, storedRunParts } from './runParts';
 import { createWhoopService, retireWhoopDuplicates } from './services/whoop';
 import {
   createGarminService, ACTIVITY_PERMISSION_SQL as GARMIN_ACTIVITY_PERMISSION_SQL, type GarminFileMeta, type GarminWorkout,
@@ -14,7 +16,7 @@ import { heartRateStreamSummary, powerStreamSummary, type Sample } from './train
 import type { FitActivity } from './fitFile';
 import type { TcxRun } from './tcxFile';
 import { decodeRoute, encodeRoute, parseStoredRoute, routePointCount, type EncodedRoute } from './activityRoute';
-import { buildActivityStreams, trackFromPowerSeries, trackFromRoute, type ActivityStreams } from './activityStreams';
+import { buildActivityStreams, samplesFromProvider, trackFromPowerSeries, trackFromRoute, type ActivityStreams } from './activityStreams';
 import { decodeHeartRate, encodeHeartRate, parseStoredHeartRate, type EncodedHeartRate } from './heartRateSeries';
 import {
   decodeValues, encodePowerSeries, fitPowerSeries, parseStoredPowerSeries, powerSeriesPoints, type EncodedPowerSeries,
@@ -10705,7 +10707,7 @@ export const { syncExternalEvents, getUpcomingRides, reconcileIntervalsConnectio
   getUserIntervalsCreds: getStoredUserIntervalsCreds, findOwnerRow, userHasTouchedIntervalsCreds,
   seedOwnerIntervalsCredsFromEnv, ensureOwnerUser, getIntervalsConnectionStatus,
   getUserTimezone, todayInTz, dedupeHealthKitAgainstIntervals, refreshActivityLoads,
-  keepIntervalsRideSeries,
+  keepIntervalsRideSeries, refreshRunParts, keepIntervalsRunParts,
 });
 export type {
   EnduranceActivityInput, EnduranceLogResult, IntervalsDeleteResult, RecordedRunCopyDeleteResult, RecordedRunInput,
@@ -10713,6 +10715,7 @@ export type {
 } from './services/intervalsActivityWrite';
 export { MAX_RECORDING_BYTES, recordingFormat } from './services/intervalsActivityWrite';
 export { refreshActivityLoads, setActivityEffort } from './services/activityLoad';
+export { refreshRunParts, setActivityPaceBasis } from './services/runParts';
 export type {
   PendingWhoopCredential, RecoveryDayView, WhoopStatus, WhoopSyncResult, WhoopSyncStatus,
 } from './services/whoop';
@@ -11055,7 +11058,10 @@ export async function upsertDeviceHealthActivity(
     .prepare('SELECT date FROM external_activities WHERE id = ?1 AND user_id = ?2')
     .bind(id, userId)
     .first<{ date: string }>();
-  if (stored) await refreshActivityLoads(db, userId, { fromDate: stored.date, toDate: stored.date });
+  if (stored) {
+    await refreshActivityLoads(db, userId, { fromDate: stored.date, toDate: stored.date });
+    await refreshRunParts(db, userId, { fromDate: stored.date, toDate: stored.date });
+  }
   const row = await db
     .prepare('SELECT * FROM external_activities WHERE id = ?1 AND user_id = ?2')
     .bind(id, userId)
@@ -11151,6 +11157,8 @@ export async function importFitActivity(
   const heartRate = encodeHeartRate(fit.hr, fit.start_utc_ms);
   // Its power and cadence, kept for a ride's charts (P7).
   const powerSeries = fitPowerSeries(fit);
+  // Which stretches of a run were walked (P9).
+  const runParts = fitRunParts(fit);
   const existing = await findStored();
   if (existing) {
     // The same file uploaded again adds the series to a workout imported
@@ -11176,9 +11184,10 @@ export async function importFitActivity(
           moving_time_sec,elapsed_time_sec,distance_m,average_watts,
           weighted_avg_watts,average_hr,max_hr,training_load,intensity,
           calories,elevation_gain_m,raw,synced_at,deleted_at,canonical,duplicate_of,
-          start_date_utc_ms,source_timezone,stream_np_w,stream_hr_rms,stream_hr_sec,sport)
+          start_date_utc_ms,source_timezone,stream_np_w,stream_hr_rms,stream_hr_sec,sport,
+          run_parts,run_parts_key)
        VALUES (?1,?2,'fit',?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,NULL,NULL,
-               ?15,?16,?17,?18,NULL,1,NULL,?19,?20,?21,?22,?23,?24)
+               ?15,?16,?17,?18,NULL,1,NULL,?19,?20,?21,?22,?23,?24,?25,?26)
        ON CONFLICT DO NOTHING`,
     )
     .bind(
@@ -11188,7 +11197,7 @@ export async function importFitActivity(
       fit.avg_hr, intOrNull(fit.max_hr), intOrNull(fit.calories), fit.ascent_m,
       JSON.stringify({ source: 'fit' }), ts,
       fit.start_utc_ms, local.zone, npW, hr?.rms_bpm ?? null, hr ? Math.round(hr.seconds) : null,
-      fit.sport,
+      fit.sport, runParts?.parts ?? null, runParts?.key ?? null,
     );
   const [inserted] = await db.batch([
     insert,
@@ -11272,9 +11281,10 @@ export async function importGarminActivity(
           moving_time_sec,elapsed_time_sec,distance_m,average_watts,
           weighted_avg_watts,average_hr,max_hr,training_load,intensity,
           calories,elevation_gain_m,raw,synced_at,deleted_at,canonical,duplicate_of,
-          start_date_utc_ms,source_timezone,stream_np_w,stream_hr_rms,stream_hr_sec,sport)
+          start_date_utc_ms,source_timezone,stream_np_w,stream_hr_rms,stream_hr_sec,sport,
+          run_parts,run_parts_key)
        SELECT ?1,?2,'garmin',?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,NULL,NULL,
-              ?15,?16,?17,?18,NULL,1,NULL,?19,?20,?21,?22,?23,?24
+              ?15,?16,?17,?18,NULL,1,NULL,?19,?20,?21,?22,?23,?24,?26,?27
         WHERE EXISTS (SELECT 1 FROM provider_connections
                        WHERE user_id = ?2 AND provider = 'garmin' AND connection_id = ?25
                          AND ${GARMIN_ACTIVITY_PERMISSION_SQL})
@@ -11288,7 +11298,7 @@ export async function importGarminActivity(
       w.avg_hr, w.max_hr, w.calories, w.ascent_m,
       raw, now(),
       w.start_utc_ms, local.zone, w.stream_np_w, w.stream_hr_rms, w.stream_hr_sec,
-      w.sport, connectionId,
+      w.sport, connectionId, w.run_parts?.parts ?? null, w.run_parts?.key ?? null,
     );
   const [inserted] = await db.batch([
     insert,
@@ -11493,6 +11503,7 @@ export async function storeRecordedRun(
     if (memberDeleted(stored)) return { activity: stored, deduplicated: true, deleted: true };
     await dedupeHealthKitAgainstIntervals(db, userId);
     await refreshActivityLoads(db, userId, { fromDate: stored.date, toDate: stored.date });
+    await refreshRunParts(db, userId);
     return { activity: (await read()) ?? stored, deduplicated: true, deleted: false };
   };
   const recovery = input.recovery ?? null;
@@ -11594,6 +11605,8 @@ export async function storeRecordedRun(
   }
   await dedupeHealthKitAgainstIntervals(db, userId);
   await refreshActivityLoads(db, userId, { fromDate: input.date, toDate: input.date });
+  // Over all history, so runs kept before P9 fill in a few at a time.
+  await refreshRunParts(db, userId);
   const row = await read();
   if (!row) throw new Error('recorded_run_insert_failed');
   return { activity: row, deduplicated: false, deleted: false };
@@ -11797,6 +11810,70 @@ async function keepIntervalsRideSeries(
   return kept;
 }
 
+/** intervals.icu runs whose distance one sync reads: each costs one request. */
+export const INTERVALS_RUN_PARTS_PER_SYNC = 3;
+
+/**
+ * Find which stretches of the member's intervals.icu runs were walked
+ * (run-detail-charts P9), for runs in the synced window that Tres Fort keeps
+ * no route of: a watch's run that no iPhone recorded. The distance is read
+ * from intervals.icu once and only the parts are stored, at most
+ * INTERVALS_RUN_PARTS_PER_SYNC runs a sync, the newest and then the rest in
+ * turn, as keepIntervalsRideSeries does. A run whose totals changed is read
+ * again. Returns how many runs it looked at.
+ */
+async function keepIntervalsRunParts(
+  db: D1Database,
+  env: Env,
+  userId: string,
+  window: { fromDate: string; toDate: string },
+  deps: { fetcher?: Fetcher } = {},
+): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT a.id, a.external_id, a.moving_time_sec, a.distance_m, a.run_parts_key
+         FROM external_activities a
+        WHERE a.user_id = ?1 AND a.source = 'intervals' AND a.kind = 'run' AND a.deleted_at IS NULL
+          AND a.date >= ?2 AND a.date <= ?3
+          AND a.moving_time_sec IS NOT NULL AND a.distance_m IS NOT NULL
+          AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(a.raw) THEN a.raw ELSE '{}' END, '$.stream_types') st
+                       WHERE st.value IN ('distance','latlng'))
+          AND a.id NOT IN (SELECT COALESCE(c.duplicate_of, c.id) FROM activity_routes r
+                             JOIN external_activities c ON c.id = r.activity_id AND c.user_id = r.user_id
+                            WHERE r.user_id = ?1)
+        ORDER BY a.date DESC, a.start_date_local_ms DESC, a.id
+        LIMIT 500`,
+    )
+    .bind(userId, window.fromDate, window.toDate)
+    .all<RunPartsRow & { external_id: string; run_parts_key: string | null }>();
+  const due = results.filter((row) => row.run_parts_key !== runPartsKey('intervals', row));
+  if (due.length === 0) return 0;
+  const counter = await db.prepare('SELECT intervals_activities_sync_attempt AS n FROM users WHERE id = ?1')
+    .bind(userId).first<{ n: number | null }>();
+  const cred = await resolveIntervalsCredential(db, env, userId);
+  if (!cred) return 0;
+  let looked = 0;
+  for (const run of takeInTurn(due, INTERVALS_RUN_PARTS_PER_SYNC, counter?.n ?? 0)) {
+    const fetched = await fetchActivityChartStreams(cred.apiKey, run.external_id, {
+      fetcher: deps.fetcher,
+      accessToken: cred.accessToken,
+      timeoutMs: 10_000,
+    });
+    if (!fetched.ok) {
+      const refused = fetched.reason === 'disabled'
+        || (fetched.reason === 'http' && fetched.status !== undefined && fetched.status < 500 && fetched.status !== 429);
+      if (refused) continue;
+      break;
+    }
+    const streams = fetched.value ? buildActivityStreams(samplesFromProvider(fetched.value).track) : null;
+    await keepRunPartsStatement(
+      db, userId, run, storedRunParts('intervals', distancePointsFromStreams(streams), run),
+    ).run();
+    looked += 1;
+  }
+  return looked;
+}
+
 /**
  * The heart-rate series Tres Fort keeps for one of the member's workouts
  * (run-detail-charts P3): the activity's own, or one dedup hid behind it.
@@ -11965,10 +12042,10 @@ export async function saveDeviceHealthRoute(
 ): Promise<HealthKitRouteResult> {
   const encoded = encodeRoute(decodeRoute(route));
   if (!encoded) return { ok: false, error: 'invalid_route' };
-  const find = `SELECT id, kind FROM external_activities
+  const find = `SELECT id, kind, date FROM external_activities
                  WHERE user_id = ?1 AND source = ?3 AND lower(external_id) = lower(?2)
                    AND (deleted_at IS NULL OR duplicate_of IS NOT NULL)`;
-  const found = await db.prepare(find).bind(userId, healthWorkoutId, source).first<{ id: string; kind: string }>();
+  const found = await db.prepare(find).bind(userId, healthWorkoutId, source).first<{ id: string; kind: string; date: string }>();
   if (!found) return { ok: false, error: 'not_found' };
   if (source === 'healthkit' && found.kind !== 'run' && found.kind !== 'swim') return { ok: false, error: 'not_a_run' };
   const pointCount = routePointCount(encoded);
@@ -11986,6 +12063,10 @@ export async function saveDeviceHealthRoute(
     .bind(userId, healthWorkoutId, pointCount, JSON.stringify(encoded), now(), found.id, source)
     .run();
   if (!saved.meta.changes) return { ok: false, error: 'not_found' };
+  // The shown copy of the same run can sit on a neighbouring civil date.
+  if (found.kind === 'run') {
+    await refreshRunParts(db, userId, { fromDate: addDays(found.date, -2), toDate: addDays(found.date, 2) });
+  }
   return { ok: true, activity_id: found.id, point_count: pointCount };
 }
 
@@ -12350,6 +12431,7 @@ export async function retireHealthKitCopies(
   if (changed > 0) {
     touched.sort();
     await refreshActivityLoads(db, userId, { fromDate: touched[0], toDate: touched[touched.length - 1] });
+    await refreshRunParts(db, userId, { fromDate: touched[0], toDate: touched[touched.length - 1] });
   }
   return changed;
 }

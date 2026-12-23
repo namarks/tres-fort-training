@@ -460,6 +460,13 @@ export interface ExternalActivityRow {
    * rating in Apple's Fitness app, else the watch's estimate. Scores the
    * workout like `effort` when the member gave no rating in Tres Fort. */
   provider_effort?: number | null;
+  /** The running and walking parts of a run as JSON text (migration 0086,
+   * src/runParts.ts): they add up to moving_time_sec and distance_m. NULL
+   * when it had no walking. run_parts_key names what they were found from. */
+  run_parts?: string | null;
+  run_parts_key?: string | null;
+  /** 'whole' when the member chose the whole workout's pace (0086). */
+  pace_basis?: 'whole' | null;
   /** Heart rate at the stop of a run recorded in the app, and one and two
    * minutes after it (migration 0067); only on source='recording' rows. */
   recovery_hr_at_stop?: number | null;
