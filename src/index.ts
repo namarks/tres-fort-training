@@ -19,6 +19,7 @@ import type { Fetcher } from './intervals';
 import type { GarminFetcher } from './garmin';
 import { diagnosticErrorType, internalErrorResponse, logUnexpectedError } from './errors';
 import {
+  backfillRunParts,
   purgeExpiredMobileCoachRequests,
   ensureOwnerUser,
   observeD1Usage,
@@ -273,6 +274,22 @@ export async function runGarminCron(
   }
 }
 
+/**
+ * The walking parts of runs stored before Tres Fort looked for them
+ * (run-detail-charts P9). Only the pace a run leads with waits on it, so a
+ * failure is logged and never fails the tick.
+ */
+export async function runRunPartsCron(db: D1Database): Promise<number> {
+  try {
+    const members = await backfillRunParts(db);
+    if (members > 0) console.log({ event: 'run_parts_cron', members });
+    return members;
+  } catch (error) {
+    console.warn({ event: 'run_parts_cron_failed', error_type: diagnosticErrorType(error) });
+    return 0;
+  }
+}
+
 /** Cron entrypoint (wrangler triggers.crons); see runIntervalsCron. */
 async function scheduled(
   event: ScheduledController,
@@ -288,6 +305,7 @@ async function scheduled(
         const intervals = await runIntervalsCron(db, env, event.scheduledTime);
         const whoop = await runWhoopCron(db, env, event.scheduledTime);
         const garmin = await runGarminCron(db, env, event.scheduledTime);
+        await runRunPartsCron(db);
         const buddies = await runBuddyCron(db, {
           config: env.BUDDY_PUSH_ENABLED === 'true' ? apnsConfig(env) : null,
           now: event.scheduledTime,

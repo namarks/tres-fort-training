@@ -7,10 +7,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { encodeRoute, type RoutePoint } from '../src/activityRoute';
 import { issueAppJwt } from '../src/auth';
 import {
-  dedupeHealthKitAgainstIntervals, importFitActivity, refreshRunParts, storeRecordedRun, syncExternalActivities,
+  backfillRunParts, dedupeHealthKitAgainstIntervals, importFitActivity, refreshRunParts, storeRecordedRun, syncExternalActivities,
 } from '../src/db';
 import type { FitActivity } from '../src/fitFile';
-import { findRunParts, type DistancePoint, type RunPart } from '../src/runParts';
+import { findRunParts, scaleRunParts, type DistancePoint, type RunPart } from '../src/runParts';
 import { RUN_PARTS_PER_PASS } from '../src/services/runParts';
 import type { Env, ExternalActivityRow } from '../src/types';
 import fixture from '../ios/TresFortTests/Fixtures/RunParts.json';
@@ -64,6 +64,23 @@ describe('findRunParts', () => {
     expect(findRunParts(noisy, totals)).toEqual(findRunParts(track, totals));
     expect(findRunParts([], totals)).toBeNull();
     expect(findRunParts(track, { moving_s: Number.NaN, distance_m: 5000 })).toBeNull();
+  });
+});
+
+describe('scaleRunParts', () => {
+  it('puts one copy\'s parts on another\'s totals, adding up exactly', () => {
+    const stored = JSON.stringify(findRunParts(trackOf([[300, 1.4], [901, 3.31], [777, 1.37]]), { moving_s: 1978, distance_m: 4466.8 }));
+    const scaled = JSON.parse(scaleRunParts(stored, { moving_time_sec: 1951, distance_m: 4501.3 })!) as RunPart[];
+    expect(kinds(scaled)).toEqual(['walk', 'run', 'walk']);
+    expect(scaled.reduce((s, p) => s + p.moving_s, 0)).toBe(1951);
+    expect(scaled.reduce((m, p) => m + p.distance_m, 0)).toBeCloseTo(4501.3, 1);
+    expect(scaled[2]!.start_s).toBe(scaled[0]!.moving_s + scaled[1]!.moving_s);
+    // The same totals change nothing.
+    expect(scaleRunParts(stored, { moving_time_sec: 1978, distance_m: 4466.8 })).toBe(stored);
+    // Too far apart to be the same stretch of running, or nothing to say.
+    expect(scaleRunParts(stored, { moving_time_sec: 1500, distance_m: 4466.8 })).toBeNull();
+    expect(scaleRunParts(stored, { moving_time_sec: null, distance_m: 4466.8 })).toBeNull();
+    expect(scaleRunParts(null, { moving_time_sec: 1978, distance_m: 4466.8 })).toBeNull();
   });
 });
 
@@ -193,6 +210,18 @@ describe('a run recorded in the app', () => {
     expect((await read(`healthkit:activity:${me.id}:h${count - 1}`)).run_parts).not.toBeNull();
     expect(await refreshRunParts(env.DB, me.id)).toBe(0);
   });
+
+  it('fills in older runs hourly for a member who never syncs intervals.icu', async () => {
+    const me = await member();
+    const row = await record(me.id, RUN_THEN_WALK);
+    // As a run recorded before migration 0086 is stored.
+    await env.DB.prepare('UPDATE external_activities SET run_parts = NULL, run_parts_key = NULL WHERE id = ?1')
+      .bind(row.id).run();
+    // Other tests' members may be due too, a few members a tick.
+    for (let tick = 0; tick < 20 && await backfillRunParts(env.DB) > 0;) tick += 1;
+    expect((await read(row.id)).run_parts).toBe(row.run_parts);
+    expect(await backfillRunParts(env.DB)).toBe(0);
+  });
 });
 
 describe('PUT /api/activities/:id/pace', () => {
@@ -268,14 +297,51 @@ describe('runs from other sources', () => {
     expect((await read(id)).run_parts).toBe(row.run_parts);
   });
 
+  const fit: FitActivity = {
+    kind: 'run', sport: 'run', start_utc_ms: START_MS, local_offset_sec: 0, elapsed_sec: 2040, timer_sec: 2040,
+    distance_m: 4828, calories: null, avg_hr: null, max_hr: null, avg_power: null, normalized_power: null,
+    ascent_m: null, hr: [], power: [], cadence: [], distance: trackOf(RUN_THEN_WALK).map((p) => ({ t: p.t, v: p.d })),
+  };
+
+  it('shows a .fit file\'s parts on the intervals.icu copy that hides it, and asks intervals.icu for nothing', async () => {
+    const me = await member();
+    const listed = {
+      id: 'both', type: 'Run', name: 'Run', start_date_local: '2026-10-24T08:00:00', start_date: '2026-10-24T15:00:00Z',
+      moving_time: 2030, distance: 4800, stream_types: ['time', 'distance'],
+    };
+    const asked: string[] = [];
+    const sync = () => syncExternalActivities(env.DB, env as unknown as Env, {
+      userId: me.id, today: TODAY,
+      fetcher: async (url: string) => {
+        const match = /\/activity\/([^/]+)\/streams/.exec(url);
+        if (match) asked.push(match[1]!);
+        // intervals.icu lists a distance stream and sends an empty one.
+        return { ok: true, status: 200, json: async () => (match ? [] : [listed]) };
+      },
+    });
+    const shown = `intervals:activity:${me.id}:both`;
+    await sync();
+    expect(asked).toEqual(['both']);
+    const before = await read(shown);
+    expect(before.run_parts).toBeNull();
+
+    const { activity } = await importFitActivity(env.DB, me.id, crypto.randomUUID(), fit, null);
+    expect(activity).toMatchObject({ duplicate_of: shown });
+    const after = await read(shown);
+    expect(kinds(partsOf(after))).toEqual(['run', 'walk']);
+    expect(partsOf(after)!.reduce((s, p) => s + p.moving_s, 0)).toBe(2030);
+    expect(after).toMatchObject({ moving_time_sec: 2030, distance_m: 4800 });
+    expect(after.synced_at).toBeGreaterThan(before.synced_at);
+
+    // Later syncs neither ask again nor change it.
+    await sync();
+    expect(asked).toEqual(['both']);
+    expect(await read(shown)).toMatchObject({ run_parts: after.run_parts, run_parts_key: after.run_parts_key });
+    expect(await refreshRunParts(env.DB, me.id)).toBe(0);
+  });
+
   it('finds the parts of a .fit run from its distance records', async () => {
     const me = await member();
-    const track = trackOf(RUN_THEN_WALK);
-    const fit: FitActivity = {
-      kind: 'run', sport: 'run', start_utc_ms: START_MS, local_offset_sec: 0, elapsed_sec: 2040, timer_sec: 2040,
-      distance_m: 4828, calories: null, avg_hr: null, max_hr: null, avg_power: null, normalized_power: null,
-      ascent_m: null, hr: [], power: [], cadence: [], distance: track.map((p) => ({ t: p.t, v: p.d })),
-    };
     const { activity } = await importFitActivity(env.DB, me.id, crypto.randomUUID(), fit, null);
     expect(kinds(partsOf(activity))).toEqual(['run', 'walk']);
     // Imported before Tres Fort looked for walks: the same file again adds them.

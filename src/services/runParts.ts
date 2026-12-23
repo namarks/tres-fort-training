@@ -1,17 +1,33 @@
 // Which stretches of the member's runs were walked (migration 0086,
-// docs/plans/run-detail-charts P9), from the GPS routes Tres Fort keeps and
-// the rules in src/runParts.ts. Totals are never changed. A changed row
+// docs/plans/run-detail-charts P9), from the GPS routes Tres Fort keeps,
+// a `.fit` file the member imported and the rules in src/runParts.ts. Totals are never changed. A changed row
 // advances synced_at so /api/state deltas deliver it. This service owns its
 // SQL and never imports the db.ts facade.
 
 import { parseStoredRoute } from '../activityRoute';
 import { buildActivityStreams, trackFromRoute } from '../activityStreams';
 import { diagnosticErrorType } from '../errors';
-import { distancePointsFromStreams, runPartsKey, storedRunParts } from '../runParts';
+import { distancePointsFromStreams, RUN_PARTS_RULES, runPartsKey, scaleRunParts, storedRunParts } from '../runParts';
 import type { ExternalActivityRow } from '../types';
 
 /** Runs looked at in one pass: each decodes a whole route. */
 export const RUN_PARTS_PER_PASS = 10;
+/** Members one hourly tick fills in older runs for. */
+export const RUN_PARTS_MEMBERS_PER_TICK = 5;
+
+/**
+ * Whether `copy` (an alias of external_activities) is an imported `.fit` file
+ * hidden behind the intervals.icu run `shown`, with parts that fit its
+ * totals. The file's own distance records then say what was walked, and
+ * intervals.icu isn't asked. A Garmin copy is left out: its data stays on its
+ * own row, and intervals.icu has the same run's distance.
+ */
+export const fileCopyOfRunSQL = (copy: string, shown: string) => `
+  ${copy}.duplicate_of = ${shown}.id AND ${copy}.user_id = ${shown}.user_id
+  AND ${copy}.source = 'fit' AND ${copy}.run_parts_key IS NOT NULL
+  AND ${shown}.source = 'intervals' AND ${shown}.kind = 'run' AND ${shown}.deleted_at IS NULL
+  AND ABS(${copy}.moving_time_sec - ${shown}.moving_time_sec) <= ${RUN_PARTS_RULES.totalsTolerance} * ${shown}.moving_time_sec
+  AND ABS(${copy}.distance_m - ${shown}.distance_m) <= ${RUN_PARTS_RULES.totalsTolerance} * ${shown}.distance_m`;
 
 export interface RunPartsRow {
   id: string;
@@ -42,7 +58,8 @@ export function keepRunPartsStatement(
  * rules changed since they were last looked at, newest first and at most
  * RUN_PARTS_PER_PASS of them, so older history fills in over a few passes.
  * The route is the run's own or that of a copy dedup hid behind it, a run
- * recorded in the app first (as getActivityRoute picks it). The member's
+ * recorded in the app first (as getActivityRoute picks it). An intervals.icu
+ * run with no route takes the parts of the `.fit` file hidden behind it. The member's
  * correction moves with the workout across dedup, both ways, like an effort
  * rating. Best effort: the run is already stored, so a failure is logged and
  * the next pass tries again. Returns how many runs it looked at.
@@ -94,6 +111,27 @@ async function findDueRunParts(
     )
     .bind(userId, window.fromDate ?? '0000-01-01', window.toDate ?? '9999-12-31')
     .all<RunPartsRow & { run_parts_key: string | null; route_id: string; created_at: number }>();
+  const routed = new Set(results.map((row) => row.id));
+  const files = await db
+    .prepare(
+      `SELECT t.id, t.moving_time_sec, t.distance_m, t.run_parts_key,
+              c.id AS copy_id, c.run_parts AS copy_parts, c.run_parts_key AS copy_key
+         FROM external_activities c
+         JOIN external_activities t ON ${fileCopyOfRunSQL('c', 't')}
+        WHERE c.user_id = ?1 AND t.date >= ?2 AND t.date <= ?3
+        ORDER BY t.date DESC, t.id, c.id DESC`,
+    )
+    .bind(userId, window.fromDate ?? '0000-01-01', window.toDate ?? '9999-12-31')
+    .all<RunPartsRow & { run_parts_key: string | null; copy_id: string; copy_parts: string | null; copy_key: string }>();
+  let copied = 0;
+  // `c.id DESC`: the last of several files is written, always the same one.
+  for (const row of new Map(files.results.map((f) => [f.id, f])).values()) {
+    if (routed.has(row.id)) continue;
+    const key = runPartsKey(`${row.copy_id}#${row.copy_key}`, row);
+    if (row.run_parts_key === key) continue;
+    await keepRunPartsStatement(db, userId, row, { parts: scaleRunParts(row.copy_parts, row), key }, now).run();
+    copied += 1;
+  }
   const seen = new Set<string>();
   const due: { row: RunPartsRow; routeId: string; track: string }[] = [];
   for (const row of results) {
@@ -111,7 +149,30 @@ async function findDueRunParts(
     const points = route ? distancePointsFromStreams(buildActivityStreams(trackFromRoute(route))) : [];
     await keepRunPartsStatement(db, userId, row, storedRunParts(track, points, row), now).run();
   }
-  return due.length;
+  return due.length + copied;
+}
+
+/**
+ * Fill in the parts of runs stored before Tres Fort looked for walks. Any
+ * write or sync does it for its own member; this hourly pass does it for a
+ * member with neither, such as one who hasn't connected intervals.icu. A run
+ * looked at always gets a key, so the work ends. Members are taken at random
+ * so one that fails can't hold the rest back. Returns how many it looked at.
+ */
+export async function backfillRunParts(db: D1Database): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT DISTINCT r.user_id
+         FROM activity_routes r
+         JOIN external_activities a ON a.id = r.activity_id AND a.user_id = r.user_id
+         JOIN external_activities t ON t.id = COALESCE(a.duplicate_of, a.id) AND t.user_id = r.user_id
+        WHERE t.kind = 'run' AND t.deleted_at IS NULL AND t.run_parts_key IS NULL
+        ORDER BY random() LIMIT ?1`,
+    )
+    .bind(RUN_PARTS_MEMBERS_PER_TICK)
+    .all<{ user_id: string }>();
+  for (const { user_id } of results) await refreshRunParts(db, user_id);
+  return results.length;
 }
 
 /**

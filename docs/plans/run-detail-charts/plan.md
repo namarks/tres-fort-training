@@ -214,7 +214,8 @@ private to the member, like routes: never in group views or coach tools.
     `external_activities`. The Worker finds parts from a recorded or Apple
     Health run's kept route, a `.fit` or Garmin file's distance as it is
     imported, and an intervals.icu run's distance (at most three runs a
-    sync, only the parts kept). A run without a route or distance recording
+    sync, only the parts kept), unless a `.fit` file of that run already said.
+    An hourly pass fills in older runs for members who don't sync. A run without a route or distance recording
     keeps its average pace.
   - The app and the web lead with the running pace, name each part by where
     it sits (warm-up walk, walking break, cool-down walk) and show the whole

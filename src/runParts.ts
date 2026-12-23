@@ -241,6 +241,38 @@ export function storedRunParts(
   return { parts: found && JSON.stringify(found), key: runPartsKey(track, totals) };
 }
 
+/** Parts found in one copy of a run, as stored, put on another copy's totals:
+ * a file's parts on the intervals.icu copy of the same run. Null when there
+ * are none, or the two copies' totals are too far apart. */
+export function scaleRunParts(
+  stored: string | null, totals: { moving_time_sec: number | null; distance_m: number | null },
+): string | null {
+  if (!stored || totals.moving_time_sec === null || totals.distance_m === null) return null;
+  const parts = JSON.parse(stored) as RunPart[];
+  const seconds = parts.reduce((s, p) => s + p.moving_s, 0);
+  const meters = parts.reduce((m, p) => m + p.distance_m, 0);
+  const tolerance = RUN_PARTS_RULES.totalsTolerance;
+  if (!(Math.abs(seconds / totals.moving_time_sec - 1) <= tolerance)
+    || !(Math.abs(meters / totals.distance_m - 1) <= tolerance)) return null;
+  let t = 0;
+  let d = 0;
+  let startS = 0;
+  let startM = 0;
+  return JSON.stringify(parts.map((part, i): RunPart => {
+    t += part.moving_s;
+    d += part.distance_m;
+    const last = i + 1 === parts.length;
+    const endS = Math.round(last ? totals.moving_time_sec! : t * (totals.moving_time_sec! / seconds));
+    const endM = round(last ? totals.distance_m! : d * (totals.distance_m! / meters), 1);
+    const scaled: RunPart = {
+      kind: part.kind, start_s: startS, moving_s: endS - startS, distance_m: round(endM - startM, 1),
+    };
+    startS = endS;
+    startM = endM;
+    return scaled;
+  }));
+}
+
 /** The parts of a run in a `.fit` file, from its own distance records, whose
  * clock is timer time. Null for anything else, or a file without them. */
 export function fitRunParts(fit: FitActivity): { parts: string | null; key: string } | null {

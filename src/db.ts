@@ -6,7 +6,7 @@ import {
 } from './services/intervalsSync';
 import { createOAuthGrantService } from './services/oauthGrants';
 import { refreshActivityLoads } from './services/activityLoad';
-import { keepRunPartsStatement, refreshRunParts, type RunPartsRow } from './services/runParts';
+import { fileCopyOfRunSQL, keepRunPartsStatement, refreshRunParts, type RunPartsRow } from './services/runParts';
 import { distancePointsFromStreams, fitRunParts, runPartsKey, storedRunParts } from './runParts';
 import { createWhoopService, retireWhoopDuplicates } from './services/whoop';
 import {
@@ -10715,7 +10715,7 @@ export type {
 } from './services/intervalsActivityWrite';
 export { MAX_RECORDING_BYTES, recordingFormat } from './services/intervalsActivityWrite';
 export { refreshActivityLoads, setActivityEffort } from './services/activityLoad';
-export { refreshRunParts, setActivityPaceBasis } from './services/runParts';
+export { backfillRunParts, refreshRunParts, setActivityPaceBasis } from './services/runParts';
 export type {
   PendingWhoopCredential, RecoveryDayView, WhoopStatus, WhoopSyncResult, WhoopSyncStatus,
 } from './services/whoop';
@@ -11146,6 +11146,7 @@ export async function importFitActivity(
   // idempotent, so a completed import is left as it is.
   const returnStored = async (stored: ExternalActivityRow): Promise<FitImportResult> => {
     await dedupeHealthKitAgainstIntervals(db, userId);
+    await refreshRunParts(db, userId, { fromDate: addDays(stored.date, -2), toDate: addDays(stored.date, 2) });
     await refreshActivityLoads(db, userId, { fromDate: stored.date, toDate: stored.date });
     const current = await db
       .prepare('SELECT * FROM external_activities WHERE id = ?1 AND user_id = ?2')
@@ -11216,6 +11217,8 @@ export async function importFitActivity(
     return returnStored(winner);
   }
   await dedupeHealthKitAgainstIntervals(db, userId);
+  // An intervals.icu copy that hides this one shows the walks its file found.
+  await refreshRunParts(db, userId, { fromDate: addDays(local.date, -2), toDate: addDays(local.date, 2) });
   await refreshActivityLoads(db, userId, { fromDate: local.date, toDate: local.date });
   const row = await db
     .prepare('SELECT * FROM external_activities WHERE id = ?1 AND user_id = ?2')
@@ -11825,7 +11828,7 @@ export const INTERVALS_RUN_PARTS_PER_SYNC = 3;
 /**
  * Find which stretches of the member's intervals.icu runs were walked
  * (run-detail-charts P9), for runs in the synced window that Tres Fort keeps
- * no route of: a watch's run that no iPhone recorded. The distance is read
+ * no route or imported file of: a watch's run that no iPhone recorded. The distance is read
  * from intervals.icu once and only the parts are stored, at most
  * INTERVALS_RUN_PARTS_PER_SYNC runs a sync, the newest and then the rest in
  * turn, as keepIntervalsRideSeries does. A run whose totals changed is read
@@ -11850,6 +11853,7 @@ async function keepIntervalsRunParts(
           AND a.id NOT IN (SELECT COALESCE(c.duplicate_of, c.id) FROM activity_routes r
                              JOIN external_activities c ON c.id = r.activity_id AND c.user_id = r.user_id
                             WHERE r.user_id = ?1)
+          AND NOT EXISTS (SELECT 1 FROM external_activities f WHERE ${fileCopyOfRunSQL('f', 'a')})
         ORDER BY a.date DESC, a.start_date_local_ms DESC, a.id
         LIMIT 500`,
     )
