@@ -5,7 +5,7 @@ import XCTest
 /// (docs/plans/app-design-pass P35).
 final class SetEntryCheckTests: XCTestCase {
     private func question(weight: Double = 95, from previousWeight: Double? = 95, stored: WeightUnit = .lb,
-                          shown: WeightUnit = .lb, count: Int = 8, from previousCount: Int = 8,
+                          shown: WeightUnit = .lb, count: Int = 8, countFrom previousCount: Int = 8,
                           timed: Bool = false) -> SetEntryCheck.Question? {
         SetEntryCheck.question(weight: weight, previousWeight: previousWeight, storedUnit: stored, unit: shown,
                                count: count, previousCount: previousCount, timed: timed)
@@ -17,7 +17,7 @@ final class SetEntryCheckTests: XCTestCase {
         XCTAssertEqual(question(count: 58), .init(
             title: "Save 58 reps?", message: "It was 8 reps. Check for an extra digit."))
         XCTAssertNotNil(question(weight: 1135, from: 135))
-        XCTAssertNotNil(question(count: 3030, from: 30, timed: true))
+        XCTAssertNotNil(question(count: 3030, countFrom: 30, timed: true))
     }
 
     func testOrdinaryChangesSaveWithoutAQuestion() {
@@ -27,7 +27,7 @@ final class SetEntryCheckTests: XCTestCase {
         XCTAssertNil(question(weight: 50, from: 5), "Light loads jump by a lot of times but few pounds")
         XCTAssertNil(question(weight: -40, from: 0), "Assistance")
         XCTAssertNil(question(count: 20))
-        XCTAssertNil(question(count: 120, from: 30, timed: true), "A longer hold")
+        XCTAssertNil(question(count: 120, countFrom: 30, timed: true), "A longer hold")
     }
 
     func testAnUnknownLoadIsOnlyQuestionedWhenItIsHuge() {
@@ -37,7 +37,7 @@ final class SetEntryCheckTests: XCTestCase {
 
     func testAValueThatWasAlreadyThereIsNotQuestionedAgain() {
         XCTAssertNil(question(weight: 1600, from: 1600, count: 9))
-        XCTAssertNil(question(weight: 100, count: 150, from: 150))
+        XCTAssertNil(question(weight: 100, count: 150, countFrom: 150))
     }
 
     func testKilogramsAreComparedAndNamedInTheUnitShown() {
