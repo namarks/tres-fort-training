@@ -2703,6 +2703,9 @@ private struct WeightEditorSheet: View {
         if let weight = draft.storedWeight,
            let question = SetEntryCheck.weightQuestion(weight, previous: original,
                                                        storedUnit: draft.storedUnit, unit: draft.unit) {
+            // A field that keeps its focus isn't selected by the tap that
+            // comes after Go back.
+            focused = false
             doubt = question
         } else {
             onSave()

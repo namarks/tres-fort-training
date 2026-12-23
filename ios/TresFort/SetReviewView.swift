@@ -209,6 +209,7 @@ struct SetValuesEditor: View {
     private let original: SetCorrectionValues
     private let originalWeight: Double?
     @State private var doubt: SetEntryCheck.Question?
+    @FocusState private var typing: Bool
 
     init(title: String, values: SetCorrectionValues, setDescription: String? = nil,
          timed: Bool, allowsAssistance: Bool, storedUnit: WeightUnit = .lb, unilateral: Bool = false,
@@ -263,12 +264,14 @@ struct SetValuesEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(label)
                 TextField(placeholder, text: text)
+                    .focused($typing)
                     .keyboardType(keyboard).textFieldStyle(.roundedBorder)
                     .accessibilityLabel(label).accessibilityIdentifier(placeholder)
             }
         } else {
             LabeledContent(label) {
                 TextField(placeholder, text: text)
+                    .focused($typing)
                     .keyboardType(keyboard).multilineTextAlignment(.trailing)
                     .accessibilityLabel(label).accessibilityIdentifier(placeholder)
             }
@@ -319,7 +322,12 @@ struct SetValuesEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saveTitle) {
-                        if let question { doubt = question } else { save() }
+                        if let question {
+                            // A field that keeps its focus isn't selected by
+                            // the tap that comes after Go back.
+                            typing = false
+                            doubt = question
+                        } else { save() }
                     }.disabled(values == nil)
                 }
             }
