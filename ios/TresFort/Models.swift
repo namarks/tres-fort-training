@@ -865,6 +865,12 @@ struct ExternalActivity: Codable, Identifiable, Equatable {
     /// (milliseconds), so a date's activities can be put in order. Older
     /// payloads and snapshots omit it.
     var start_date_local_ms: Int? = nil
+    /// A run's running and walking parts as JSON text (migration 0086,
+    /// `RunPart`), adding up to its time and distance. Nil without walking,
+    /// and from older Workers.
+    var run_parts: String? = nil
+    /// "whole" when the member chose to lead with the whole run's pace.
+    var pace_basis: String? = nil
 
     /// A tombstoned activity must never be shown.
     var isDeleted: Bool { deleted_at != nil }
@@ -876,7 +882,11 @@ struct ExternalActivity: Codable, Identifiable, Equatable {
     }
 
     /// Display title: its own name, else its sport, else a humanised kind.
-    var displayTitle: String { Sports.title(name: name, sport: sport, kind: kind) }
+    /// A recording walked throughout and only called "Run" is a walk.
+    var displayTitle: String {
+        let title = Sports.title(name: name, sport: sport, kind: kind)
+        return title == "Run" && isWalkedRun ? "Walk" : title
+    }
 
     /// SF Symbol per activity kind (calendar glyph, agenda header, and the
     /// group feed's ride rows). Mirrors the kinds emitted by `kindOf` in the
@@ -897,7 +907,10 @@ struct ExternalActivity: Codable, Identifiable, Equatable {
         }
     }
 
-    var glyph: String { Sports.named(sport)?.glyph ?? ExternalActivity.glyph(forKind: kind) }
+    var glyph: String {
+        if isWalkedRun { return ExternalActivity.glyph(forKind: "walk") }
+        return Sports.named(sport)?.glyph ?? ExternalActivity.glyph(forKind: kind)
+    }
 
     /// "1h 30m" / "45m" from `moving_time_sec` (nil → nil).
     var durationLabel: String? {

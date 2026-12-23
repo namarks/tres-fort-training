@@ -171,20 +171,33 @@ struct RunLapChart {
 /// each step on its own line with its pace, a bar for speed and how it went
 /// against the step's target, so an interval session reads like a watch's
 /// lap list instead of one average.
+/// A run's running and walking parts (run-detail-charts P9) read the same way.
 struct RunLapsView: View {
-    let laps: [ActivityLap]
-    let unit: RunDistanceUnit
+    let rows: [RunLapRow]
+    let title: String?
+    let id: String
+
+    init(laps: [ActivityLap], unit: RunDistanceUnit) {
+        self.init(rows: RunLapRow.rows(laps, unit: unit), title: "LAPS", id: "activity.laps")
+    }
+
+    init(rows: [RunLapRow], title: String?, id: String) {
+        self.rows = rows
+        self.title = title
+        self.id = id
+    }
 
     private static let chartHeight: CGFloat = 56
 
     var body: some View {
-        let rows = RunLapRow.rows(laps, unit: unit)
         let blocks = RunLapChart.blocks(rows)
         let speeds = Dictionary(uniqueKeysWithValues: blocks.map { ($0.id, $0.heightShare) })
         VStack(alignment: .leading, spacing: 12) {
-            Text("LAPS")
-                .font(Theme.mono(11, .bold)).tracking(2)
-                .foregroundStyle(Theme.muted)
+            if let title {
+                Text(title)
+                    .font(Theme.mono(11, .bold)).tracking(2)
+                    .foregroundStyle(Theme.muted)
+            }
             if blocks.count > 1 {
                 chart(blocks)
             }
@@ -194,7 +207,7 @@ struct RunLapsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("activity.laps")
+        .accessibilityIdentifier(id)
     }
 
     private func chart(_ blocks: [RunLapChart.Block]) -> some View {

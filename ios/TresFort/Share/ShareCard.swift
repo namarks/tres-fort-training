@@ -25,6 +25,19 @@ struct ShareCardSource: Identifiable, Equatable {
     /// "Garmin Forerunner 945" and the like, printed on the card whenever the
     /// activity's own views show it.
     let attribution: String?
+    /// The part of a partly walked run that was run (run-detail-charts P9);
+    /// nil for any other activity.
+    var running: RunPaceSummary.Effort? = nil
+
+    /// The activity with the numbers of its running part alone, so the
+    /// distance, time and pace on a card always belong together. Heart rate
+    /// is left off: only the whole workout's average is known.
+    var runningOnly: ShareCardSource {
+        guard let running else { return self }
+        return ShareCardSource(id: id, title: title, date: date, kind: kind, meters: running.meters,
+                               seconds: Int(running.seconds.rounded()), averageHeartRate: nil,
+                               route: route, attribution: attribution, running: running)
+    }
 }
 
 extension ShareCardSource {
@@ -33,11 +46,12 @@ extension ShareCardSource {
                   meters: a.distance_m, seconds: a.moving_time_sec ?? a.elapsed_time_sec,
                   averageHeartRate: a.average_hr,
                   route: routeSegments.map { $0.map { Point(latitude: $0.latitude, longitude: $0.longitude) } },
-                  attribution: a.source_attribution)
+                  attribution: a.source_attribution, running: a.paceSummary?.running)
     }
 
-    /// A run just recorded in the app, from the summary after the stop.
-    init(recordedRun run: RecordedRun) {
+    /// A run just recorded in the app, from the summary after the stop;
+    /// `running` is what was run of it when part was walked.
+    init(recordedRun run: RecordedRun, running: RunPaceSummary.Effort? = nil) {
         let moving = run.movingSeconds > 0 ? run.movingSeconds : 0
         self.init(id: run.uploadID, title: run.name ?? "Run", date: run.date, kind: "run",
                   meters: run.distanceMeters, seconds: moving > 0 ? Int(moving.rounded()) : nil,
@@ -45,7 +59,7 @@ extension ShareCardSource {
                   // The moving stretches the upload keeps: points inside a
                   // pause dropped, a new segment after each one.
                   route: RecordedRunTCX.segments(run).map { $0.map { Point(latitude: $0.latitude, longitude: $0.longitude) } },
-                  attribution: nil)
+                  attribution: nil, running: running)
     }
 }
 

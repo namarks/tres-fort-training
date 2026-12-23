@@ -10,7 +10,11 @@ import { lapRows, type LapRow } from './runLaps';
  * own, then a planned run's laps. Shows nothing for an activity without a
  * route, or while intervals.icu can't send its track.
  */
-export function RouteMap({ activityId, label, miles, canCreateSegment = false }: { activityId: string; label: string; miles: boolean; canCreateSegment?: boolean }) {
+export function RouteMap({ activityId, label, miles, canCreateSegment = false, onLaps }: {
+  activityId: string; label: string; miles: boolean; canCreateSegment?: boolean;
+  /** Called when the run has a planned run's laps to show. */
+  onLaps?: () => void;
+}) {
   const [loaded, setLoaded] = useState<{
     id: string; segments: LatLon[][]; recovery: string | null; laps: LapRow[];
   } | null>(null);
@@ -40,6 +44,11 @@ export function RouteMap({ activityId, label, miles, canCreateSegment = false }:
   const segments = current?.segments ?? [];
   const recovery = current?.recovery ?? null;
   const laps = current?.laps ?? [];
+  const hasLaps = laps.length > 0;
+  useEffect(() => {
+    if (hasLaps) onLaps?.();
+    // The callback only names this activity, so a new one changes nothing.
+  }, [hasLaps, activityId]);
   if (segments.length === 0 && recovery === null && laps.length === 0) return null;
   return (
     <>

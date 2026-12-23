@@ -13,6 +13,7 @@ import { IPHONE_APP_URL } from './phonePlanning';
 import { methodologyHref } from './MethodologyPage';
 import { activityHref, shortDate } from './chartHelpers';
 import { chartableActivities } from './activityCharts';
+import { effortDistance, effortPace, effortText, isWalkedRun, partRows, runPaces, type RunPaces } from './runParts';
 import { drawableSegments, routableActivityIds, routeOutline, type LatLon } from './routeMap';
 import {
   formatClock, formatLongDate, formatMonth, LOAD_METHOD_LABELS, activityLoad, localToday, monthOf, prefersMiles, shiftMonth,
@@ -478,16 +479,56 @@ function ActivityRecord({ entry, state, miles }: { entry: Entry; state: StateRes
   const activity = state.external_activities.find((a) => a.id === entry.id);
   const routable = useMemo(() => routableActivityIds(state), [state]);
   const chartable = useMemo(() => chartableActivities(state), [state]);
+  // A planned run's own laps say which stretches were walked.
+  const [lapsOf, setLapsOf] = useState<string | null>(null);
   if (!activity) return null;
   const facts = activityFacts(activity, miles);
+  const paces = runPaces(activity);
   return (
     <>
-      <Facts facts={facts.slice(0, 3)} />
-      {routable.has(activity.id) ? <RouteMap activityId={activity.id} label={`Route of ${entry.title}`} miles={miles} canCreateSegment={activity.kind === 'run' || activity.kind === 'ride'} /> : null}
+      {paces?.running
+        ? <RunPace paces={paces} whole={{ seconds: activitySeconds(activity), meters: activity.distance_m ?? 0 }} miles={miles} showParts={lapsOf !== activity.id} />
+        : <Facts facts={facts.slice(0, 3)} />}
+      {routable.has(activity.id) ? <RouteMap activityId={activity.id} label={`Route of ${entry.title}`} miles={miles} canCreateSegment={activity.kind === 'run' || activity.kind === 'ride'} onLaps={() => setLapsOf(activity.id)} /> : null}
       <Facts facts={facts.slice(3)} />
       {activityLoad(activity) ? <p className="muted method-link"><a href={methodologyHref('load')}>How load is worked out</a></p> : null}
       {activity.kind === 'swim' ? <SwimRecord activityId={activity.id} miles={miles} /> : null}
       {chartable.has(activity.id) ? <ActivityCharts activityId={activity.id} kind={chartable.get(activity.id)!} miles={miles} /> : null}
+    </>
+  );
+}
+
+/** The top of a partly walked run (run-detail-charts P9): the pace of what
+ * was run, the run's shape and parts, then the whole workout. */
+function RunPace({ paces, whole, miles, showParts }: {
+  paces: RunPaces; whole: { seconds: number; meters: number }; miles: boolean; showParts: boolean;
+}) {
+  const running = paces.running!;
+  const rows = partRows(paces.parts, miles);
+  return (
+    <>
+      <Facts facts={[
+        { label: 'Running pace', value: effortPace(running, miles) ?? '–' },
+        { label: 'Distance run', value: effortDistance(running.meters, miles) },
+        { label: 'Time running', value: formatClock(running.seconds) },
+      ]} />
+      {showParts ? (
+        <section className="run-laps run-parts" aria-label="Running and walking">
+          <div className="run-parts-shape" aria-hidden="true">
+            {rows.map((row, i) => <span key={i} className={row.kind} style={{ flexGrow: row.width, height: `${row.height * 100}%` }} />)}
+          </div>
+          <ol>
+            {rows.map((row, i) => (
+              <li key={i} className={`run-lap ${row.kind === 'run' ? 'work' : 'after'}`}>
+                <div className="run-lap-title">{row.title}</div>
+                <div className="run-lap-figures">{row.figures}</div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+      <p className="run-whole"><strong>Whole workout</strong> <span className="run-lap-figures">{effortText(whole, miles)}</span></p>
+      <p className="muted method-link"><a href={methodologyHref('walking')}>How walking is found</a></p>
     </>
   );
 }
@@ -499,7 +540,10 @@ export function activityFacts(activity: StateActivity, miles: boolean): { label:
   if (distance) facts.push({ label: 'Distance', value: distance });
   if (seconds > 0) facts.push({ label: 'Time', value: formatClock(seconds) });
   const pace = formatPace({ ...activity, seconds }, miles);
-  if (pace) facts.push({ label: activity.kind === 'ride' ? 'Speed' : 'Pace', value: pace });
+  if (pace) {
+    const label = isWalkedRun(runPaces(activity)) ? 'Walking pace' : 'Pace';
+    facts.push({ label: activity.kind === 'ride' ? 'Speed' : label, value: pace });
+  }
   if (activity.average_hr) facts.push({ label: 'Avg heart rate', value: `${Math.round(activity.average_hr)} bpm` });
   if (activity.max_hr) facts.push({ label: 'Max heart rate', value: `${Math.round(activity.max_hr)} bpm` });
   if (activity.average_watts) facts.push({ label: 'Avg power', value: `${Math.round(activity.average_watts)} W` });

@@ -502,6 +502,12 @@ chat start) and a **prompt** (`coach_brief`).
   A member's own 1 to 10 effort rating (`external_activities.effort`,
   migration `0066`) scores a workout with no measured load as
   `load_method='effort'`, labeled an estimate; any measured load wins.
+  A partly walked run leads with its running pace: `src/runParts.ts` (pure,
+  mirrored by `RunParts.swift`, pinned to
+  `ios/TresFortTests/Fixtures/RunParts.json`) finds the walks from speed and
+  `src/services/runParts.ts` keeps them in `external_activities.run_parts`
+  (migration 0086). They add up to the run's totals and never change them or
+  the load; `pace_basis='whole'` is the member's own choice.
   Missing data stays unknown; never fabricate a load. See
   the plan (historical maintainer record).
 - `external_activities.sport` (migration `0064`) names what a workout was

@@ -9,6 +9,7 @@
  */
 import { addDays, weekdayOf } from '../../src/calendarProjection';
 import { sportLabel } from '../../src/sports';
+import { effortPace, isWalkedRun, runPaces, type Effort } from './runParts';
 import { WEEKDAYS, type ActivityRow, type SetLogRow } from '../../src/types';
 import { sameLoad } from '../../src/workoutSummary';
 import type { StateActivity, StateResponse } from './api';
@@ -85,7 +86,13 @@ export interface Entry {
   activityKind: string | null;
   /** An activity's local start (epoch-ms), to order same-day records; absent when unknown. */
   startedAt?: number | null;
+  /** A partly walked run's longest stretch without a walk, which its fastest
+   * pace is judged by; absent for any other entry. */
+  fastestEffort?: Effort | null;
 }
+
+/** What an entry's pace is judged by. */
+const paceEffort = (e: Entry): Effort => e.fastestEffort ?? { seconds: e.seconds, meters: e.meters ?? 0 };
 
 /** A workout record longer than this was most likely left open. */
 export const LONGEST_WORKOUT_SECONDS = 4 * 3600;
@@ -139,8 +146,14 @@ export function formatPace(activity: Pick<StateActivity, 'kind' | 'distance_m'> 
   return null;
 }
 
-/** Its own name, else its sport, else the kind (iOS Sports.title). */
-export function activityTitle(activity: Pick<StateActivity, 'name' | 'kind'> & { sport?: string | null }): string {
+/** Its own name, else its sport, else the kind (iOS Sports.title). A
+ * recording walked throughout and only called "Run" is a walk. */
+export function activityTitle(activity: Pick<StateActivity, 'name' | 'kind' | 'run_parts' | 'pace_basis'> & { sport?: string | null }): string {
+  const title = recordedTitle(activity);
+  return title === 'Run' && isWalkedRun(runPaces(activity)) ? 'Walk' : title;
+}
+
+function recordedTitle(activity: Pick<StateActivity, 'name' | 'kind'> & { sport?: string | null }): string {
   const sport = activity.sport && activity.sport !== 'other' ? sportLabel(activity.sport) : null;
   const name = activity.name;
   if (name && !(name === 'Workout' && sport)) return name;
@@ -230,18 +243,23 @@ export function buildHistory(state: StateResponse, today: string, miles: boolean
     const distance = formatActivityDistance(activity.distance_m, activity.kind, miles);
     if (distance) details.push(distance);
     if (seconds > 0) details.push(formatDuration(seconds));
-    const pace = formatPace({ ...activity, seconds }, miles);
+    // The distance and time are the whole run's, so a running pace says so.
+    const paces = runPaces(activity);
+    const running = paces?.running ? effortPace(paces.running, miles) : null;
+    const pace = running ? `${running} running` : formatPace({ ...activity, seconds }, miles);
     if (pace) details.push(pace);
+    const kind = isWalkedRun(paces) ? 'walk' : activity.kind;
     const shown = activityLoad(activity);
     const meters = activity.distance_m;
     out.push({
       order: 1,
       entry: {
         key: `activity:${activity.id}`, id: activity.id, kind: 'activity', date: activity.date,
-        category: categoryOf(activity.kind), family: familyOf(activity.kind), title: activityTitle(activity),
+        category: categoryOf(kind), family: familyOf(kind), title: activityTitle(activity),
         details, attribution: activity.source_attribution ?? null, inProgress: false, seconds,
         meters: meters !== null && meters !== undefined && Number.isFinite(meters) && meters > 0 ? meters : null,
-        load: shown ? Math.round(shown.load) : null, loadEstimated: isEffortLoad(shown), activityKind: activity.kind,
+        load: shown ? Math.round(shown.load) : null, loadEstimated: isEffortLoad(shown), activityKind: kind,
+        fastestEffort: paces?.longestRun ?? null,
         startedAt: activity.start_date_local_ms ?? activity.start_date_utc_ms ?? null,
       },
     });
@@ -479,7 +497,10 @@ export function findHighlights(
   const later = (a: RunHighlight, b: RunHighlight) =>
     a.entry.date !== b.entry.date ? a.entry.date > b.entry.date : a.entry.key > b.entry.key;
   let fastestRun: RunHighlight | null = null;
-  for (const run of runs) {
+  // A partly walked run is judged by its longest stretch without a walk:
+  // rests would hide its pace, and repeats alone would flatter it.
+  for (const { entry } of runs) {
+    const run: RunHighlight = { entry, ...paceEffort(entry) };
     if (run.seconds <= 0 || run.meters < SHORTEST_PACE_RUN_METERS) continue;
     if (!fastestRun) { fastestRun = run; continue; }
     const pace = run.seconds / run.meters;
@@ -653,8 +674,10 @@ export function activityCardStats(activity: StateActivity, miles: boolean): Card
   const distance = formatActivityDistance(activity.distance_m, activity.kind, miles);
   if (distance) stats.push({ label: 'Distance', value: distance });
   if (seconds > 0) stats.push({ label: 'Time', value: formatClock(seconds) });
-  const pace = formatPace({ ...activity, seconds }, miles);
-  if (pace) stats.push({ label: activity.kind === 'ride' ? 'Speed' : 'Pace', value: pace });
+  const paces = runPaces(activity);
+  const running = paces?.running ? effortPace(paces.running, miles) : null;
+  const pace = running ?? formatPace({ ...activity, seconds }, miles);
+  if (pace) stats.push({ label: activity.kind === 'ride' ? 'Speed' : running ? 'Running pace' : 'Pace', value: pace });
   if (activity.average_hr) stats.push({ label: 'Avg HR', value: `${Math.round(activity.average_hr)} bpm` });
   const load = activityLoad(activity);
   // An effort rating's load is an estimate, never shown as a measured one.
@@ -822,7 +845,10 @@ export function findRecords(
     best(kind, (e) => e.meters, `Longest ${noun} yet`, `Longest ${noun} in ${RECENT_RECORD_DAYS} days`);
   }
   // Pace as speed, so "more is better" holds; shorter runs can't win.
-  best('run', (e) => (e.meters !== null && e.meters >= SHORTEST_PACE_RUN_METERS && e.seconds > 0 ? e.meters / e.seconds : null),
+  best('run', (e) => {
+    const { meters, seconds } = paceEffort(e);
+    return meters >= SHORTEST_PACE_RUN_METERS && seconds > 0 ? meters / seconds : null;
+  },
     'Fastest run yet', `Fastest run in ${RECENT_RECORD_DAYS} days`);
 
   // Lift PRs: a working set heavier, as a physical load, than any earlier set of its exercise.

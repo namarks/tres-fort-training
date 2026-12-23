@@ -14,6 +14,8 @@ struct RunRecorderView: View {
     @State private var settingUpHeartRate = false
     /// The page showing while the run records (P8).
     @State private var page: RunPage = .map
+    /// The saved run's running part, when some of it was walked (P9).
+    @State private var walked: RunPaceSummary?
 
     var body: some View {
         ZStack {
@@ -288,9 +290,14 @@ struct RunRecorderView: View {
                     stat(unit.title, RunFormat.distance(meters, in: unit), large: true, id: "distance")
                 }
                 HStack(alignment: .firstTextBaseline) {
-                    stat("Avg /\(unit.abbreviation)",
-                         RunFormat.pace(RunPace.average(movingSeconds: moving, meters: meters, unit: unit)),
-                         id: "averagePace")
+                    if let running = walked?.running {
+                        // Part of it was walked, so lead with what was run.
+                        stat("Running /\(unit.abbreviation)", RunFormat.pace(running.pace(unit)), id: "runningPace")
+                    } else {
+                        stat("Avg /\(unit.abbreviation)",
+                             RunFormat.pace(RunPace.average(movingSeconds: moving, meters: meters, unit: unit)),
+                             id: "averagePace")
+                    }
                     // Labeled with how it was scored, as the activity views do.
                     stat(load.map { "Load · \($0.method.shortLabel)" } ?? "Load",
                          load.map { "\($0.load)" } ?? "–", id: "load")
@@ -301,6 +308,13 @@ struct RunRecorderView: View {
                     } else {
                         stat("Avg HR", Self.bpm(run?.averageHeartRate), id: "heartRate")
                     }
+                }
+                if let note = Self.walkedNote(walked, seconds: moving, meters: meters, unit: unit) {
+                    Text(note)
+                        .font(.callout).foregroundStyle(Theme.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("runRecorder.wholePace")
                 }
                 if load == nil && !model.hasRunThresholds {
                     Text("Add your running threshold heart rate in Profile → Training thresholds to see each run’s load.")
@@ -314,6 +328,21 @@ struct RunRecorderView: View {
                 }
             }
         }
+        // Read once from the saved route, not on every tick.
+        .task(id: model.run?.endedAt) {
+            walked = model.run.flatMap { RunPaceSummary(parts: RunParts.find($0)) }
+        }
+    }
+
+    /// "Ran 3.50 mi, walked 1.00 mi. Whole workout 9:42 /mi." under the
+    /// numbers of a partly walked run; nil for any other.
+    static func walkedNote(_ summary: RunPaceSummary?, seconds: Double, meters: Double,
+                           unit: RunDistanceUnit) -> String? {
+        guard let running = summary?.running,
+              let whole = RunPaceSummary.Effort(seconds: seconds, meters: meters).paceText(unit) else { return nil }
+        let ran = RunLapRow.distance(running.meters, unit: unit)
+        let walked = RunLapRow.distance(max(0, meters - running.meters), unit: unit)
+        return "Ran \(ran), walked \(walked). Whole workout \(whole)."
     }
 
     private static func climbUnit(_ unit: RunDistanceUnit) -> String { unit == .miles ? "ft" : "m" }
@@ -430,7 +459,7 @@ struct RunRecorderView: View {
                 notes
                 // A story card of the run just saved (share-cards P0).
                 if let run = model.run {
-                    ShareActivityButton(source: ShareCardSource(recordedRun: run), style: .recorder)
+                    ShareActivityButton(source: ShareCardSource(recordedRun: run, running: walked?.running), style: .recorder)
                 }
                 primary("Done", systemImage: "checkmark", id: "done") {
                     model.reset()

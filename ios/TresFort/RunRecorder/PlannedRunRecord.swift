@@ -88,8 +88,11 @@ struct PlannedRunRecord: Equatable {
                 detail: planned.map { "Planned " + RunPlanFormat.duration($0) }))
         }
         if let meters, let seconds {
-            let perKm = Double(seconds) / (meters / 1_000)
-            var row = Row(id: "pace", label: "Average pace",
+            // What was run is held to the target, not the walk around it
+            // (run-detail-charts P9); the whole run's pace follows.
+            let running = run.paceSummary?.running
+            let perKm = (running?.seconds ?? Double(seconds)) / ((running?.meters ?? meters) / 1_000)
+            var row = Row(id: "pace", label: running == nil ? "Average pace" : "Running pace",
                           value: RunFormat.pace(perKm * unit.meters / 1_000) + " /\(unit.abbreviation)")
             if let target, case let .pace(fastest, slowest) = target {
                 let actual = Int(perKm.rounded())
@@ -106,6 +109,10 @@ struct PlannedRunRecord: Equatable {
                 }
             }
             rows.append(row)
+            if running != nil,
+               let whole = RunPaceSummary.Effort(seconds: Double(seconds), meters: meters).paceText(unit) {
+                rows.append(Row(id: "wholePace", label: "Whole workout pace", value: whole))
+            }
         }
         let average = run.average_hr.flatMap { $0 > 0 ? Int($0.rounded()) : nil }
         let highest = run.max_hr.flatMap { $0 > 0 ? $0 : nil }
@@ -147,6 +154,9 @@ struct PlannedRunRecordView: View {
     var deleteRun: ((_ recordingID: String) async -> Void)? = nil
     /// Saves a "How hard was it?" rating (sport-activities P2); nil hides it.
     var rateEffort: ((_ activityID: String, _ effort: Int?) async -> String?)? = nil
+    /// Chooses the pace a partly walked run leads with (run-detail-charts
+    /// P9); nil hides the choice.
+    var setPaceBasis: ((_ activityID: String, _ whole: Bool) async -> String?)? = nil
     @AppStorage(RunDistanceUnit.preferenceKey) private var unitRaw = RunDistanceUnit.miles.rawValue
     private var unit: RunDistanceUnit { RunDistanceUnit(rawValue: unitRaw) ?? .miles }
 
@@ -203,6 +213,14 @@ struct PlannedRunRecordView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("workoutRecord.run.\(row.id)")
                     }
+                }
+                // Which stretches were walked, unless the plan's laps say so.
+                if laps.isEmpty, let paces = run.paceSummary, !paces.isWalk {
+                    RunLapsView(rows: RunPaceSection.rows(paces.parts, unit: unit), title: nil,
+                                id: "activity.runParts")
+                }
+                if let setPaceBasis {
+                    RunPaceBasisButton(activity: run) { whole in await setPaceBasis(run.id, whole) }
                 }
                 ActivityChartsSection(activity: run, streams: streams, routeSegments: routeSegments)
                 // Each step of the plan as it was run (P9).

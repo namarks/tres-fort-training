@@ -97,6 +97,9 @@ struct ActivityHistory {
         /// The provider kind (run, ride, swim, ...) of a run, ride or other
         /// activity; nil for workouts and activities logged by hand.
         var activityKind: String? = nil
+        /// A partly walked run's longest stretch without a walk, which its
+        /// fastest pace is judged by; nil for any other activity.
+        var fastestEffort: RunPaceSummary.Effort? = nil
         /// The type of an activity logged by hand (soccer, yoga, ...); nil
         /// otherwise.
         var loggedType: String? = nil
@@ -196,18 +199,21 @@ struct ActivityHistory {
             }
             let seconds = EnduranceProgress.seconds(activity)
             if seconds > 0 { details.append(EnduranceProgress.duration(seconds)) }
-            if let pace = EnduranceProgress.pace(activity, unit: unit) { details.append(pace) }
+            if let pace = EnduranceProgress.shownPace(activity, unit: unit) { details.append(pace) }
+            let paces = activity.paceSummary
+            let kind = paces?.isWalk == true ? "walk" : activity.kind
             var entry = Entry(id: "activity:" + activity.id, date: activity.date, kind: .activity,
-                              category: Category.forKind(activity.kind), title: activity.displayTitle,
+                              category: Category.forKind(kind), title: activity.displayTitle,
                               glyph: activity.glyph, details: details,
                               attribution: activity.source_attribution,
                               hasRoute: activity.source == "recording", inProgress: false,
                               focus: .activity(activity.id))
-            entry.family = Family.forKind(activity.kind)
+            entry.family = Family.forKind(kind)
             entry.seconds = seconds
             entry.meters = activity.distance_m.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             entry.load = activity.shownLoad
-            entry.activityKind = activity.kind
+            entry.activityKind = kind
+            entry.fastestEffort = paces?.longestRun
             entry.startMs = activity.start_date_local_ms.flatMap { $0 > 0 ? $0 : nil }
             out.append((entry, 1))
         }
