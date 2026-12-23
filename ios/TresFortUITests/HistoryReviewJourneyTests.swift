@@ -110,6 +110,13 @@ final class HistoryReviewJourneyTests: XCTestCase {
         capture("history-exact-evening-record")
         tap(app.buttons["edit-set-history-pm-set"], in: app)
         XCTAssertTrue(app.navigationBars["Correct set"].waitForExistence(timeout: UITestWait.screen))
+        // A mistyped value asks before it saves; Go back keeps the editor
+        // open to fix it (app-design-pass P35).
+        replace(app.textFields["Reps"], with: "600", in: app, selectValue: true)
+        app.navigationBars["Correct set"].buttons["Save"].tapWhenReady()
+        let question = app.alerts["Save 600 reps?"]
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        question.buttons["Go back"].tap()
         replace(app.textFields["Reps"], with: "6", in: app, selectValue: true)
         app.navigationBars["Correct set"].buttons["Save"].tapWhenReady()
         let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),

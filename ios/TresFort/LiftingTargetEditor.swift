@@ -42,6 +42,7 @@ struct LiftingTargetEditor: View {
             }
         }
         .tint(Theme.accent)
+        .selectsNumberOnFocus()
         .scrollContentBackground(.hidden).background(Theme.background)
         .navigationTitle(draft.exercise.name).navigationBarTitleDisplayMode(.inline)
     }

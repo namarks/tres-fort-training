@@ -248,7 +248,6 @@ struct FitImportView: View {
         .background(Theme.background)
         .navigationTitle("Import workout files")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .fileImporter(isPresented: $choosing, allowedContentTypes: [Self.fitType, .data],
                       allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }

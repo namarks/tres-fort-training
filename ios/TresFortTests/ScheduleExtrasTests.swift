@@ -90,4 +90,26 @@ final class ScheduleExtrasTests: XCTestCase {
         XCTAssertEqual(CalendarProjection.extras(dateString: "2026-05-18", today: "2026-05-18",
                                                  schedule: schedule, templateIDs: live, trips: [trip]), [])
     }
+
+    /// Tapping a saved workout on a day that holds another asks first, and
+    /// offers to keep both while there is room (app-design-pass P35).
+    func testReplacingADaysWorkoutAsksAndAFreeDayDoesNot() throws {
+        let week = plan(#"{"version":1,"week":{"mon":"kb"},"extras":{"mon":["core"]}}"#)
+        let stretch = try XCTUnwrap(week.workouts.first { $0.id == "stretch" })
+        let core = try XCTUnwrap(week.workouts.first { $0.id == "core" })
+        XCTAssertNil(WeekdayPlanSheet.replacement(stretch, on: "tue", plan: week), "A rest day has nothing to lose")
+        XCTAssertNil(WeekdayPlanSheet.replacement(week.workouts[0], on: "mon", plan: week), "Already the day's workout")
+
+        let swap = try XCTUnwrap(WeekdayPlanSheet.replacement(stretch, on: "mon", plan: week))
+        XCTAssertEqual(swap.title, "Replace Kettlebell A on Mondays?")
+        XCTAssertEqual(swap.message, "Morning stretching takes its place every week. Kettlebell A stays in your workouts.")
+        XCTAssertTrue(swap.canKeepBoth)
+        XCTAssertFalse(try XCTUnwrap(WeekdayPlanSheet.replacement(core, on: "mon", plan: week)).canKeepBoth,
+                       "It is beside the workout already")
+
+        let rest = try XCTUnwrap(WeekdayPlanSheet.replacement(nil, on: "mon", plan: week))
+        XCTAssertEqual(rest.title, "Make Mondays a rest day?")
+        XCTAssertNil(rest.workoutID)
+        XCTAssertFalse(rest.canKeepBoth)
+    }
 }

@@ -76,7 +76,9 @@ struct RunRecorderView: View {
             HeartRateMonitorSetupView(monitor: model.heartRateMonitor)
         }
         .interactiveDismissDisabled(model.isRecording || model.phase == .starting || model.phase == .recovering)
-        .confirmationDialog("End this run?", isPresented: $confirmEnd, titleVisibility: .visible) {
+        // An alert, not a confirmation dialog: iOS 26 leaves a dialog's
+        // Cancel button out, and this question needs "Keep running".
+        .alert("End this run?", isPresented: $confirmEnd) {
             if !model.isTooShortToSave {
                 Button("Save run") { Task { await model.end() } }
                     .accessibilityIdentifier("runRecorder.save")

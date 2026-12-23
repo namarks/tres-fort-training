@@ -147,11 +147,68 @@ final class WeeklyScheduleJourneyTests: XCTestCase {
         XCTAssertTrue(soccer.waitForExistence(timeout: UITestWait.screen))
         XCTAssertTrue(soccer.isSelected)
         XCTAssertTrue(soccer.label.contains("Activity"), soccer.label)
+        // The day holds something now, so the change asks first (P35).
         app.buttons["weekday.choice.rest"].tap()
+        let question = app.alerts["Make Mondays a rest day?"]
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        question.buttons["Make it a rest day"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)
         waitForExpectations(timeout: UITestWait.screen)
         expectation(for: NSPredicate(format: "label CONTAINS 'Rest'"), evaluatedWith: monday)
         waitForExpectations(timeout: UITestWait.screen)
+    }
+
+    /// A saved workout tapped on a day that holds another one asks before
+    /// it replaces it every week; Cancel leaves the day alone (P35).
+    func testReplacingADaysWorkoutAsksFirst() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        let thursday = app.buttons["plan.week.thu"]
+        XCTAssertTrue(thursday.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(thursday.label.contains("Strength B"), thursday.label)
+        thursday.tap()
+        let sheet = app.navigationBars["Thursday"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: UITestWait.screen))
+        let other = app.buttons["weekday.choice.strength-a"]
+        reveal(other, in: app)
+        other.tap()
+        let question = app.alerts["Replace Strength B on Thursdays?"]
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(question.buttons["Keep both"].exists)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "weekday-replace-question"; screenshot.lifetime = .keepAlways; add(screenshot)
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(sheet.exists, "Cancel stays on the day")
+        XCTAssertFalse(other.isSelected)
+
+        other.tapWhenReady()
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        question.buttons["Replace"].tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)
+        waitForExpectations(timeout: UITestWait.screen)
+        expectation(for: NSPredicate(format: "label CONTAINS 'Strength A'"), evaluatedWith: thursday)
+        waitForExpectations(timeout: UITestWait.screen)
+    }
+
+    /// While something new is being set up on a day, the way out says
+    /// Cancel, not Done, and adds nothing (P35).
+    func testLeavingANewRunSaysCancelAndAddsNothing() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        let monday = app.buttons["plan.week.mon"]
+        XCTAssertTrue(monday.waitForExistence(timeout: UITestWait.screen))
+        monday.tap()
+        let sheet = app.navigationBars["Monday"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(app.buttons["weekday.done"].exists)
+        app.buttons["weekday.newRun"].tapWhenReady()
+        let cancel = app.buttons["weekday.cancelNew"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertFalse(app.buttons["weekday.done"].exists)
+        cancel.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)
+        waitForExpectations(timeout: UITestWait.screen)
+        XCTAssertTrue(monday.label.contains("Rest"), monday.label)
     }
 
     /// A planned run is made from the day itself: name it, and its step

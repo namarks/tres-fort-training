@@ -10,8 +10,9 @@ import SwiftUI
 /// another day; the content slides with the finger and the phone ticks on
 /// each move (P20). Only this weekday changes; dates already assigned stay
 /// as they are. A New tile opens the composer in place, not on a page of
-/// its own: the title, arrows, Done and week strip stay put, and the tiles
-/// fold into one line with Change (P28).
+/// its own: the title, arrows and week strip stay put, the tiles fold into
+/// one line with Change (P28), and Done reads Cancel until something new is
+/// added (P35).
 struct WeekdayPlanSheet: View {
     @ObservedObject var sync: SyncModel
     /// Closes the sheet and opens a workout on the Plan tab's own stack.
@@ -27,8 +28,48 @@ struct WeekdayPlanSheet: View {
     /// The New tiles' order, the member's most frequent first, fixed while
     /// the sheet is open.
     @State private var order: [PlanComposer.Kind]
+    /// A different choice for a day that already holds a workout, waiting
+    /// for the member to confirm it (P35).
+    @State private var replacing: Replacement?
     /// The item whose time of day is being set.
     @State private var timing: Workout?
+
+    /// What a tap would change on the day, fixed while the question is up.
+    struct Replacement: Identifiable {
+        let weekdayKey: String
+        let current: String
+        /// The new workout; nil makes the day a rest day.
+        let workoutID: String?
+        let name: String?
+        /// Both can stay: the new one isn't beside it yet and there's room.
+        let canKeepBoth: Bool
+        var id: String { workoutID ?? "rest" }
+
+        private var days: String { "\(WorkoutLibraryPolicy.weekdayNames[weekdayKey] ?? weekdayKey)s" }
+        var title: String {
+            name == nil ? "Make \(days) a rest day?" : "Replace \(current) on \(days)?"
+        }
+        var message: String {
+            let kept = "\(current) stays in your workouts."
+            guard let name else { return "\(current) comes off every week. \(kept)" }
+            return "\(name) takes its place every week. \(kept)"
+        }
+        var confirm: String { name == nil ? "Make it a rest day" : "Replace" }
+    }
+
+    /// The question to ask before `workout` (nil for rest) goes on a day, or
+    /// nil when the day is free and there's nothing to lose.
+    static func replacement(_ workout: Workout?, on weekdayKey: String, plan: PlanTree?) -> Replacement? {
+        guard let plan,
+              let row = WorkoutLibraryPolicy.weekRows(plan: plan).first(where: { $0.weekdayKey == weekdayKey }),
+              let currentID = row.workoutID, currentID != workout?.id else { return nil }
+        let beside = ScheduleExtras.workouts(on: weekdayKey, plan: plan).contains { $0.id == workout?.id }
+        return Replacement(
+            weekdayKey: weekdayKey, current: row.workoutName ?? "The workout there now",
+            workoutID: workout?.id, name: workout?.name,
+            canKeepBoth: workout.map { !beside
+                && ScheduleExtras.fullDays(adding: $0.id, to: [weekdayKey], plan: plan).isEmpty } ?? false)
+    }
 
     init(sync: SyncModel, weekdayKey: String, onOpenWorkout: @escaping (String) -> Void) {
         _sync = ObservedObject(wrappedValue: sync)
@@ -87,12 +128,32 @@ struct WeekdayPlanSheet: View {
                     dayArrow(-1, systemImage: "chevron.left", id: "weekday.previous")
                     dayArrow(1, systemImage: "chevron.right", id: "weekday.next")
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .disabled(saving || composerSaving)
-                        .accessibilityIdentifier("weekday.done")
+                if composing == nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .disabled(saving)
+                            .accessibilityIdentifier("weekday.done")
+                    }
+                } else {
+                    // Closing here adds nothing, so it says Cancel: Done read
+                    // as saving what was just set up (P35). The add button
+                    // below the form is the one that saves.
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Cancel") { dismiss() }
+                            .disabled(composerSaving)
+                            .accessibilityIdentifier("weekday.cancelNew")
+                    }
                 }
             }
+            .alert(replacing?.title ?? "", isPresented: Binding(
+                get: { replacing != nil }, set: { if !$0 { replacing = nil } }
+            ), presenting: replacing) { change in
+                Button(change.confirm) { put(change.workoutID, on: change.weekdayKey) }
+                if let id = change.workoutID, change.canKeepBoth {
+                    Button("Keep both") { addBeside(id, on: change.weekdayKey) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text($0.message) }
             .sheet(item: $timing) { workout in
                 ScheduleTimeSheet(name: workout.name, weekdayKey: weekdayKey,
                                   minutes: ScheduleTimes.minutes(workout.id, on: weekdayKey, plan: sync.plan),
@@ -341,7 +402,7 @@ struct WeekdayPlanSheet: View {
     private func choice(workout: Workout?) -> some View {
         let workoutID = workout?.id
         let selected = (current?.workoutID) == workoutID
-        return Button { choose(workoutID) } label: {
+        return Button { choose(workout) } label: {
             HStack(spacing: 12) {
                 if let workout {
                     PlanItemLabel(workout: workout, plan: sync.plan)
@@ -367,12 +428,36 @@ struct WeekdayPlanSheet: View {
         .accessibilityIdentifier("weekday.choice.\(workoutID ?? "rest")")
     }
 
-    private func choose(_ workoutID: String?) {
+    /// A free day takes the choice at once. A day that holds a workout asks
+    /// first, since the change repeats every week (P35).
+    private func choose(_ workout: Workout?) {
         guard !busy else { return }
-        guard current?.workoutID != workoutID else { dismiss(); return }
+        guard current?.workoutID != workout?.id else { dismiss(); return }
+        if let change = Self.replacement(workout, on: weekdayKey, plan: sync.plan) {
+            replacing = change
+        } else {
+            put(workout?.id, on: weekdayKey)
+        }
+    }
+
+    private func put(_ workoutID: String?, on key: String) {
+        save { await sync.setWeekday(key, to: workoutID) }
+    }
+
+    private func addBeside(_ workoutID: String, on key: String) {
+        save {
+            guard let plan = sync.plan else { return false }
+            let write = ScheduleExtras.adding(workoutID, to: [key], plan: plan)
+            return await sync.saveRecurringSchedule(write.week, extras: write.extras,
+                                                    expectedPlanID: plan.id, expectedVersion: plan.version)
+        }
+    }
+
+    private func save(_ write: @escaping () async -> Bool) {
+        guard !busy else { return }
         saving = true
         Task {
-            let accepted = await sync.setWeekday(weekdayKey, to: workoutID)
+            let accepted = await write()
             saving = false
             if accepted { dismiss() }
         }

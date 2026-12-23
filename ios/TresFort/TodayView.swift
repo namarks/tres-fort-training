@@ -54,11 +54,7 @@ private struct PendingSetBanner: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(Theme.surface)
         .overlay(alignment: .bottom) { Divider().overlay(Theme.surface2) }
-        .confirmationDialog(
-            "Discard this recovered workout?",
-            isPresented: $showAbandonConfirm,
-            titleVisibility: .visible
-        ) {
+        .alert("Discard this recovered workout?", isPresented: $showAbandonConfirm) {
             Button("Discard workout", role: .destructive) {
                 guard let target = abandonTarget else { return }
                 Task { await sync.discardWorkout(expected: target) }
@@ -231,8 +227,14 @@ struct TodayView: View {
     @State private var showRoutine = false
     @State private var showWeekPlanning = false
     @State private var preparingWeek = false
-    /// The day whose workout the editor sheet is editing.
-    @State private var previewTarget: IdentifiedString?
+    private struct DetailsTarget: Identifiable {
+        let id: String
+        var row: DailyWorkoutAgenda.Item?
+    }
+    /// The workout whose Details are open, with the list row it was opened
+    /// from, so Start there starts that row's own session, never the day's
+    /// main one (P30). One value, so the sheet can't open with an old row.
+    @State private var previewTarget: DetailsTarget?
     @State private var unresolvedDate: IdentifiedString?
     /// A finished activity off the plan, opened from Today (P33).
     @State private var doneEntry: ActivityHistory.Entry?
@@ -254,9 +256,6 @@ struct TodayView: View {
     @State private var pendingChoice: (choice: TodayItemChoice, item: DailyWorkoutAgenda.Item)?
     /// A suggested routine done today in place of an activity (P30).
     @State private var routineInstead: TodayRoutineInstead?
-    /// The list row whose Details are open, so Start there starts that
-    /// row's own session, never the day's main one (P30).
-    @State private var previewItem: DailyWorkoutAgenda.Item?
     @State private var showStation = false
     @State private var showStationConnection = false
     @StateObject private var partner = PartnerPhoneModel()
@@ -440,18 +439,18 @@ struct TodayView: View {
                     })
                     .environment(\.dynamicTypeSize, dynamicTypeSize)
             }
-            .sheet(item: $previewTarget, onDismiss: { previewItem = nil }) { target in
-                let start = previewStart(for: target.id)
+            .sheet(item: $previewTarget) { target in
+                let start = previewStart(for: target)
                 // A list row with nothing to start reads its details only:
                 // with no date, Details offers no "Schedule for today" that
                 // would put it in the day's own place.
-                let fromRow = previewItem?.workout?.id == target.id
+                let fromRow = target.row != nil
                 let readOnly = start == nil && fromRow
                 // A workout beside the day's own can't be changed for today
                 // here: that change would replace the day's own workout.
                 WorkoutDetailsView(sync: sync, workoutID: target.id,
                                    date: readOnly ? nil : sync.todayString, onStart: start,
-                                   changesForDate: !(fromRow && previewItem?.source != .primary),
+                                   changesForDate: !(fromRow && target.row?.source != .primary),
                                    startScopedByCaller: fromRow && start != nil)
             }
             .sheet(item: $unresolvedDate) { target in
@@ -1140,8 +1139,7 @@ struct TodayView: View {
             if let workout = item.workout { onLogPlannedActivity?(workout.name) }
         case .details, .addExercises:
             if let workout = item.workout {
-                previewItem = item
-                previewTarget = IdentifiedString(id: workout.id)
+                previewTarget = DetailsTarget(id: workout.id, row: item)
             }
         case .change:
             showTodayPicker = IdentifiedString(id: sync.todayString)
@@ -1160,8 +1158,8 @@ struct TodayView: View {
     /// Start in Details. Opened from a list row, it starts that row the way
     /// its own button does (its own session, or the add-on as a new one),
     /// and a row with nothing to start offers no Start.
-    private func previewStart(for workoutID: String) -> ((String) -> Void)? {
-        guard let item = previewItem, item.workout?.id == workoutID else { return startChosenWorkout }
+    private func previewStart(for target: DetailsTarget) -> ((String) -> Void)? {
+        guard let item = target.row else { return startChosenWorkout }
         let actions = rowActions(item)
         guard !item.isActivity, let start = actions.primary, !actions.primaryDisabled else { return nil }
         if item.source == .primary {
@@ -1339,7 +1337,7 @@ struct TodayView: View {
     private func plannedWorkoutChoices(_ workout: Workout) -> some View {
         DayActionsRow(
             showsChanges: !sync.hasResumableWorkout && !sync.blocksNewWorkoutStart,
-            onDetails: { previewTarget = IdentifiedString(id: workout.id) },
+            onDetails: { previewTarget = DetailsTarget(id: workout.id) },
             onSwap: { showTodayPicker = IdentifiedString(id: sync.todayString) },
             onSkip: { confirmSkipToday = true })
             .todayFootRow()
@@ -1436,7 +1434,7 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if let main, mainDone {
                         TodayDoneLine(title: main.name, detail: "Logged",
-                                      actionTitle: "View details", action: { previewTarget = IdentifiedString(id: main.id) },
+                                      actionTitle: "View details", action: { previewTarget = DetailsTarget(id: main.id) },
                                       actionIdentifier: "today.viewWorkout", dividerBelow: false)
                     }
                     doneExtraLines(arrangement, dividers: false)
@@ -1802,8 +1800,7 @@ private struct WorkoutDoneView<QuickStarts: View>: View {
                             .disabled(sync.hasDiscardIntentForCurrentWorkout)
                         }
                     }
-                    .confirmationDialog("Discard this workout?", isPresented: $showDiscardConfirm,
-                                        titleVisibility: .visible) {
+                    .alert("Discard this workout?", isPresented: $showDiscardConfirm) {
                         Button("Discard — don't save", role: .destructive) {
                             guard let target = discardTarget else { return }
                             Task { await sync.discardWorkout(expected: target); recordDate = nil }
