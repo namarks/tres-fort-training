@@ -294,7 +294,8 @@ struct RunRecorderView: View {
                         // Part of it was walked, so lead with what was run.
                         stat("Running /\(unit.abbreviation)", RunFormat.pace(running.pace(unit)), id: "runningPace")
                     } else {
-                        stat("Avg /\(unit.abbreviation)",
+                        // Walked throughout, it's a walking pace.
+                        stat("\(walked?.isWalk == true ? "Walking" : "Avg") /\(unit.abbreviation)",
                              RunFormat.pace(RunPace.average(movingSeconds: moving, meters: meters, unit: unit)),
                              id: "averagePace")
                     }
@@ -459,7 +460,7 @@ struct RunRecorderView: View {
                 notes
                 // A story card of the run just saved (share-cards P0).
                 if let run = model.run {
-                    ShareActivityButton(source: ShareCardSource(recordedRun: run, running: walked?.running), style: .recorder)
+                    ShareActivityButton(source: ShareCardSource(recordedRun: run, paces: walked), style: .recorder)
                 }
                 primary("Done", systemImage: "checkmark", id: "done") {
                     model.reset()

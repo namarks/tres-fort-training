@@ -42,7 +42,7 @@ struct ShareCardSource: Identifiable, Equatable {
 
 extension ShareCardSource {
     init(activity a: ExternalActivity, routeSegments: [[CLLocationCoordinate2D]]) {
-        self.init(id: a.id, title: a.displayTitle, date: a.date, kind: a.kind,
+        self.init(id: a.id, title: a.displayTitle, date: a.date, kind: a.isWalkedRun ? "walk" : a.kind,
                   meters: a.distance_m, seconds: a.moving_time_sec ?? a.elapsed_time_sec,
                   averageHeartRate: a.average_hr,
                   route: routeSegments.map { $0.map { Point(latitude: $0.latitude, longitude: $0.longitude) } },
@@ -50,16 +50,21 @@ extension ShareCardSource {
     }
 
     /// A run just recorded in the app, from the summary after the stop;
-    /// `running` is what was run of it when part was walked.
-    init(recordedRun run: RecordedRun, running: RunPaceSummary.Effort? = nil) {
+    /// `paces` is there when any of it was walked. One walked throughout is
+    /// shared as the walk it was, named as `ExternalActivity.displayTitle`
+    /// names it once it has uploaded.
+    init(recordedRun run: RecordedRun, paces: RunPaceSummary? = nil) {
+        let isWalk = paces?.isWalk == true
+        let name = run.name ?? "Run"
         let moving = run.movingSeconds > 0 ? run.movingSeconds : 0
-        self.init(id: run.uploadID, title: run.name ?? "Run", date: run.date, kind: "run",
+        self.init(id: run.uploadID, title: isWalk && name == "Run" ? "Walk" : name, date: run.date,
+                  kind: isWalk ? "walk" : "run",
                   meters: run.distanceMeters, seconds: moving > 0 ? Int(moving.rounded()) : nil,
                   averageHeartRate: run.averageHeartRate,
                   // The moving stretches the upload keeps: points inside a
                   // pause dropped, a new segment after each one.
                   route: RecordedRunTCX.segments(run).map { $0.map { Point(latitude: $0.latitude, longitude: $0.longitude) } },
-                  attribution: nil, running: running)
+                  attribution: nil, running: paces?.running)
     }
 }
 

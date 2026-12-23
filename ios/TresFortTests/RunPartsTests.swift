@@ -180,4 +180,21 @@ final class RunPartsTests: XCTestCase {
         let steady = ShareCardSource(activity: run(parts: nil), routeSegments: [])
         XCTAssertEqual(steady.runningOnly, steady)
     }
+
+    func testARecordingWalkedThroughoutIsSharedAsAWalk() throws {
+        let uploaded = ShareCardSource(activity: walk(), routeSegments: [])
+        XCTAssertEqual(uploaded.title, "Walk")
+        XCTAssertEqual(uploaded.kind, "walk")
+        XCTAssertNil(uploaded.running)
+        // The same from the summary right after the stop, before it uploads.
+        var recorded = RecordedRun(startedAt: Date(timeIntervalSince1970: 1_792_854_000))
+        recorded.movingSeconds = 2_700
+        recorded.distanceMeters = 3_915
+        let paces = try XCTUnwrap(walk().paceSummary)
+        let source = ShareCardSource(recordedRun: recorded, paces: paces)
+        XCTAssertEqual(source.title, "Walk")
+        XCTAssertEqual(source.kind, "walk")
+        XCTAssertEqual(ShareCardStats(source, unit: .miles, showHeartRate: true).figures.map(\.value), ["45:00", "18:30"])
+        XCTAssertEqual(ShareCardSource(recordedRun: recorded).kind, "run")
+    }
 }
