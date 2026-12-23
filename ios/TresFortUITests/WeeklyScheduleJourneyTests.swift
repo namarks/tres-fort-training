@@ -169,7 +169,7 @@ final class WeeklyScheduleJourneyTests: XCTestCase {
         thursday.tap()
         let sheet = app.navigationBars["Thursday"]
         XCTAssertTrue(sheet.waitForExistence(timeout: UITestWait.screen))
-        let other = app.buttons["weekday.choice.strength-a"]
+        let other = app.buttons["weekday.choice.synthetic-day"]
         reveal(other, in: app)
         other.tap()
         let question = app.alerts["Replace Strength B on Thursdays?"]
@@ -357,6 +357,66 @@ final class WeeklyScheduleJourneyTests: XCTestCase {
         expectation(for: NSPredicate(format: "NOT (label CONTAINS 'Also')"), evaluatedWith: thursday)
         waitForExpectations(timeout: UITestWait.screen)
         XCTAssertTrue(thursday.label.contains("Strength B"), thursday.label)
+    }
+
+    /// A lift made from a weekday's sheet is a sheet over a sheet. Opening an
+    /// exercise's order menu there must not start the draft over (P35).
+    func testOrderMenuKeepsALiftDraftMadeFromAWeekday() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        let monday = app.buttons["plan.week.mon"]
+        XCTAssertTrue(monday.waitForExistence(timeout: UITestWait.screen))
+        monday.tap()
+        app.buttons["weekday.newWorkout"].tapWhenReady()
+        app.openComposerWhen()
+        XCTAssertTrue(app.buttons["composer.day.mon"].isSelected)
+        assertOrderMenuKeepsLiftDraft(in: app)
+    }
+
+    /// The same draft from Add to your week, one sheet up from the Plan tab.
+    func testOrderMenuKeepsALiftDraftMadeFromAddToYourWeek() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        app.buttons["plan.add"].tapWhenReady()
+        app.buttons["composer.day.wed"].tapWhenReady()
+        app.revealComposerKind("lift").tap()
+        assertOrderMenuKeepsLiftDraft(in: app)
+    }
+
+    /// Picks two exercises, moves one from its order menu, then backs out of
+    /// Cancel. Neither the menu nor the alert may start the draft over.
+    private func assertOrderMenuKeepsLiftDraft(in app: XCUIApplication,
+                                               file: StaticString = #filePath, line: UInt = #line) {
+        app.buttons["composer.save"].tapWhenReady(file: file, line: line)
+        XCTAssertTrue(app.navigationBars["Add exercises"].waitForExistence(timeout: UITestWait.screen), file: file, line: line)
+        let picks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'exercisePicker.exercise.' AND enabled == true"))
+        XCTAssertTrue(picks.firstMatch.waitForExistence(timeout: UITestWait.screen), file: file, line: line)
+        let ids = (0..<2).map { picks.element(boundBy: $0).identifier }
+        for id in ids { app.buttons[id].tapWhenReady(file: file, line: line) }
+        let review = app.buttons["createWorkout.review"]
+        XCTAssertEqual(review.label, "Review workout (2)", file: file, line: line)
+        review.tapWhenReady(file: file, line: line)
+        let reviewPage = app.navigationBars["Review workout"]
+        XCTAssertTrue(reviewPage.waitForExistence(timeout: UITestWait.screen), file: file, line: line)
+
+        let orders = ids.map { app.buttons[$0.replacingOccurrences(of: "exercisePicker.exercise.", with: "createWorkout.order.")] }
+        orders[1].tapWhenReady(file: file, line: line)
+        let moveUp = app.buttons["Move up"]
+        XCTAssertTrue(moveUp.waitForExistence(timeout: UITestWait.screen), "The order menu opens", file: file, line: line)
+        moveUp.tapWhenReady(file: file, line: line)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            orders[0].exists && orders[1].exists && orders[1].frame.minY < orders[0].frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: UITestWait.screen), .completed,
+                       "Both picks stay, in their new order", file: file, line: line)
+        XCTAssertTrue(reviewPage.exists, file: file, line: line)
+
+        reviewPage.buttons["Cancel"].tapWhenReady(file: file, line: line)
+        let keepEditing = app.alerts["Discard workout draft?"].buttons["Keep editing"]
+        keepEditing.tapWhenReady(file: file, line: line)
+        XCTAssertTrue(keepEditing.waitForNonExistence(timeout: UITestWait.screen), file: file, line: line)
+        XCTAssertTrue(reviewPage.exists, "Keep editing stays on the review", file: file, line: line)
+        XCTAssertTrue(orders.allSatisfy(\.exists), "Keep editing keeps both picks", file: file, line: line)
     }
 
     func testFailedSaveRetainsDraftAndAllowsExplicitRetry() {

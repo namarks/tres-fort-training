@@ -877,7 +877,10 @@ owner picked the eight worth fixing before App Store 1.2. P35 builds those.
 
 - [ ] **P35 — Eight fixes from the walk before 1.2**
   - Building a lift from a weekday keeps its exercises and targets when an
-    exercise's ••• menu opens. DRAFT_CAUSE
+    exercise's ••• menu or the Cancel question opens, from a weekday and
+    from Add to your week. The composer's sheets sat inside a
+    `ScrollViewReader`, where on iOS 26.3 any menu or alert opened in the
+    sheet rebuilt it from nothing; they now sit just outside it.
   - On a weekday that holds a workout, tapping a saved workout or Rest asks
     before it changes every week: Replace, Keep both (when there is room)
     or Cancel. A free day still takes the choice in one tap.
