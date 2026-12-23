@@ -68,7 +68,9 @@ struct ShareActivitySheet: View {
 
     private static let previewScale: CGFloat = 0.55
     private var hasRoute: Bool { source.route.contains { $0.count > 1 } }
-    private var hasHeartRate: Bool { (source.averageHeartRate ?? 0) > 0 }
+    private var hasHeartRate: Bool {
+        ((options.wholeWorkout ? source : source.runningOnly).averageHeartRate ?? 0) > 0
+    }
     private var shownPhoto: UIImage? { options.background == .photo ? photo : nil }
     /// A video always has a background, so Clear is for still cards only.
     private var backgrounds: [ShareCardBackground] {
@@ -151,6 +153,17 @@ struct ShareActivitySheet: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // A partly walked run: its running part, or everything recorded.
+            if source.running != nil {
+                labeled("Numbers") {
+                    Picker("Numbers", selection: $options.wholeWorkout) {
+                        Text("Running").tag(false)
+                        Text("Whole workout").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("share.numbers")
+                }
+            }
             labeled("Layout") {
                 Picker("Layout", selection: $options.layout) {
                     ForEach(ShareCardLayout.allCases) { Text($0.title).tag($0) }

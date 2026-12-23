@@ -43,6 +43,8 @@ export interface FitActivity {
   power: Sample[];
   /** Revolutions (or steps) a minute, on the same clock (run-detail-charts P7). */
   cadence: Sample[];
+  /** Meters covered since the start, on the same clock (run-detail-charts P9). */
+  distance: Sample[];
 }
 
 /** Seconds between the Unix epoch and the FIT epoch (1989-12-31T00:00:00Z). */
@@ -340,6 +342,7 @@ export function parseFit(bytes: Uint8Array): FitActivity {
   const hr: Sample[] = [];
   const power: Sample[] = [];
   const cadence: Sample[] = [];
+  const distance: Sample[] = [];
   for (const r of records) {
     const ts = r.get(FIELD_TIMESTAMP);
     if (ts === undefined || ts < startFit) continue;
@@ -351,6 +354,8 @@ export function parseFit(bytes: Uint8Array): FitActivity {
     if (watts !== undefined) power.push({ t, v: watts });
     const rpm = r.get(4);
     if (rpm !== undefined) cadence.push({ t, v: rpm });
+    const centimeters = r.get(5);
+    if (centimeters !== undefined) distance.push({ t, v: centimeters / 100 });
   }
 
   const recordSpan = firstStamp !== null && lastStamp !== null ? lastStamp - startFit : null;
@@ -385,5 +390,6 @@ export function parseFit(bytes: Uint8Array): FitActivity {
     hr,
     power,
     cadence,
+    distance,
   };
 }

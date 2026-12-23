@@ -964,6 +964,17 @@ hidden copy without one inherits its live winner's. See
 the plan (historical maintainer record) and
 sport-activities P2 (historical maintainer record).
 
+`src/runParts.ts` (pure) finds which stretches of a run were walked, from
+speed alone. `external_activities.run_parts` (migration `0086`) holds them as
+JSON `[{kind: 'run'|'walk', start_s, moving_s, distance_m}]`, adding up to the
+row's own totals, and null when nothing was walked or nothing recorded the
+distance; `run_parts_key` names the rules and totals they were found with.
+Clients lead with the running pace and always show the whole workout too;
+distance, time and load are never changed.
+`PUT /api/activities/:id/pace` with `{basis: 'whole' | null}` sets
+`pace_basis`, the member's choice to lead with the whole workout, on the row
+and its merged copies.
+
 `GET /api/starter-workouts` returns curated equipment-matched previews, with
 excluded movement patterns removed. `POST /api/starter-workouts/:id` accepts the
 observed profile version and atomically creates a first library workout, slots,

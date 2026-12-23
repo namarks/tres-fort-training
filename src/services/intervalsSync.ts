@@ -177,6 +177,12 @@ interface IntervalsSyncDependencies {
    * (run-detail-charts P8); best effort, never fails the sync. */
   keepIntervalsRideSeries(db: D1Database, env: Env, userId: string,
     window: { fromDate: string; toDate: string }, deps?: { fetcher?: Fetcher }): Promise<number>;
+  /** Find which stretches of runs with a kept route were walked
+   * (run-detail-charts P9); never throws. */
+  refreshRunParts(db: D1Database, userId: string, window?: { fromDate?: string; toDate?: string }): Promise<number>;
+  /** The same for synced runs Tres Fort keeps no route of; best effort. */
+  keepIntervalsRunParts(db: D1Database, env: Env, userId: string,
+    window: { fromDate: string; toDate: string }, deps?: { fetcher?: Fetcher }): Promise<number>;
 }
 
 /** Identity selection and cross-source matching stay with their existing
@@ -185,7 +191,7 @@ export function createIntervalsSyncService({
   getUserIntervalsCreds, findOwnerRow, userHasTouchedIntervalsCreds,
   seedOwnerIntervalsCredsFromEnv, ensureOwnerUser, getIntervalsConnectionStatus,
   getUserTimezone, todayInTz, dedupeHealthKitAgainstIntervals, refreshActivityLoads,
-  keepIntervalsRideSeries,
+  keepIntervalsRideSeries, refreshRunParts, keepIntervalsRunParts,
 }: IntervalsSyncDependencies) {
   function intervalsSyncAttemptColumn(cache: IntervalsCache): string {
     return cache === 'events'
@@ -1665,6 +1671,15 @@ export function createIntervalsSyncService({
       await keepIntervalsRideSeries(db, env, userId, { fromDate: oldest, toDate: today }, { fetcher: deps.fetcher });
     } catch (error) {
       console.warn({ event: 'intervals_ride_series_failed', error_type: diagnosticErrorType(error) });
+    }
+    // Which stretches of the synced runs were walked (P9): from the routes
+    // Tres Fort keeps, over all history so older runs fill in a few a sync,
+    // then from intervals.icu for runs it keeps no route of.
+    await refreshRunParts(db, userId);
+    try {
+      await keepIntervalsRunParts(db, env, userId, { fromDate: oldest, toDate: today }, { fetcher: deps.fetcher });
+    } catch (error) {
+      console.warn({ event: 'intervals_run_parts_failed', error_type: diagnosticErrorType(error) });
     }
     return { status: 'ok', synced: cnt?.c ?? 0 };
   }

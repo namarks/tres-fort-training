@@ -1,0 +1,186 @@
+{
+  "about": "Running and walking parts of a run (run-detail-charts P9): the contract between src/runParts.ts and RunParts.swift. Each case is a track of one point a second: legs of [seconds, meters a second]. Fictional runs.",
+  "cases": [
+    {
+      "name": "steady run",
+      "why": "Run throughout: nothing to tell apart.",
+      "legs": [
+        [1800, 3]
+      ],
+      "moving_s": 1800,
+      "distance_m": 5400,
+      "parts": null
+    },
+    {
+      "name": "walked last mile",
+      "why": "3.5 mi run, then a mile walked: the pace is the running part's.",
+      "legs": [
+        [1540, 3.6576],
+        [1080, 1.4901]
+      ],
+      "moving_s": 2620,
+      "distance_m": 7242,
+      "parts": [
+        { "kind": "run", "start_s": 0, "moving_s": 1540, "distance_m": 5632.7 },
+        { "kind": "walk", "start_s": 1540, "moving_s": 1080, "distance_m": 1609.3 }
+      ]
+    },
+    {
+      "name": "walk, run, walk break, run, walk",
+      "why": "A walk between two runs is its own part.",
+      "legs": [
+        [300, 1.4],
+        [900, 3.4],
+        [120, 1.3],
+        [840, 3.4],
+        [400, 1.4]
+      ],
+      "moving_s": 2560,
+      "distance_m": 7052,
+      "parts": [
+        { "kind": "walk", "start_s": 0, "moving_s": 300, "distance_m": 420 },
+        { "kind": "run", "start_s": 300, "moving_s": 900, "distance_m": 3060 },
+        { "kind": "walk", "start_s": 1200, "moving_s": 120, "distance_m": 156 },
+        { "kind": "run", "start_s": 1320, "moving_s": 840, "distance_m": 2856 },
+        { "kind": "walk", "start_s": 2160, "moving_s": 400, "distance_m": 560 }
+      ]
+    },
+    {
+      "name": "walk only",
+      "why": "No running: one walking part, never a running pace.",
+      "legs": [
+        [2700, 1.45]
+      ],
+      "moving_s": 2700,
+      "distance_m": 3915,
+      "parts": [
+        { "kind": "walk", "start_s": 0, "moving_s": 2700, "distance_m": 3915 }
+      ]
+    },
+    {
+      "name": "brisk walk with a short jog across a road",
+      "why": "A burst under 20 s doesn't make a walk a run.",
+      "legs": [
+        [900, 1.7],
+        [15, 3],
+        [900, 1.7]
+      ],
+      "moving_s": 1815,
+      "distance_m": 3105,
+      "parts": [
+        { "kind": "walk", "start_s": 0, "moving_s": 1815, "distance_m": 3105 }
+      ]
+    },
+    {
+      "name": "walk with under a minute of running",
+      "why": "Under a minute of running is still a walk.",
+      "legs": [
+        [300, 1.4],
+        [50, 3],
+        [50, 1.4]
+      ],
+      "moving_s": 400,
+      "distance_m": 640,
+      "parts": [
+        { "kind": "walk", "start_s": 0, "moving_s": 400, "distance_m": 640 }
+      ]
+    },
+    {
+      "name": "slow jog",
+      "why": "A jogger's own easy pace is running, not walking.",
+      "legs": [
+        [1500, 1.95],
+        [900, 2.05]
+      ],
+      "moving_s": 2400,
+      "distance_m": 4770,
+      "parts": null
+    },
+    {
+      "name": "fast intervals with jogged recoveries",
+      "why": "A jog between repeats is running.",
+      "legs": [
+        [600, 2.9],
+        [180, 4.6],
+        [90, 2.4],
+        [180, 4.6],
+        [90, 2.4],
+        [180, 4.6],
+        [600, 2.8]
+      ],
+      "moving_s": 1920,
+      "distance_m": 6336,
+      "parts": null
+    },
+    {
+      "name": "steep hill and a stoplight",
+      "why": "A slow stretch under 45 s belongs to the run.",
+      "legs": [
+        [600, 3.2],
+        [30, 1.6],
+        [600, 3.2],
+        [25, 0],
+        [600, 3.2]
+      ],
+      "moving_s": 1855,
+      "distance_m": 5808,
+      "parts": null
+    },
+    {
+      "name": "strides after a walk",
+      "why": "A 30 s stride is a part of its own.",
+      "legs": [
+        [1500, 3.1],
+        [60, 1.3],
+        [30, 4.6],
+        [60, 1.3],
+        [30, 4.6]
+      ],
+      "moving_s": 1680,
+      "distance_m": 5082,
+      "parts": [
+        { "kind": "run", "start_s": 0, "moving_s": 1500, "distance_m": 4650 },
+        { "kind": "walk", "start_s": 1500, "moving_s": 60, "distance_m": 78 },
+        { "kind": "run", "start_s": 1560, "moving_s": 30, "distance_m": 138 },
+        { "kind": "walk", "start_s": 1590, "moving_s": 60, "distance_m": 78 },
+        { "kind": "run", "start_s": 1650, "moving_s": 30, "distance_m": 138 }
+      ]
+    },
+    {
+      "name": "totals from another source",
+      "why": "Parts add up to the activity's own time and distance.",
+      "legs": [
+        [1200, 3],
+        [600, 1.4]
+      ],
+      "moving_s": 1764,
+      "distance_m": 4523.7,
+      "parts": [
+        { "kind": "run", "start_s": 0, "moving_s": 1176, "distance_m": 3667.9 },
+        { "kind": "walk", "start_s": 1176, "moving_s": 588, "distance_m": 855.8 }
+      ]
+    },
+    {
+      "name": "totals that disagree",
+      "why": "A track over 10% off the activity's totals says nothing.",
+      "legs": [
+        [1200, 3],
+        [600, 1.4]
+      ],
+      "moving_s": 1800,
+      "distance_m": 6000,
+      "parts": null
+    },
+    {
+      "name": "too short",
+      "why": "Under two minutes is too short to tell.",
+      "legs": [
+        [60, 3],
+        [50, 1.2]
+      ],
+      "moving_s": 110,
+      "distance_m": 240,
+      "parts": null
+    }
+  ]
+}

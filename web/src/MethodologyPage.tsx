@@ -1,4 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
+import { RUN_PARTS_RULES } from '../../src/runParts';
+import { lapClock } from './runLaps';
 import { EFFORT_SCALE } from '../../src/trainingLoad';
 import {
   HIGHLIGHT_WINDOW_DAYS,
@@ -18,6 +20,7 @@ export const METHOD_SECTIONS = [
   { id: 'fitness', title: 'Fitness, fatigue and form' },
   { id: 'records', title: 'Records and highlights' },
   { id: 'event', title: 'Your event' },
+  { id: 'walking', title: 'Running and walking' },
   { id: 'laps', title: 'Planned run laps' },
   { id: 'sources', title: 'Where the data comes from' },
   { id: 'research', title: 'Research' },
@@ -39,6 +42,12 @@ const REFERENCES: { text: string; doi?: string }[] = [
   { text: 'Riegel PS. Athletic records and human endurance. American Scientist 69(3):285–290, 1981.' },
   { text: 'Hellard P, Avalos M, Lacoste L, Barale F, Chatard JC, Millet GP. Assessing the limitations of the Banister model in monitoring training. Journal of Sports Sciences 24(5):509–520, 2006.', doi: '10.1080/02640410500244697' },
 ];
+
+/** "12:46 a mile (7:56 a km)" for a speed in meters a second. */
+const paceOf = (mps: number) =>
+  `${lapClock(Math.round(1609.344 / mps))} a mile (${lapClock(Math.round(1000 / mps))} a km)`;
+const walkPace = paceOf(RUN_PARTS_RULES.fastestWalkMps);
+const slowestRun = paceOf(RUN_PARTS_RULES.slowestRunMps);
 
 const mileOrMore = `about a mile (${(SHORTEST_PACE_RUN_METERS / 1000).toFixed(1)} km)`;
 
@@ -126,7 +135,7 @@ export function Methodology({ section }: { section: MethodSection | null }) {
         <p>A badge marks a record as it stood on the session’s own date, so an old run that was your longest at the time keeps its badge. Your first session of a kind has nothing to beat and earns none.</p>
         <ul className="methodology-list">
           <li><strong>Longest yet</strong>: farther than every earlier run, ride, walk, hike or swim of that kind.</li>
-          <li><strong>Fastest run yet</strong>: a faster average pace than every earlier run. Only runs of {mileOrMore} or more count, so a sprint or a GPS blip can’t win.</li>
+          <li><strong>Fastest run yet</strong>: a faster average pace than every earlier run. A partly walked run is judged by its longest stretch without a walk. Only runs of {mileOrMore} or more count, so a sprint or a GPS blip can’t win.</li>
           <li><strong>Longest or fastest in {RECENT_RECORD_DAYS} days</strong>: the best of the last {RECENT_RECORD_DAYS} days, when there were at least {RECENT_RECORD_MIN_EARLIER} earlier sessions of that kind in them.</li>
           <li><strong>PR</strong>: a working set heavier than any set of that exercise in an earlier workout. Bodyweight sets and timed holds don’t count.</li>
         </ul>
@@ -143,6 +152,12 @@ export function Methodology({ section }: { section: MethodSection | null }) {
         </ul>
         <p>A ride is held at its average speed, since speed on a bike depends more on the course and the wind than on distance. Only sessions long enough to say something count: at least a quarter of the event distance for runs and swims (and at least a mile for runs) and half of it for rides. The estimate shown is the best one from the last {ESTIMATE_DAYS / 7} weeks, and the chart shows each week’s best over the last {WEEKS_SHOWN} weeks. Training sessions are rarely all-out, so the estimate is usually slower than you would race, and it is least reliable far from the session’s own distance.</p>
         <p>Distance by week adds up the sessions of the event’s kind each week, with a dot for the week’s longest one beside the event distance. A multisport event shows time in each sport instead, since a swim’s yards and a ride’s miles don’t add up. Fitness and form are the same as on Training load.</p>
+      </Section>
+
+      <Section id="walking">
+        <p>A run you partly walked leads with the pace of the parts you ran, with or without a plan. The whole workout, walking included, is always recorded and shown beside it, and distance, time and load still count all of it.</p>
+        <p>Très Fort reads your speed over {RUN_PARTS_RULES.windowSeconds} seconds at a time. A stretch of {RUN_PARTS_RULES.shortestWalkSeconds} seconds or longer is a walk when it is slower than {walkPace} and under {Math.round(RUN_PARTS_RULES.walkShareOfRunning * 100)}% of the speed of your faster running that day, so an easy jog still counts as running. A walk before the first run is a warm-up, one between runs is a break and one at the end is a cool-down. A recording that never gets faster than {slowestRun} is shown as a walk and has no running pace.</p>
+        <p>This needs a GPS route or a distance recording, so a run without one shows its average pace. If a stretch wasn’t a walk, open the run in the iPhone app and choose to lead with the whole workout.</p>
       </Section>
 
       <Section id="laps">

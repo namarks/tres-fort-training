@@ -147,7 +147,7 @@ export async function diagnosticsRecordings(db: D1Database, userId: string, sinc
 
 const ACTIVITY_SUMMARY_COLUMNS = `id, source, external_id, date, start_date_utc_ms, source_timezone, kind, sport, name,
   moving_time_sec, elapsed_time_sec, distance_m, average_hr, max_hr, average_watts,
-  training_load, effective_load, load_method, effort, provider_effort,
+  training_load, effective_load, load_method, effort, provider_effort, run_parts, pace_basis,
   deleted_at, duplicate_of, canonical, synced_at`;
 
 interface ActivitySummaryRow {

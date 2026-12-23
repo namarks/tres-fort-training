@@ -382,6 +382,13 @@ p { margin: 0 0 0.75rem; }
 .run-lap-target.on-target { color: var(--done); }
 .route-map.outline svg { display: block; width: 100%; height: 100%; }
 .route-line { fill: none; stroke: var(--signal); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+/* A partly walked run: its shape (width is time, height is speed), its parts
+ * and the whole workout. */
+.run-parts-shape { display: flex; align-items: flex-end; gap: 2px; height: 56px; margin-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
+.run-parts-shape span { flex: 1 1 0; min-width: 2px; border-radius: 3px 3px 0 0; background: var(--muted); opacity: 0.55; }
+.run-parts-shape span.run { background: var(--accent); opacity: 1; }
+.run-whole { margin: 0.75rem 0 0; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 10px; }
+.run-whole strong { display: block; }
 /* Start and finish on a route (and the runner while it replays): white-ringed
  * dots, so they read on any map; the label says which is which. */
 .route-marker { box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); }

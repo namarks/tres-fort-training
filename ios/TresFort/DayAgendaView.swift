@@ -575,6 +575,9 @@ struct DayAgendaView: View {
                                      deleteRun: deleteRecordedRun,
                                      rateEffort: { id, effort in
                                          await sync.rateActivityEffort(activityID: id, effort: effort)
+                                     },
+                                     setPaceBasis: { id, whole in
+                                         await sync.setRunPaceBasis(activityID: id, whole: whole)
                                      })
             }
             if let session = realSession {
@@ -842,7 +845,15 @@ struct DayAgendaView: View {
             }
 
             SourceAttributionLabel(text: a.source_attribution)
-            let stats = activityStats(a) + recoveryStats(recovery)
+            // A partly walked run leads with the pace of what was run (P9);
+            // the whole workout sits right under it.
+            let paces = a.paceSummary
+            if let paces, !paces.isWalk {
+                RunPaceSection(summary: paces, wholeSeconds: Double(EnduranceProgress.seconds(a)),
+                               wholeMeters: a.distance_m ?? 0, unit: RunDistanceUnit.preferred(),
+                               showsParts: laps.isEmpty)
+            }
+            let stats = activityStats(a, paces: paces) + recoveryStats(recovery)
             if !stats.isEmpty {
                 LazyVGrid(
                     columns: [
@@ -867,6 +878,9 @@ struct DayAgendaView: View {
             }
             if let swim {
                 SwimDetailSection(swim: swim, unit: RunDistanceUnit.preferred())
+            }
+            RunPaceBasisButton(activity: a) { whole in
+                await sync.setRunPaceBasis(activityID: a.id, whole: whole)
             }
             ActivityChartsSection(activity: a, streams: streams, routeSegments: routeSegments)
             if !laps.isEmpty {
@@ -924,15 +938,19 @@ struct DayAgendaView: View {
 
     /// The present (non-nil) basic stats, in display order — duration and
     /// power and heart rate first (what the user explicitly asked for).
-    private func activityStats(_ a: ExternalActivity) -> [(label: String, value: String)] {
+    /// A partly walked run's time, distance and pace are in its pace section.
+    private func activityStats(_ a: ExternalActivity, paces: RunPaceSummary?) -> [(label: String, value: String)] {
         var out: [(label: String, value: String)] = []
-        if let v = a.durationLabel { out.append((label: "Duration", value: v)) }
         let unit = RunDistanceUnit.preferred()
-        if let m = a.distance_m, let v = EnduranceProgress.distance(m, kind: a.kind, unit: unit) {
-            out.append((label: "Distance", value: v))
-        }
-        if let v = EnduranceProgress.pace(a, unit: unit) {
-            out.append((label: a.kind == "ride" ? "Speed" : "Pace", value: v))
+        if paces?.running == nil {
+            if let v = a.durationLabel { out.append((label: "Duration", value: v)) }
+            if let m = a.distance_m, let v = EnduranceProgress.distance(m, kind: a.kind, unit: unit) {
+                out.append((label: "Distance", value: v))
+            }
+            if let v = EnduranceProgress.pace(a, unit: unit) {
+                let label = paces?.isWalk == true ? "Walking pace" : "Pace"
+                out.append((label: a.kind == "ride" ? "Speed" : label, value: v))
+            }
         }
         if let v = a.avgPowerLabel { out.append((label: "Avg Power", value: v)) }
         if let v = a.normPowerLabel { out.append((label: "Norm Power", value: v)) }

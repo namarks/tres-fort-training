@@ -515,6 +515,23 @@ final class SyncModel: ObservableObject {
         return nil
     }
 
+    /// Leads a partly walked run with its whole pace, or with its running
+    /// pace again (docs/plans/run-detail-charts P9), then pulls the run.
+    /// Nil when saved, else a message for the member.
+    func setRunPaceBasis(activityID: String, whole: Bool) async -> String? {
+        guard canInitiateBoundFeatureAction, let jwt = currentJWT else {
+            return "Sign in again, then choose the pace."
+        }
+        do {
+            _ = try await APIClient().setRunPaceBasis(activityID: activityID, whole: whole, jwt: jwt)
+        } catch {
+            if (error as? APIError)?.httpStatus == 401, isCurrentBearer(jwt) { auth.requireReauthentication() }
+            return "Couldn't save your choice. Check your connection and try again."
+        }
+        if canInitiateBoundFeatureAction { await loadAfterMutation() }
+        return nil
+    }
+
     private var currentJWT: String? {
         guard let accountID, auth.userID == accountID else { return nil }
         return auth.featureJWT

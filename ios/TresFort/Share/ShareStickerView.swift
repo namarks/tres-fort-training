@@ -43,6 +43,9 @@ struct ShareCardOptions: Equatable {
     var ink: ShareCardInk = .white
     var hidesEnds = true
     var showsHeartRate = true
+    /// The whole workout's numbers for a partly walked run, instead of its
+    /// running part's (run-detail-charts P9).
+    var wholeWorkout = false
 
     /// Navy ink would vanish on the navy background.
     func ink(hasPhoto: Bool) -> ShareCardInk {
@@ -81,7 +84,7 @@ struct ShareStickerView: View {
     private var softColor: Color { inkColor.opacity(ink == .white ? 0.8 : 0.72) }
     private var shadowColor: Color { ink == .white ? BrandPalette.stickerShadow.opacity(0.45) : .clear }
     private var stats: ShareCardStats {
-        ShareCardStats(source, unit: unit, showHeartRate: options.showsHeartRate, progress: progress)
+        ShareCardStats(options.wholeWorkout ? source : source.runningOnly, unit: unit, showHeartRate: options.showsHeartRate, progress: progress)
     }
     private var drawn: CGFloat { CGFloat(progress.isFinite ? min(max(progress, 0), 1) : 1) }
     private var route: [[ShareCardSource.Point]] {

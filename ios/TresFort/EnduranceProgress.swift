@@ -157,4 +157,12 @@ struct EnduranceProgress {
             return nil
         }
     }
+
+    /// The pace a row leads with: a partly walked run's running pace, said
+    /// to be one ("7:20 /mi running") because the row's distance and time
+    /// are the whole run's; else the average pace.
+    static func shownPace(_ activity: ExternalActivity, unit: RunDistanceUnit) -> String? {
+        if let running = activity.paceSummary?.running?.paceText(unit) { return running + " running" }
+        return pace(activity, unit: unit)
+    }
 }

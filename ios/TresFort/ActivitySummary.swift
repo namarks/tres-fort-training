@@ -251,7 +251,16 @@ struct ActivityHighlights: Equatable {
             return Run(entryID: entry.id, date: entry.date, title: entry.title, meters: meters,
                        seconds: entry.seconds, focus: entry.focus)
         }
+        // A partly walked run is judged by its longest stretch without a
+        // walk: rests would hide its pace, and repeats alone would flatter it.
+        var efforts: [String: RunPaceSummary.Effort] = [:]
+        for entry in entries { efforts[entry.id] = entry.fastestEffort }
         fastestRun = runs
+            .map { (run: Run) -> Run in
+                guard let effort = efforts[run.entryID] else { return run }
+                return Run(entryID: run.entryID, date: run.date, title: run.title, meters: effort.meters,
+                           seconds: Int(effort.seconds.rounded()), focus: run.focus)
+            }
             .filter { $0.seconds > 0 && $0.meters >= Self.shortestPaceRunMeters }
             .min { a, b in
                 let lhs = Double(a.seconds) / a.meters, rhs = Double(b.seconds) / b.meters

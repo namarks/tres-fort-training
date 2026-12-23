@@ -323,7 +323,7 @@ private struct EnduranceActivityRow: View {
         }
         let seconds = EnduranceProgress.seconds(activity)
         if seconds > 0 { parts.append(EnduranceProgress.duration(seconds)) }
-        if let pace = EnduranceProgress.pace(activity, unit: unit) { parts.append(pace) }
+        if let pace = EnduranceProgress.shownPace(activity, unit: unit) { parts.append(pace) }
         if let load = activity.shownLoad {
             parts.append(activity.loadMethodLabel.map { "load \(load) (\($0))" } ?? "load \(load)")
         }

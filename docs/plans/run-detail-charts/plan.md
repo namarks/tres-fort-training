@@ -1,6 +1,6 @@
 # Run detail charts
 
-Slug: run-detail-charts · Status: gated · Updated: 2026-12-14 · Theme: connected-training
+Slug: run-detail-charts · Status: gated · Updated: 2026-12-23 · Theme: connected-training
 
 ## Goal
 
@@ -194,6 +194,43 @@ private to the member, like routes: never in group views or coach tools.
     window leaves intervals.icu (the sync tombstones it and the series are
     forgotten). The privacy policy says intervals.icu rides' readings are
     kept.
+- [ ] **P9 — Running pace first**
+  - The owner asked on 2026-12-23 how to show a run with a walked warm-up,
+    break or cool-down without the walking burying the running pace, "while
+    still retaining the full understanding of the workout", and without
+    relying on a plan. From three mocked options they chose the running pace
+    first, with the whole workout beside it. They also asked that the full
+    run always stays recorded, and what happens to a recording that is only
+    a walk.
+  - `src/runParts.ts` (pure) splits a run into running and walking from its
+    speed over 20 seconds: a stretch of 45 seconds or more is a walk when it
+    is slower than 2.1 m/s and under 75% of that day's faster running. A
+    recording that never passes 1.8 m/s is a walk throughout. Not effort:
+    heart rate and the plan are never read. The parts add up exactly to the
+    run's own time and distance, which are never changed, and training load
+    still counts all of it. `RunParts.swift` finds the same parts for the
+    summary right after a run; `RunParts.json` is the shared contract.
+  - Migration 0086 adds `run_parts`, `run_parts_key` and `pace_basis` to
+    `external_activities`. The Worker finds parts from a recorded or Apple
+    Health run's kept route, a `.fit` or Garmin file's distance as it is
+    imported, and an intervals.icu run's distance (at most three runs a
+    sync, only the parts kept), unless a `.fit` file of that run already said.
+    An hourly pass fills in older runs for members who don't sync. A run without a route or distance recording
+    keeps its average pace.
+  - The app and the web lead with the running pace, name each part by where
+    it sits (warm-up walk, walking break, cool-down walk) and show the whole
+    workout under it. A planned run's laps stay the list of its parts, and
+    its running pace is what is compared with the target. Rows in Today and
+    History keep the whole distance and time and say "8:00 /mi running". A
+    run walked throughout reads as a walk, with a walking pace. The fastest
+    pace highlight is judged by the longest stretch without a walk. The
+    share sticker shows the running part's own distance, time and pace, or
+    the whole workout.
+  - When the app is wrong the member says so on the run (iPhone):
+    `PUT /api/activities/:id/pace` with `{basis: 'whole' | null}` leads with
+    the whole workout, also for its copies from other sources.
+  - Left: the owner's check on device with a real run that was partly
+    walked, after its release (P4).
 - [ ] **P4 — Release and check on device**
   - On the owner's written go-ahead for each: apply migration 0068 and
     deploy the API, deploy `tres-fort-web` and the website (privacy
@@ -225,9 +262,12 @@ private to the member, like routes: never in group views or coach tools.
     migration; 2026-11-08). On device: dragging a chart moves the dot on a
     recorded run's, an intervals.icu run's and an Apple Health run's map,
     and the expand button opens the map full screen with the charts.
+  - P9 goes out as migration 0086, then the API, the web app and a
+    TestFlight build, each on the owner's written go-ahead.
 
 ## Execution frontier
 
+- P9
 - P4
 
 ## Dependencies
@@ -238,6 +278,8 @@ private to the member, like routes: never in group views or coach tools.
 | P4 | gated_by | external:owner-release-approval | Production migration, deploys and client distribution each need the owner's written go-ahead. |
 | P3 | coordinates_with | plan:app-store-submission | Storing a heart-rate series changes the App Privacy answers. |
 | P7 | coordinates_with | plan:garmin | Garmin workouts keep their power series through the `.fit` pipeline and lose it on disconnect. |
+| P9 | coordinates_with | plan:planned-runs | A planned run's laps stay the list of its parts; its running pace is compared with the target. |
+| P9 | coordinates_with | plan:share-cards | The share sticker offers the running part or the whole workout. |
 
 P1 and P2 draw the series P0 serves; P3 adds heart rate to the same
 series, so it can follow P1 or run beside it.
@@ -250,11 +292,18 @@ chart and watch the dot move on a recorded run's, an intervals.icu run's and
 an Apple Health run's map, open the map full screen (P5); then a Zwift ride
 from intervals.icu and a `.fit` ride with power show power and cadence
 charts, best efforts and time in zones (P6, P7). Everything is released on
-the server and web (P6 and P7 since 2026-11-11, P8 since 2026-11-19). Archive this plan once
-those look right.
+the server and web (P6 and P7 since 2026-11-11, P8 since 2026-11-19).
+
+**Next (@owner):** Merge the P9 pull request, then give the written
+go-ahead for its release (migration 0086, API, web, TestFlight). After a
+check of P9 on a partly walked run, archive this plan.
 
 ## Notes / open questions
 
+- P9 leaves out Android, the coach's tools (they still read the whole-run
+  pace), group views, and runs already imported from a `.fit` file or Garmin,
+  whose files are not kept (importing the `.fit` file again adds them). An intervals.icu run older than the sync window
+  keeps its average unless Tres Fort has its route.
 - Grade-adjusted pace, splits on the chart and heart-rate zones bands are
   later ideas, not in this plan.
 - Opening an intervals.icu run asks intervals.icu twice (route and

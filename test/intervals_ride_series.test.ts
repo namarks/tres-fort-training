@@ -257,15 +257,18 @@ describe('an intervals.icu ride keeps its streams when it syncs', () => {
     const me = await rider();
     const activities: unknown[] = [
       listed('zwift', '2026-11-18'),
-      // Only rides are kept, and only when intervals.icu has streams.
+      // Only rides' streams are kept, and only when intervals.icu has them. A
+      // run's distance is read once, for the parts of it that were walked.
       listed('run', '2026-11-18', { type: 'Run', name: 'Run' }),
       listed('manual', '2026-11-17', { stream_types: [] }),
     ];
-    const first = provider(activities, { zwift: { status: 200, body: ZWIFT_STREAMS } });
+    const first = provider(activities, {
+      zwift: { status: 200, body: ZWIFT_STREAMS }, run: { status: 200, body: ZWIFT_STREAMS },
+    });
     const sync = (fetcher: typeof first.fetcher) =>
       syncExternalActivities(env.DB, env as unknown as Env, { userId: me.id, today: TODAY, fetcher });
     expect((await sync(first.fetcher)).status).toBe('ok');
-    expect(first.calls).toEqual(['zwift']);
+    expect(first.calls).toEqual(['zwift', 'run']);
     const rideId = `intervals:activity:${me.id}:zwift`;
     expect(await keptRows(rideId)).toEqual({ heart: 600, power: 600 });
     expect(await keptRows(`intervals:activity:${me.id}:run`)).toEqual({ heart: null, power: null });
