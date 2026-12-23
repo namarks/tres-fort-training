@@ -11159,20 +11159,24 @@ export async function importFitActivity(
   const powerSeries = fitPowerSeries(fit);
   // Which stretches of a run were walked (P9).
   const runParts = fitRunParts(fit);
+  const moving = fit.timer_sec === null ? null : Math.round(fit.timer_sec);
   const existing = await findStored();
   if (existing) {
-    // The same file uploaded again adds the series to a workout imported
-    // before Tres Fort kept one; a series already kept is never replaced.
+    // The same file uploaded again adds the series and the walking parts to
+    // a workout imported before Tres Fort kept them; a series already kept
+    // is never replaced.
     const keep = [
       ...(heartRate ? [keepHeartRateStatement(db, userId, existing.id, heartRate, { replace: false })] : []),
       ...(powerSeries ? [keepPowerSeriesStatement(db, userId, existing.id, powerSeries, { replace: false })] : []),
+      ...(runParts ? [keepRunPartsStatement(
+        db, userId, { id: existing.id, moving_time_sec: moving, distance_m: fit.distance_m }, runParts,
+      )] : []),
     ];
     if (keep.length) await db.batch(keep);
     return returnStored(existing);
   }
 
   const local = fitLocalTime(fit.start_utc_ms, fit.local_offset_sec, await getUserTimezone(db, userId));
-  const moving = fit.timer_sec === null ? null : Math.round(fit.timer_sec);
   const hr = fit.hr.length > 0 ? heartRateStreamSummary(fit.hr, moving) : null;
   const npW = fit.power.length > 0 ? powerStreamSummary(fit.power, moving) : null;
   const intOrNull = (v: number | null) => (v === null ? null : Math.round(v));
@@ -11304,6 +11308,11 @@ export async function importGarminActivity(
     insert,
     ...(w.heart_rate ? [keepHeartRateStatement(db, userId, id, w.heart_rate, { replace: false })] : []),
     ...(w.power_series ? [keepPowerSeriesStatement(db, userId, id, w.power_series, { replace: false })] : []),
+    // Changes nothing for the row just inserted: this is for one stored
+    // before Tres Fort found walking parts, whose file Garmin sent again.
+    ...(w.run_parts ? [keepRunPartsStatement(
+      db, userId, { id, moving_time_sec: w.moving_sec, distance_m: w.distance_m }, w.run_parts,
+    )] : []),
   ]);
   if ((inserted!.meta.changes ?? 0) === 0) {
     const stored = await db

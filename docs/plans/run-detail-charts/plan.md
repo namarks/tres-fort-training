@@ -301,7 +301,7 @@ check of P9 on a partly walked run, archive this plan.
 
 - P9 leaves out Android, the coach's tools (they still read the whole-run
   pace), group views, and runs already imported from a `.fit` file or Garmin,
-  whose files are not kept. An intervals.icu run older than the sync window
+  whose files are not kept (importing the `.fit` file again adds them). An intervals.icu run older than the sync window
   keeps its average unless Tres Fort has its route.
 - Grade-adjusted pace, splits on the chart and heart-rate zones bands are
   later ideas, not in this plan.

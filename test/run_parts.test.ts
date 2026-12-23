@@ -278,6 +278,15 @@ describe('runs from other sources', () => {
     };
     const { activity } = await importFitActivity(env.DB, me.id, crypto.randomUUID(), fit, null);
     expect(kinds(partsOf(activity))).toEqual(['run', 'walk']);
+    // Imported before Tres Fort looked for walks: the same file again adds them.
+    await env.DB.prepare('UPDATE external_activities SET run_parts = NULL, run_parts_key = NULL WHERE id = ?1')
+      .bind(activity.id).run();
+    const again = await importFitActivity(env.DB, me.id, crypto.randomUUID(), fit, null);
+    expect(again).toMatchObject({ deduplicated: true, activity: { id: activity.id, run_parts: activity.run_parts } });
+    expect(again.activity.synced_at).toBeGreaterThan(activity.synced_at);
+    // Once more changes nothing.
+    const third = await importFitActivity(env.DB, me.id, crypto.randomUUID(), fit, null);
+    expect(third.activity.synced_at).toBe(again.activity.synced_at);
     const ride = await importFitActivity(env.DB, me.id, crypto.randomUUID(),
       { ...fit, kind: 'ride', sport: 'ride', start_utc_ms: START_MS + 86_400_000 }, null);
     expect(ride.activity).toMatchObject({ run_parts: null, run_parts_key: null });
