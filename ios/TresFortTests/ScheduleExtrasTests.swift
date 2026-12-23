@@ -108,7 +108,10 @@ final class ScheduleExtrasTests: XCTestCase {
                        "It is beside the workout already")
 
         let rest = try XCTUnwrap(WeekdayPlanSheet.replacement(nil, on: "mon", plan: week))
-        XCTAssertEqual(rest.title, "Make Mondays a rest day?")
+        XCTAssertEqual(rest.title, "Take Kettlebell A off Mondays?", "Core stays, so it isn't a rest day")
+        XCTAssertEqual(rest.message, "Core before bed stays on Mondays. Kettlebell A stays in your workouts.")
+        let alone = plan(#"{"version":1,"week":{"mon":"kb"}}"#)
+        XCTAssertEqual(WeekdayPlanSheet.replacement(nil, on: "mon", plan: alone)?.title, "Make Mondays a rest day?")
         XCTAssertNil(rest.workoutID)
         XCTAssertFalse(rest.canKeepBoth)
     }

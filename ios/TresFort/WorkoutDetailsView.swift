@@ -323,12 +323,7 @@ struct WorkoutDetailsView: View {
         if sync.todayIsCompleted {
             return "Today's workout is done. To do this one too, add it from the Today tab."
         }
-        if sync.blocksNewWorkoutStart && !canResume {
-            return sync.hasResumableWorkout
-                ? "Finish or discard the workout in progress on the Today tab first."
-                : "Today's workout hasn't synced yet. Connect to the internet, then try again."
-        }
-        return nil
+        return canResume ? nil : sync.newWorkoutStartBlockedReason
     }
 
     @ViewBuilder

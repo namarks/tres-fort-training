@@ -883,14 +883,17 @@ owner picked the eight worth fixing before App Store 1.2. P35 builds those.
     sheet rebuilt it from nothing; they now sit just outside it.
   - On a weekday that holds a workout, tapping a saved workout or Rest asks
     before it changes every week: Replace, Keep both (when there is room)
-    or Cancel. A free day still takes the choice in one tap.
+    or Cancel. Taking the workout off names what stays beside it. The answer
+    applies only to the plan it was asked about. A free day still takes the
+    choice in one tap.
   - While something new is being set up on a weekday, the way out reads
-    Cancel, since it adds nothing. Done, which P28 kept there, read as
-    saving. Once the day's list is back it reads Done again.
-  - Tapping a number in the set editor, a new lift's targets or Log activity
-    selects it, so typing replaces it. A set value that looks mistyped (more
-    than five times the one there, or beyond 1,500 lb, 100 reps or two
-    hours) asks before it saves and can always be saved (`SetEntryCheck`).
+    Cancel, since it leaves the week as it was. Done, which P28 kept there,
+    read as saving. Once the day's list is back it reads Done again.
+  - Tapping a number in the set editor, the runner's weight entry, a new
+    lift's targets or Log activity selects it, so typing replaces it. A set
+    value that looks mistyped (more than five times the one there, or beyond
+    1,500 lb, 100 reps or two hours) asks before it saves and can always be
+    saved (`SetEntryCheck`).
   - "End this run?", "Discard this workout?" on a finished record and
     "Discard this recovered workout?" are alerts. iOS 26 shows a
     confirmation dialog without its Cancel button, so Keep running and Keep
@@ -898,9 +901,10 @@ owner picked the eight worth fixing before App Store 1.2. P35 builds those.
   - Training thresholds and Import workout files no longer force a dark
     title bar or a dark editor on a light phone.
   - When Start is off in a workout's details, the line under it says why and
-    what to do. Details opened from a row of Today's list always starts that
-    row: its row and its sheet are one value now, where a separately stored
-    row could be missing on the first opening and left Start off.
+    what to do. Details opened from a row of Today's list starts that row
+    whenever the row's own button can: its row and its sheet are one value
+    now, where a separately stored row could be missing on the first opening
+    and left Start off.
   - Log activity starts with no type instead of Pilates, fills in the title
     when it is left empty, and takes minutes typed or in one tap.
   - No backend change. Unit tests cover the replacement question, the set

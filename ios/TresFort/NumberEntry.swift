@@ -24,6 +24,16 @@ extension View {
     /// Selects the whole value when a number field in this form is tapped.
     /// Text fields such as names and notes keep the caret where it was put.
     func selectsNumberOnFocus() -> some View { modifier(SelectsNumberOnFocus()) }
+
+    /// Asks about a value that looks mistyped; the member can save it anyway.
+    func setEntryQuestion(_ question: Binding<SetEntryCheck.Question?>, onSave: @escaping () -> Void) -> some View {
+        alert(question.wrappedValue?.title ?? "", isPresented: Binding(
+            get: { question.wrappedValue != nil }, set: { if !$0 { question.wrappedValue = nil } }
+        ), presenting: question.wrappedValue) { _ in
+            Button("Save anyway", action: onSave)
+            Button("Go back", role: .cancel) {}
+        } message: { Text($0.message) }
+    }
 }
 
 /// Asks before saving a set value that looks mistyped. It never refuses one:
@@ -45,13 +55,8 @@ enum SetEntryCheck {
     /// change are never questioned.
     static func question(weight: Double, previousWeight: Double?, storedUnit: WeightUnit, unit: WeightUnit,
                          count: Int, previousCount: Int, timed: Bool) -> Question? {
-        let pounds = abs(storedUnit.convert(weight, to: .lb))
-        let previousPounds = previousWeight.map { abs(storedUnit.convert($0, to: .lb)) }
-        if weight != previousWeight,
-           pounds > mostPounds || jumps(from: previousPounds ?? 0, to: pounds, byAtLeast: 100) {
-            let label = { (value: Double) in "\(WeightUnit.text(storedUnit.convert(value, to: unit))) \(unit.rawValue)" }
-            return Question(title: "Save \(label(weight))?",
-                            message: message(previous: previousWeight.flatMap { $0 == 0 ? nil : label($0) }))
+        if let question = weightQuestion(weight, previous: previousWeight, storedUnit: storedUnit, unit: unit) {
+            return question
         }
         let most = timed ? mostSeconds : mostReps
         if count != previousCount,
@@ -61,6 +66,18 @@ enum SetEntryCheck {
                             message: message(previous: previousCount == 0 ? nil : label(previousCount)))
         }
         return nil
+    }
+
+    /// The same for a load entered on its own, as in the set runner.
+    static func weightQuestion(_ weight: Double, previous: Double?,
+                               storedUnit: WeightUnit, unit: WeightUnit) -> Question? {
+        let pounds = abs(storedUnit.convert(weight, to: .lb))
+        let previousPounds = previous.map { abs(storedUnit.convert($0, to: .lb)) }
+        guard weight != previous,
+              pounds > mostPounds || jumps(from: previousPounds ?? 0, to: pounds, byAtLeast: 100) else { return nil }
+        let label = { (value: Double) in "\(WeightUnit.text(storedUnit.convert(value, to: unit))) \(unit.rawValue)" }
+        return Question(title: "Save \(label(weight))?",
+                        message: message(previous: previous.flatMap { $0 == 0 ? nil : label($0) }))
     }
 
     /// More than five times as much is what an extra digit does; a real

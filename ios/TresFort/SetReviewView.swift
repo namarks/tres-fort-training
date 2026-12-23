@@ -314,11 +314,7 @@ struct SetValuesEditor: View {
             } message: {
                 Text("This set will be removed from your workout record and totals.")
             }
-            .alert(doubt?.title ?? "", isPresented: Binding(get: { doubt != nil }, set: { if !$0 { doubt = nil } }),
-                   presenting: doubt) { _ in
-                Button("Save anyway") { save() }
-                Button("Go back", role: .cancel) {}
-            } message: { Text($0.message) }
+            .setEntryQuestion($doubt, onSave: save)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

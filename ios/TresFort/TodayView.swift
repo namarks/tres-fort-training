@@ -2694,6 +2694,20 @@ private struct WeightEditorSheet: View {
     let onCancel: () -> Void
 
     @FocusState private var focused: Bool
+    /// The load the sheet opened with (nil when none was known), so a
+    /// mistyped one stands out.
+    @State private var original: Double?
+    @State private var doubt: SetEntryCheck.Question?
+
+    private func save() {
+        if let weight = draft.storedWeight,
+           let question = SetEntryCheck.weightQuestion(weight, previous: original,
+                                                       storedUnit: draft.storedUnit, unit: draft.unit) {
+            doubt = question
+        } else {
+            onSave()
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -2733,16 +2747,21 @@ private struct WeightEditorSheet: View {
                         .foregroundStyle(Theme.muted)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save", action: onSave)
+                    Button("Save", action: save)
                         .disabled(draft.storedWeight == nil || (!allowsAssistance && (draft.storedWeight ?? -1) < 0))
                         .font(Theme.mono(14, .bold))
                         .foregroundStyle(Theme.accent)
                 }
             }
         }
+        .selectsNumberOnFocus()
+        .setEntryQuestion($doubt, onSave: onSave)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .onAppear { focused = true }
+        .onAppear {
+            original = draft.storedWeight
+            focused = true
+        }
     }
 }
 

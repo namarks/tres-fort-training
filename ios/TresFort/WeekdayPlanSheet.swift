@@ -43,18 +43,29 @@ struct WeekdayPlanSheet: View {
         let name: String?
         /// Both can stay: the new one isn't beside it yet and there's room.
         let canKeepBoth: Bool
+        /// What stays on the day beside it: a core routine, a run.
+        let beside: [String]
+        /// The plan the question is about. An answer applies to it alone, so
+        /// a day changed elsewhere meanwhile is never overwritten.
+        let planID: String
+        let version: Int
         var id: String { workoutID ?? "rest" }
 
         private var days: String { "\(WorkoutLibraryPolicy.weekdayNames[weekdayKey] ?? weekdayKey)s" }
         var title: String {
-            name == nil ? "Make \(days) a rest day?" : "Replace \(current) on \(days)?"
+            if name != nil { return "Replace \(current) on \(days)?" }
+            return beside.isEmpty ? "Make \(days) a rest day?" : "Take \(current) off \(days)?"
         }
         var message: String {
             let kept = "\(current) stays in your workouts."
-            guard let name else { return "\(current) comes off every week. \(kept)" }
-            return "\(name) takes its place every week. \(kept)"
+            if let name { return "\(name) takes its place every week. \(kept)" }
+            guard !beside.isEmpty else { return "\(current) comes off every week. \(kept)" }
+            return "\(ScheduleExtras.spokenList(beside)) \(beside.count == 1 ? "stays" : "stay") on \(days). \(kept)"
         }
-        var confirm: String { name == nil ? "Make it a rest day" : "Replace" }
+        var confirm: String {
+            if name != nil { return "Replace" }
+            return beside.isEmpty ? "Make it a rest day" : "Take it off"
+        }
     }
 
     /// The question to ask before `workout` (nil for rest) goes on a day, or
@@ -63,12 +74,15 @@ struct WeekdayPlanSheet: View {
         guard let plan,
               let row = WorkoutLibraryPolicy.weekRows(plan: plan).first(where: { $0.weekdayKey == weekdayKey }),
               let currentID = row.workoutID, currentID != workout?.id else { return nil }
-        let beside = ScheduleExtras.workouts(on: weekdayKey, plan: plan).contains { $0.id == workout?.id }
+        let extras = ScheduleExtras.workouts(on: weekdayKey, plan: plan)
         return Replacement(
             weekdayKey: weekdayKey, current: row.workoutName ?? "The workout there now",
             workoutID: workout?.id, name: workout?.name,
-            canKeepBoth: workout.map { !beside
-                && ScheduleExtras.fullDays(adding: $0.id, to: [weekdayKey], plan: plan).isEmpty } ?? false)
+            canKeepBoth: workout.map { new in
+                !extras.contains { $0.id == new.id }
+                    && ScheduleExtras.fullDays(adding: new.id, to: [weekdayKey], plan: plan).isEmpty
+            } ?? false,
+            beside: extras.map(\.name), planID: plan.id, version: plan.version)
     }
 
     init(sync: SyncModel, weekdayKey: String, onOpenWorkout: @escaping (String) -> Void) {
@@ -135,9 +149,9 @@ struct WeekdayPlanSheet: View {
                             .accessibilityIdentifier("weekday.done")
                     }
                 } else {
-                    // Closing here adds nothing, so it says Cancel: Done read
-                    // as saving what was just set up (P35). The add button
-                    // below the form is the one that saves.
+                    // Closing here leaves the week as it was, so it says
+                    // Cancel: Done read as saving what was just set up (P35).
+                    // The add button below the form is the one that saves.
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Cancel") { dismiss() }
                             .disabled(composerSaving)
@@ -148,9 +162,9 @@ struct WeekdayPlanSheet: View {
             .alert(replacing?.title ?? "", isPresented: Binding(
                 get: { replacing != nil }, set: { if !$0 { replacing = nil } }
             ), presenting: replacing) { change in
-                Button(change.confirm) { put(change.workoutID, on: change.weekdayKey) }
-                if let id = change.workoutID, change.canKeepBoth {
-                    Button("Keep both") { addBeside(id, on: change.weekdayKey) }
+                Button(change.confirm) { answer(change, keepingBoth: false) }
+                if change.canKeepBoth {
+                    Button("Keep both") { answer(change, keepingBoth: true) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { Text($0.message) }
@@ -436,18 +450,23 @@ struct WeekdayPlanSheet: View {
         if let change = Self.replacement(workout, on: weekdayKey, plan: sync.plan) {
             replacing = change
         } else {
-            put(workout?.id, on: weekdayKey)
+            save { await sync.setWeekday(weekdayKey, to: workout?.id) }
         }
     }
 
-    private func put(_ workoutID: String?, on key: String) {
-        save { await sync.setWeekday(key, to: workoutID) }
-    }
-
-    private func addBeside(_ workoutID: String, on key: String) {
+    /// Carries out the question's answer on the plan it was asked about.
+    private func answer(_ change: Replacement, keepingBoth: Bool) {
+        guard let plan = sync.plan, plan.id == change.planID, plan.version == change.version else {
+            sync.loadError = "Your plan changed while this was open. Check the day and choose again."
+            return
+        }
         save {
-            guard let plan = sync.plan else { return false }
-            let write = ScheduleExtras.adding(workoutID, to: [key], plan: plan)
+            guard keepingBoth, let id = change.workoutID else {
+                return await sync.saveRecurringSchedule(
+                    WorkoutLibraryPolicy.week(plan, setting: change.weekdayKey, to: change.workoutID),
+                    expectedPlanID: plan.id, expectedVersion: plan.version)
+            }
+            let write = ScheduleExtras.adding(id, to: [change.weekdayKey], plan: plan)
             return await sync.saveRecurringSchedule(write.week, extras: write.extras,
                                                     expectedPlanID: plan.id, expectedVersion: plan.version)
         }
