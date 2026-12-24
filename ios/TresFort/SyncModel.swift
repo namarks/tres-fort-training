@@ -5243,6 +5243,17 @@ final class SyncModel: ObservableObject {
                 $0.workoutScope == currentWorkoutScope && $0.deliveryState == .failed
             }
     }
+    /// Why another workout can't start yet, and what to do, for the line
+    /// under a Start button that is off. Nil when nothing blocks one.
+    var newWorkoutStartBlockedReason: String? {
+        guard blocksNewWorkoutStart else { return nil }
+        if needsLiveWorkoutValidation { return "Connect to the internet first, so today's workout can be checked." }
+        if hasRunnerAwaitingSetRecovery {
+            return "The workout in progress has a set that isn't saved yet. Go to the Today tab to retry or discard it."
+        }
+        if isReopeningSkippedWorkout { return "Another workout is starting." }
+        return "Finish or discard the workout in progress on the Today tab first."
+    }
     var blocksNewWorkoutStart: Bool {
         needsLiveWorkoutValidation
             || hasResumableWorkout

@@ -147,11 +147,68 @@ final class WeeklyScheduleJourneyTests: XCTestCase {
         XCTAssertTrue(soccer.waitForExistence(timeout: UITestWait.screen))
         XCTAssertTrue(soccer.isSelected)
         XCTAssertTrue(soccer.label.contains("Activity"), soccer.label)
+        // The day holds something now, so the change asks first (P35).
         app.buttons["weekday.choice.rest"].tap()
+        let question = app.alerts["Make Mondays a rest day?"]
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        question.buttons["Make it a rest day"].tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)
         waitForExpectations(timeout: UITestWait.screen)
         expectation(for: NSPredicate(format: "label CONTAINS 'Rest'"), evaluatedWith: monday)
         waitForExpectations(timeout: UITestWait.screen)
+    }
+
+    /// A saved workout tapped on a day that holds another one asks before
+    /// it replaces it every week; Cancel leaves the day alone (P35).
+    func testReplacingADaysWorkoutAsksFirst() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        let thursday = app.buttons["plan.week.thu"]
+        XCTAssertTrue(thursday.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(thursday.label.contains("Strength B"), thursday.label)
+        thursday.tap()
+        let sheet = app.navigationBars["Thursday"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: UITestWait.screen))
+        let other = app.buttons["weekday.choice.synthetic-day"]
+        reveal(other, in: app)
+        other.tap()
+        let question = app.alerts["Replace Strength B on Thursdays?"]
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(question.buttons["Keep both"].exists)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "weekday-replace-question"; screenshot.lifetime = .keepAlways; add(screenshot)
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(sheet.exists, "Cancel stays on the day")
+        XCTAssertFalse(other.isSelected)
+
+        other.tapWhenReady()
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        question.buttons["Replace"].tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)
+        waitForExpectations(timeout: UITestWait.screen)
+        expectation(for: NSPredicate(format: "label CONTAINS 'Strength A'"), evaluatedWith: thursday)
+        waitForExpectations(timeout: UITestWait.screen)
+    }
+
+    /// While something new is being set up on a day, the way out says
+    /// Cancel, not Done, and adds nothing (P35).
+    func testLeavingANewRunSaysCancelAndAddsNothing() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        let monday = app.buttons["plan.week.mon"]
+        XCTAssertTrue(monday.waitForExistence(timeout: UITestWait.screen))
+        monday.tap()
+        let sheet = app.navigationBars["Monday"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(app.buttons["weekday.done"].exists)
+        app.buttons["weekday.newRun"].tapWhenReady()
+        let cancel = app.buttons["weekday.cancelNew"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertFalse(app.buttons["weekday.done"].exists)
+        cancel.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)
+        waitForExpectations(timeout: UITestWait.screen)
+        XCTAssertTrue(monday.label.contains("Rest"), monday.label)
     }
 
     /// A planned run is made from the day itself: name it, and its step
@@ -300,6 +357,66 @@ final class WeeklyScheduleJourneyTests: XCTestCase {
         expectation(for: NSPredicate(format: "NOT (label CONTAINS 'Also')"), evaluatedWith: thursday)
         waitForExpectations(timeout: UITestWait.screen)
         XCTAssertTrue(thursday.label.contains("Strength B"), thursday.label)
+    }
+
+    /// A lift made from a weekday's sheet is a sheet over a sheet. Opening an
+    /// exercise's order menu there must not start the draft over (P35).
+    func testOrderMenuKeepsALiftDraftMadeFromAWeekday() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        let monday = app.buttons["plan.week.mon"]
+        XCTAssertTrue(monday.waitForExistence(timeout: UITestWait.screen))
+        monday.tap()
+        app.buttons["weekday.newWorkout"].tapWhenReady()
+        app.openComposerWhen()
+        XCTAssertTrue(app.buttons["composer.day.mon"].isSelected)
+        assertOrderMenuKeepsLiftDraft(in: app)
+    }
+
+    /// The same draft from Add to your week, one sheet up from the Plan tab.
+    func testOrderMenuKeepsALiftDraftMadeFromAddToYourWeek() {
+        let app = launch()
+        app.tabBars.buttons["Plan"].tap()
+        app.buttons["plan.add"].tapWhenReady()
+        app.buttons["composer.day.wed"].tapWhenReady()
+        app.revealComposerKind("lift").tap()
+        assertOrderMenuKeepsLiftDraft(in: app)
+    }
+
+    /// Picks two exercises, moves one from its order menu, then backs out of
+    /// Cancel. Neither the menu nor the alert may start the draft over.
+    private func assertOrderMenuKeepsLiftDraft(in app: XCUIApplication,
+                                               file: StaticString = #filePath, line: UInt = #line) {
+        app.buttons["composer.save"].tapWhenReady(file: file, line: line)
+        XCTAssertTrue(app.navigationBars["Add exercises"].waitForExistence(timeout: UITestWait.screen), file: file, line: line)
+        let picks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'exercisePicker.exercise.' AND enabled == true"))
+        XCTAssertTrue(picks.firstMatch.waitForExistence(timeout: UITestWait.screen), file: file, line: line)
+        let ids = (0..<2).map { picks.element(boundBy: $0).identifier }
+        for id in ids { app.buttons[id].tapWhenReady(file: file, line: line) }
+        let review = app.buttons["createWorkout.review"]
+        XCTAssertEqual(review.label, "Review workout (2)", file: file, line: line)
+        review.tapWhenReady(file: file, line: line)
+        let reviewPage = app.navigationBars["Review workout"]
+        XCTAssertTrue(reviewPage.waitForExistence(timeout: UITestWait.screen), file: file, line: line)
+
+        let orders = ids.map { app.buttons[$0.replacingOccurrences(of: "exercisePicker.exercise.", with: "createWorkout.order.")] }
+        orders[1].tapWhenReady(file: file, line: line)
+        let moveUp = app.buttons["Move up"]
+        XCTAssertTrue(moveUp.waitForExistence(timeout: UITestWait.screen), "The order menu opens", file: file, line: line)
+        moveUp.tapWhenReady(file: file, line: line)
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            orders[0].exists && orders[1].exists && orders[1].frame.minY < orders[0].frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: UITestWait.screen), .completed,
+                       "Both picks stay, in their new order", file: file, line: line)
+        XCTAssertTrue(reviewPage.exists, file: file, line: line)
+
+        reviewPage.buttons["Cancel"].tapWhenReady(file: file, line: line)
+        let keepEditing = app.alerts["Discard workout draft?"].buttons["Keep editing"]
+        keepEditing.tapWhenReady(file: file, line: line)
+        XCTAssertTrue(keepEditing.waitForNonExistence(timeout: UITestWait.screen), file: file, line: line)
+        XCTAssertTrue(reviewPage.exists, "Keep editing stays on the review", file: file, line: line)
+        XCTAssertTrue(orders.allSatisfy(\.exists), "Keep editing keeps both picks", file: file, line: line)
     }
 
     func testFailedSaveRetainsDraftAndAllowsExplicitRetry() {

@@ -23,9 +23,11 @@ struct ManualActivitySheet: View {
     /// allows are the same "today" the rest of the app shows.
     private let now: () -> Date
 
-    @State private var kind: String = "pilates"
+    /// Empty until the member picks one, so nothing is logged as an
+    /// activity they didn't do (app-design-pass P35).
+    @State private var kind: String = ""
     @State private var title: String = ""
-    @State private var durationMin: Int = 45
+    @State private var minutesText = "45"
     @State private var date: Date
     @State private var notes: String = ""
     @State private var saving = false
@@ -40,7 +42,7 @@ struct ManualActivitySheet: View {
     @State private var enduranceID = UUID().uuidString
     @State private var failure: String?
     @FocusState private var focusedField: Field?
-    private enum Field { case time, distance }
+    private enum Field { case time, distance, minutes }
 
     /// `plannedName` starts the form on a planned activity from the week,
     /// such as Soccer: its type when the app knows one, and its name as the title.
@@ -74,6 +76,7 @@ struct ManualActivitySheet: View {
             Form {
                 Section {
                     Picker("Type", selection: $kind) {
+                        if kind.isEmpty { Text("Choose").tag("") }
                         ForEach(PendingActivity.kinds, id: \.self) { k in
                             HStack {
                                 Image(systemName: PendingActivity.glyph(for: k))
@@ -83,11 +86,12 @@ struct ManualActivitySheet: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .tint(Theme.accent)
                     .accessibilityIdentifier("activity.type")
-                } header: {
-                    Text("Type")
                 } footer: {
-                    if isEndurance {
+                    if kind.isEmpty {
+                        Text("Pick what you did.")
+                    } else if isEndurance {
                         Text("Saved to intervals.icu with its distance and time, so it counts toward your training load.")
                     } else if EnduranceEntry.kinds.contains(kind) {
                         Text("Connect intervals.icu in Profile to log distance and pace there. Without it, this stays in Tres Fort.")
@@ -96,19 +100,11 @@ struct ManualActivitySheet: View {
                 if isEndurance {
                     enduranceFields
                 } else {
-                    Section("Title") {
-                        TextField("Activity name", text: $title)
+                    durationSection
+                    Section("Title · optional") {
+                        TextField(kind.isEmpty ? "Activity name" : PendingActivity.defaultTitle(for: kind), text: $title)
                             .accessibilityIdentifier("activity.title")
                             .textInputAutocapitalization(.sentences)
-                    }
-                    Section("Duration") {
-                        Stepper(value: $durationMin, in: 5...240, step: 5) {
-                            HStack {
-                                Text("Minutes")
-                                Spacer()
-                                Text("\(durationMin)").monospacedDigit()
-                            }
-                        }
                     }
                 }
                 Section("When") {
@@ -128,6 +124,7 @@ struct ManualActivitySheet: View {
                     }
                 }
             }
+            .selectsNumberOnFocus()
             .navigationTitle("Log activity")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -159,6 +156,46 @@ struct ManualActivitySheet: View {
             }
         }
         .interactiveDismissDisabled(saving)
+    }
+
+    /// Common lengths in one tap, or any number of minutes typed in.
+    private var durationSection: some View {
+        Section {
+            LabeledContent("Minutes") {
+                TextField("45", text: $minutesText)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .minutes)
+                    .accessibilityLabel("Minutes")
+                    .accessibilityIdentifier("activity.minutes")
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(PendingActivity.minuteChoices, id: \.self) { choice in
+                        let on = PendingActivity.minutes(from: minutesText) == choice
+                        Button("\(choice)") {
+                            focusedField = nil
+                            minutesText = "\(choice)"
+                        }
+                        .font(Theme.mono(14, .bold))
+                        .foregroundStyle(on ? Theme.onAccent : Theme.text)
+                        .frame(minWidth: 48, minHeight: 44)
+                        .background(on ? Theme.accent : Theme.surface2, in: Capsule())
+                        .contentShape(Capsule())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(choice) minutes")
+                        .accessibilityAddTraits(on ? [.isSelected] : [])
+                        .accessibilityIdentifier("activity.minutes.\(choice)")
+                    }
+                }
+            }
+        } header: {
+            Text("Duration")
+        } footer: {
+            if PendingActivity.minutes(from: minutesText) == nil {
+                Text("Enter the minutes as a whole number, up to 1440.")
+            }
+        }
     }
 
     @ViewBuilder private var enduranceFields: some View {
@@ -220,7 +257,7 @@ struct ManualActivitySheet: View {
             return EnduranceEntry.seconds(from: timeText) != nil
                 && EnduranceEntry.isReadableDistance(distanceText, unit: distanceUnit)
         }
-        return !title.trimmingCharacters(in: .whitespaces).isEmpty
+        return !kind.isEmpty && PendingActivity.minutes(from: minutesText) != nil
     }
 
     /// Limit the picker to today and the past 7 days. Backdating further
@@ -237,13 +274,15 @@ struct ManualActivitySheet: View {
 
     private func save() {
         if isEndurance, let onLogEndurance { saveEndurance(onLogEndurance); return }
+        guard let minutes = PendingActivity.minutes(from: minutesText) else { return }
+        let cleanTitle = title.trimmingCharacters(in: .whitespaces)
         saving = true
         let activity = PendingActivity(
             id: UUID().uuidString,
             date: ymd(date),
             kind: kind,
-            title: title.trimmingCharacters(in: .whitespaces),
-            duration_minutes: durationMin,
+            title: cleanTitle.isEmpty ? PendingActivity.defaultTitle(for: kind) : cleanTitle,
+            duration_minutes: minutes,
             notes: notes.isEmpty ? nil : notes,
             logged_at: Int(Date().timeIntervalSince1970 * 1000))
         // Fire-and-dismiss: the optimistic insert + outbox semantics live

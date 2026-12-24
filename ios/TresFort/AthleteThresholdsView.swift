@@ -76,14 +76,12 @@ struct AthleteThresholdsView: View {
         .background(Theme.background)
         .navigationTitle("Training thresholds")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .task { await model.load() }
         .refreshable { await model.load() }
         .sheet(item: $editing) { target in
             NavigationStack {
                 ThresholdEditor(model: model, draft: target.draft, unit: unit)
             }
-            .preferredColorScheme(.dark)
         }
         .alert("Remove this value?", isPresented: Binding(
             get: { confirmingRemove != nil },
@@ -281,7 +279,6 @@ private struct ThresholdEditor: View {
                 .accessibilityIdentifier("thresholds.save")
             }
         }
-        .toolbarColorScheme(.dark, for: .navigationBar)
         .tint(Theme.accent)
         .alert("Remove this value?", isPresented: $confirmingRemove) {
             Button("Remove", role: .destructive) {

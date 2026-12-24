@@ -143,4 +143,15 @@ final class EnduranceProgressTests: XCTestCase {
         XCTAssertEqual(EnduranceProgress.pace(swim, unit: .kilometers), "2:00 /100m")
         XCTAssertEqual(EnduranceProgress.pace(swim, unit: .miles), "1:50 /100yd")
     }
+
+    /// Logging an activity needs its type and minutes; the title fills itself in.
+    func testActivityMinutesAndDefaultTitle() {
+        XCTAssertEqual(PendingActivity.minutes(from: " 52 "), 52)
+        XCTAssertEqual(PendingActivity.minutes(from: "1440"), 1440)
+        for text in ["", "0", "-5", "1441", "4.5", "abc"] { XCTAssertNil(PendingActivity.minutes(from: text), text) }
+        XCTAssertEqual(PendingActivity.defaultTitle(for: "yoga"), "Yoga")
+        XCTAssertEqual(PendingActivity.defaultTitle(for: "soccer"), "Soccer")
+        XCTAssertEqual(PendingActivity.defaultTitle(for: "lift"), "Lift")
+        XCTAssertEqual(PendingActivity.defaultTitle(for: "other"), "Activity")
+    }
 }
