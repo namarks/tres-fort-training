@@ -48,6 +48,19 @@ extension XCUIElement {
     }
 }
 
+extension XCUIElement {
+    /// Whether one Delete empties this focused number field. The set, target
+    /// and activity editors select a number when its field is tapped
+    /// (app-design-pass P35), and a long press on selected text opens no
+    /// menu, so a helper that replaces a value tries this before it asks for
+    /// Select All.
+    func clearsWithOneDelete() -> Bool {
+        typeText(XCUIKeyboardKey.delete.rawValue)
+        let left = value as? String ?? ""
+        return left.isEmpty || left == placeholderValue
+    }
+}
+
 extension XCUIApplication {
     /// Opens Time and days on a composer opened on a weekday's sheet, where
     /// the days, time and "Keep what's on those days" wait closed by the add

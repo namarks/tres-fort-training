@@ -1,6 +1,6 @@
 # App design pass
 
-Slug: app-design-pass · Status: active · Updated: 2026-12-14 · Theme: member-experience
+Slug: app-design-pass · Status: active · Updated: 2026-12-23 · Theme: member-experience
 
 ## Goal
 
@@ -90,6 +90,10 @@ sections and read as an aside. From three mocks
 ([options](today-design-options.png); project files today-design-pass)
 the owner picked C: two boxes, the day's card and then the week's card
 holding the chart and the days coming up. P34 builds that.
+On 2026-12-23 the owner asked for a walk through the whole iPhone app to
+find poor UX. It was done in the simulator on main e967c10, in light and
+dark, at the largest text and on iPhone SE. Of the 19 problems found, the
+owner picked the eight worth fixing before App Store 1.2. P35 builds those.
 
 ## Phases
 
@@ -871,6 +875,44 @@ holding the chart and the days coming up. P34 builds that.
     show the new layout. Needs a simulator capture and the owner's look on
     a TestFlight build like P5.
 
+- [ ] **P35 — Eight fixes from the walk before 1.2**
+  - Building a lift from a weekday keeps its exercises and targets when an
+    exercise's ••• menu or the Cancel question opens, from a weekday and
+    from Add to your week. The composer's sheets sat inside a
+    `ScrollViewReader`, where on iOS 26.3 any menu or alert opened in the
+    sheet rebuilt it from nothing; they now sit just outside it.
+  - On a weekday that holds a workout, tapping a saved workout or Rest asks
+    before it changes every week: Replace, Keep both (when there is room)
+    or Cancel. Taking the workout off names what stays beside it. The answer
+    applies only to the plan it was asked about. A free day still takes the
+    choice in one tap.
+  - While something new is being set up on a weekday, the way out reads
+    Cancel, since it leaves the week as it was. Done, which P28 kept there,
+    read as saving. Once the day's list is back it reads Done again.
+  - Tapping a number in the set editor, the runner's weight entry, a new
+    lift's targets or Log activity selects it, so typing replaces it. A set
+    value that looks mistyped (more than five times the one there, or beyond
+    1,500 lb, 100 reps or two hours) asks before it saves and can always be
+    saved (`SetEntryCheck`).
+  - "End this run?", "Discard this workout?" on a finished record and
+    "Discard this recovered workout?" are alerts. iOS 26 shows a
+    confirmation dialog without its Cancel button, so Keep running and Keep
+    workout were missing. The other dialogs still close with a tap outside.
+  - Training thresholds and Import workout files no longer force a dark
+    title bar or a dark editor on a light phone.
+  - When Start is off in a workout's details, the line under it says why and
+    what to do. Details opened from a row of Today's list starts that row
+    whenever the row's own button can: its row and its sheet are one value
+    now, where a separately stored row could be missing on the first opening
+    and left Start off.
+  - Log activity starts with no type instead of Pilates, fills in the title
+    when it is left empty, and takes minutes typed or in one tap.
+  - No backend change. Unit tests cover the replacement question, the set
+    check and the activity fields; UI journeys cover the weekday lift, the
+    question, Cancel, the set check and Log activity. Needs the owner's look
+    on a TestFlight build like P5. The walk's other eleven findings are not
+    part of this phase.
+
 ## Execution frontier
 
 - P5
@@ -903,6 +945,7 @@ holding the chart and the days coming up. P34 builds that.
 - P32
 - P33
 - P34
+- P35
 
 ## Dependencies
 
@@ -912,10 +955,14 @@ holding the chart and the days coming up. P34 builds that.
 
 ## Next step
 
-**Now (@owner):** Review and merge P34's PR once its exact head has a
-clean Codex review and all required checks are green; then, on the next
-TestFlight build, look at Today's title on today and on a swiped day, and
-at the week's card (chart, coming up, event and Calendar).
+**Now (@owner):** Review and merge P35's PR once its exact head has a
+clean Codex review and all required checks are green. App Store 1.2 should
+carry it.
+
+**Then (@owner):** On the next TestFlight build, build a lift from a
+weekday and reorder it from its ••• menu, swap a weekday's workout, and end
+a run (P35). Look at Today's title on today and on a swiped day, and at the
+week's card (chart, coming up, event and Calendar) (P34, merged in PR #78).
 
 **Then (@owner):** On the next TestFlight build, check that a run
 recorded off the plan shows on Today as done under the day's rows and

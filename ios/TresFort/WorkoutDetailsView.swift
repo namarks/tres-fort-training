@@ -314,19 +314,31 @@ struct WorkoutDetailsView: View {
         }
     }
 
+    /// Why Start can't be used, in the line under it, and what to do
+    /// instead; nil when it can (app-design-pass P35).
+    private func startBlockedReason(for workout: Workout) -> String? {
+        if workout.exercises.isEmpty { return "Add an exercise with Edit to start this workout." }
+        if anotherIsRunning { return "Finish the workout in progress before starting another." }
+        if startScopedByCaller { return nil }
+        if sync.todayIsCompleted {
+            return "Today's workout is done. To do this one too, add it from the Today tab."
+        }
+        return canResume ? nil : sync.newWorkoutStartBlockedReason
+    }
+
     @ViewBuilder
     private func primaryAction(for workout: Workout) -> some View {
         VStack(spacing: 8) {
             if let onStart {
                 Button(canResume ? "Continue workout" : "Start this workout") { onStart(workout.id) }
                     .buttonStyle(WorkoutPrimaryButtonStyle())
-                    .disabled(workout.exercises.isEmpty || anotherIsRunning || sync.isRoutineMutationInFlight
-                        || (!startScopedByCaller
-                            && ((sync.blocksNewWorkoutStart && !canResume) || sync.todayIsCompleted)))
+                    .disabled(startBlockedReason(for: workout) != nil || sync.isRoutineMutationInFlight)
                     .accessibilityIdentifier("workoutDetails.start")
-                Text(anotherIsRunning ? "Finish the workout in progress before starting another."
-                     : "Today only. Weekly schedule unchanged.")
+                Text(startBlockedReason(for: workout) ?? "Today only. Weekly schedule unchanged.")
                     .font(.footnote).foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("workoutDetails.startNote")
             } else if let date {
                 Button(saving ? "Saving…" : "Schedule for " + DateLabel.long(date)) {
                     saving = true

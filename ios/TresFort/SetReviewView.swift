@@ -205,6 +205,11 @@ struct SetValuesEditor: View {
     @State private var duration: String
     @State private var error: String?
     @State private var showDeleteConfirmation = false
+    /// The values the editor opened with, so a mistyped one stands out.
+    private let original: SetCorrectionValues
+    private let originalWeight: Double?
+    @State private var doubt: SetEntryCheck.Question?
+    @FocusState private var typing: Bool
 
     init(title: String, values: SetCorrectionValues, setDescription: String? = nil,
          timed: Bool, allowsAssistance: Bool, storedUnit: WeightUnit = .lb, unilateral: Bool = false,
@@ -218,6 +223,8 @@ struct SetValuesEditor: View {
         self.onSave = onSave; self.onDelete = onDelete
         self.saveTitle = saveTitle; self.helpText = helpText
         self.repsRange = repsRange; self.rpeRange = rpeRange
+        original = values
+        originalWeight = loadIsKnown ? values.weight : nil
         var load = WeightEntryDraft(weight: values.weight, storedUnit: storedUnit, unit: storedUnit)
         if !loadIsKnown { load.text = "" }
         _weight = State(initialValue: load)
@@ -236,18 +243,35 @@ struct SetValuesEditor: View {
                                    rpe: Double(rpe), durationSeconds: timed ? Int(duration) : nil)
     }
 
+    /// Set when a value looks mistyped; saving asks first.
+    private var question: SetEntryCheck.Question? {
+        guard let values else { return nil }
+        return SetEntryCheck.question(
+            weight: values.weight, previousWeight: originalWeight,
+            storedUnit: weight.storedUnit, unit: weight.unit,
+            count: values.durationSeconds ?? values.reps,
+            previousCount: timed ? original.durationSeconds ?? original.reps : original.reps, timed: timed)
+    }
+
+    private func save() {
+        if let values, onSave(values) { dismiss() }
+        else { error = "Workout changed. Close this sheet and review the values again." }
+    }
+
     @ViewBuilder private func valueField(_ label: String, placeholder: String,
                                          text: Binding<String>, keyboard: UIKeyboardType) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
                 Text(label)
                 TextField(placeholder, text: text)
+                    .focused($typing)
                     .keyboardType(keyboard).textFieldStyle(.roundedBorder)
                     .accessibilityLabel(label).accessibilityIdentifier(placeholder)
             }
         } else {
             LabeledContent(label) {
                 TextField(placeholder, text: text)
+                    .focused($typing)
                     .keyboardType(keyboard).multilineTextAlignment(.trailing)
                     .accessibilityLabel(label).accessibilityIdentifier(placeholder)
             }
@@ -281,6 +305,7 @@ struct SetValuesEditor: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .selectsNumberOnFocus()
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .onAppear { weight.select(WeightUnit(rawValue: weightUnitRaw) ?? .lb) }
             .alert("Delete \(setDescription ?? "this set")?", isPresented: $showDeleteConfirmation) {
@@ -292,12 +317,17 @@ struct SetValuesEditor: View {
             } message: {
                 Text("This set will be removed from your workout record and totals.")
             }
+            .setEntryQuestion($doubt, onSave: save)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saveTitle) {
-                        if let values, onSave(values) { dismiss() }
-                        else { error = "Workout changed. Close this sheet and review the values again." }
+                        if let question {
+                            // A field that keeps its focus isn't selected by
+                            // the tap that comes after Go back.
+                            typing = false
+                            doubt = question
+                        } else { save() }
                     }.disabled(values == nil)
                 }
             }

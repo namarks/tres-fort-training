@@ -394,7 +394,7 @@ final class MixedWeekSetupJourneyTests: XCTestCase {
         let previous = displayed == field.placeholderValue ? "" : displayed
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: UITestWait.screen), file: file, line: line)
-        if !previous.isEmpty {
+        if !previous.isEmpty && !field.clearsWithOneDelete() {
             revealFormControl(field, in: app, file: file, line: line)
             // A right-aligned field may place its caret before the last
             // digit. Select the value and prove it is empty before typing.

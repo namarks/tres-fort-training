@@ -28,7 +28,7 @@ final class HistoryReviewJourneyTests: XCTestCase {
         if !old.isEmpty && old != field.placeholderValue && selectValue {
             // A tap on a trailing numeric value can put the caret before it.
             // Accessibility text sizes stack the label above a leading value.
-            // Select the visible value and prove clearing before entering once.
+            // Focus the visible value and prove clearing before entering once.
             let label = app.staticTexts[field.identifier].firstMatch
             let stacked = label.exists && label.frame.maxY < field.frame.minY
             let valuePosition = field.coordinate(withNormalizedOffset: CGVector(dx: stacked ? 0.08 : 0.99, dy: 0.5))
@@ -49,20 +49,8 @@ final class HistoryReviewJourneyTests: XCTestCase {
                 }
             }
             XCTAssertTrue(ready, "The correction field must have focus and a visible keyboard before selection")
-            valuePosition.press(forDuration: 1.2)
-            let selectAll = app.menuItems["Select All"], cut = app.menuItems["Cut"]
-            let selectWord = app.menuItems["Select"]
-            let selection = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                selectAll.exists || cut.exists || selectWord.exists
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [selection], timeout: UITestWait.screen), .completed)
-            if selectAll.exists { selectAll.tapWhenReady() }
-            // At the largest text size iOS shows Select on the first menu
-            // page. The rep count is one word; clearing is still verified.
-            else if !cut.exists { selectWord.tapWhenReady() }
-            field.typeText(XCUIKeyboardKey.delete.rawValue)
-            let cleared = field.value as? String ?? ""
-            XCTAssertTrue(cleared.isEmpty || cleared == field.placeholderValue)
+            XCTAssertTrue(field.clearsWithOneDelete(),
+                          "Tapping the value selects all of it, so typing replaces it (app-design-pass P35)")
         } else if !old.isEmpty && old != field.placeholderValue {
             // Search is leading-aligned; tapping beyond its text places the
             // caret at the end without pressing the field's outer padding.
@@ -110,6 +98,13 @@ final class HistoryReviewJourneyTests: XCTestCase {
         capture("history-exact-evening-record")
         tap(app.buttons["edit-set-history-pm-set"], in: app)
         XCTAssertTrue(app.navigationBars["Correct set"].waitForExistence(timeout: UITestWait.screen))
+        // A mistyped value asks before it saves; Go back keeps the editor
+        // open to fix it (app-design-pass P35).
+        replace(app.textFields["Reps"], with: "600", in: app, selectValue: true)
+        app.navigationBars["Correct set"].buttons["Save"].tapWhenReady()
+        let question = app.alerts["Save 600 reps?"]
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        question.buttons["Go back"].tap()
         replace(app.textFields["Reps"], with: "6", in: app, selectValue: true)
         app.navigationBars["Correct set"].buttons["Save"].tapWhenReady()
         let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),

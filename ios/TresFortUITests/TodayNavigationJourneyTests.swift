@@ -147,7 +147,15 @@ final class TodayNavigationJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["today.ipadDisplay"].waitForExistence(timeout: UITestWait.screen))
         tap(app.buttons["today.logActivity"], in: app)
         XCTAssertTrue(app.navigationBars["Log activity"].waitForExistence(timeout: UITestWait.screen))
+        // Nothing is chosen for the member; the type and minutes are enough
+        // to save, and the title fills itself in (app-design-pass P35).
+        XCTAssertFalse(app.buttons["activity.save"].isEnabled)
         capture("activity-destination")
+        tap(app.buttons["activity.type"], in: app)
+        tap(app.buttons["Yoga"], in: app)
+        tap(app.buttons["activity.minutes.30"], in: app)
+        XCTAssertTrue(app.buttons["activity.save"].isEnabled)
+        XCTAssertEqual(app.textFields["activity.minutes"].value as? String, "30")
         tap(app.navigationBars["Log activity"].buttons["Cancel"], in: app)
     }
 

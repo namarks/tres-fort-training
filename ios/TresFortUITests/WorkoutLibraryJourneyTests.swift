@@ -405,7 +405,7 @@ final class WorkoutLibraryJourneyTests: XCTestCase {
         let trailing = field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5))
         trailing.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: UITestWait.screen))
-        if !previous.isEmpty {
+        if !previous.isEmpty && !field.clearsWithOneDelete() {
             if !field.isHittable { XCTAssertTrue(app.scroll(toReveal: field)) }
             trailing.press(forDuration: 1.2)
             let selectAll = app.menuItems["Select All"]

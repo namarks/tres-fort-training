@@ -433,6 +433,23 @@ struct PendingActivity: Codable, Identifiable, Equatable {
         }
     }
 
+    /// The title an activity gets when the member leaves it empty.
+    static func defaultTitle(for kind: String) -> String {
+        switch kind {
+        case "lift":  return "Lift"
+        case "other": return "Activity"
+        default:      return label(for: kind)
+        }
+    }
+
+    /// Minutes offered as one tap, and what can be typed: a whole number of
+    /// minutes up to a day.
+    static let minuteChoices = [20, 30, 45, 60, 90]
+    static func minutes(from text: String) -> Int? {
+        guard let value = Int(text.trimmingCharacters(in: .whitespaces)), (1...1440).contains(value) else { return nil }
+        return value
+    }
+
     /// SF Symbol per kind (also used by FeedItemRow's activity case).
     static func glyph(for kind: String) -> String {
         switch kind {

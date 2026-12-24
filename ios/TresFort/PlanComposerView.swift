@@ -502,6 +502,18 @@ struct PlanComposerView: View {
                     }
                 }
         }
+        // Keep these sheets outside the ScrollViewReader. Inside it, a menu or
+        // alert opened in the sheet rebuilds the sheet from nothing and loses
+        // the member's draft (seen on iOS 26.3).
+        // The reviewed routine lands on its days after creation closes;
+        // scheduling never races an exercise edit or recreates a saved ID.
+        .sheet(isPresented: $creatingLift, onDismiss: scheduleCreatedLift) {
+            CreateWorkoutView(sync: sync, onCreated: { liftID = $0 },
+                              completionTitle: PlanComposer.addTitle(days),
+                              scheduleSummary: creationScheduleSummary)
+        }
+        // A routine at home is built right in its list (P27).
+        .homeRoutineSheets(sync: sync, builder: $home)
     }
 
     private static let whenAnchor = "composer.whenSection"
@@ -572,15 +584,6 @@ struct PlanComposerView: View {
             }
         }
         .tint(Theme.accent)
-        // The reviewed routine lands on its days after creation closes;
-        // scheduling never races an exercise edit or recreates a saved ID.
-        .sheet(isPresented: $creatingLift, onDismiss: scheduleCreatedLift) {
-            CreateWorkoutView(sync: sync, onCreated: { liftID = $0 },
-                              completionTitle: PlanComposer.addTitle(days),
-                              scheduleSummary: creationScheduleSummary)
-        }
-        // A routine at home is built right in its list (P27).
-        .homeRoutineSheets(sync: sync, builder: $home)
         .onChange(of: kind) { _, newKind in
             logOnlyConfirmed = false
             // Each kind starts from its own usual amount.

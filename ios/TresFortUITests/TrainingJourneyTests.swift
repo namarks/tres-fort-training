@@ -311,6 +311,35 @@ final class TrainingJourneyTests: XCTestCase {
         XCTAssertEqual(weight.value as? String, "47.5")
     }
 
+    /// A mistyped load asks first, and after Go back a tap selects the number
+    /// again, so the right one replaces it (app-design-pass P35).
+    func testMistypedRunnerWeightAsksAndCanBeCorrected() throws {
+        let app = launch("ordinary")
+        let weight = app.buttons["runner.weight"]
+        reveal(weight, in: app)
+        let planned = try XCTUnwrap(Int(weight.value as? String ?? ""), "The set needs a known load")
+        weight.tap()
+        // The sheet opens with the number selected and the keyboard up.
+        let entry = app.textFields["weight.entry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(entry.clearsWithOneDelete(), "The load opens selected")
+        entry.typeText("\(planned * 10)")
+        app.buttons["Save"].tap()
+        let question = app.alerts["Save \(planned * 10) lb?"]
+        XCTAssertTrue(question.waitForExistence(timeout: UITestWait.screen))
+        question.buttons["Go back"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: UITestWait.screen))
+        XCTAssertEqual(entry.value as? String, "\(planned * 10)", "Go back keeps what was typed")
+        entry.tapWhenReady()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(entry.clearsWithOneDelete(), "A tap after Go back selects the load again")
+        entry.typeText("\(planned + 5)")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(entry.waitForNonExistence(timeout: UITestWait.screen))
+        XCTAssertEqual(weight.value as? String, "\(planned + 5)")
+    }
+
     func testKilogramEntryCanSwitchUnitsWithoutChangingTheLoad() {
         let app = launch("ordinary")
         let weight = app.buttons["runner.weight"]
