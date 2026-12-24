@@ -194,7 +194,7 @@ private to the member, like routes: never in group views or coach tools.
     window leaves intervals.icu (the sync tombstones it and the series are
     forgotten). The privacy policy says intervals.icu rides' readings are
     kept.
-- [ ] **P9 — Running pace first**
+- [x] **P9 — Running pace first**
   - The owner asked on 2026-12-23 how to show a run with a walked warm-up,
     break or cool-down without the walking burying the running pace, "while
     still retaining the full understanding of the workout", and without
@@ -229,8 +229,8 @@ private to the member, like routes: never in group views or coach tools.
   - When the app is wrong the member says so on the run (iPhone):
     `PUT /api/activities/:id/pace` with `{basis: 'whole' | null}` leads with
     the whole workout, also for its copies from other sources.
-  - Left: the owner's check on device with a real run that was partly
-    walked, after its release (P4).
+  - Done 2026-12-23: after its release (P4) the owner checked it on a run
+    that ended in a walk and said it looks good.
 - [ ] **P4 — Release and check on device**
   - On the owner's written go-ahead for each: apply migration 0068 and
     deploy the API, deploy `tres-fort-web` and the website (privacy
@@ -262,12 +262,13 @@ private to the member, like routes: never in group views or coach tools.
     migration; 2026-11-08). On device: dragging a chart moves the dot on a
     recorded run's, an intervals.icu run's and an Apple Health run's map,
     and the expand button opens the map full screen with the charts.
-  - P9 goes out as migration 0086, then the API, the web app and a
-    TestFlight build, each on the owner's written go-ahead.
+  - P9 released 2026-12-23 on the owner's written go-ahead, from main
+    e967c10: migration 0086, the API Worker, the web app, and TestFlight 1.2
+    (92) after the release check passed in full on that commit. The hourly
+    pass had filled in the owner's older runs within the hour.
 
 ## Execution frontier
 
-- P9
 - P4
 
 ## Dependencies
@@ -286,17 +287,16 @@ series, so it can follow P1 or run beside it.
 
 ## Next step
 
-**Now (@owner):** The P4 device checks, on TestFlight 89,
-which carries P0 to P7 (the owner already saw charts on build 68): drag a
+**Now (@owner):** The remaining P4 device checks, on TestFlight 92 or later,
+which carries every phase (the owner already saw charts on build 68): drag a
 chart and watch the dot move on a recorded run's, an intervals.icu run's and
 an Apple Health run's map, open the map full screen (P5); then a Zwift ride
 from intervals.icu and a `.fit` ride with power show power and cadence
 charts, best efforts and time in zones (P6, P7). Everything is released on
-the server and web (P6 and P7 since 2026-11-11, P8 since 2026-11-19).
+the server and web (P6 and P7 since 2026-11-11, P8 since 2026-11-19, P9
+since 2026-12-23).
 
-**Next (@owner):** Merge the P9 pull request, then give the written
-go-ahead for its release (migration 0086, API, web, TestFlight). After a
-check of P9 on a partly walked run, archive this plan.
+**Then (@agent):** Archive this plan.
 
 ## Notes / open questions
 
