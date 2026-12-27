@@ -491,6 +491,10 @@ function ActivityRecord({ entry, state, miles }: { entry: Entry; state: StateRes
         : <Facts facts={facts.slice(0, 3)} />}
       {routable.has(activity.id) ? <RouteMap activityId={activity.id} label={`Route of ${entry.title}`} miles={miles} canCreateSegment={activity.kind === 'run' || activity.kind === 'ride'} onLaps={() => setLapsOf(activity.id)} /> : null}
       <Facts facts={facts.slice(3)} />
+      {activity.source === 'manual' && <>
+        {activity.manual_notes && <p className="note">{activity.manual_notes}</p>}
+        <p className="muted">Logged by hand in Très Fort.</p>
+      </>}
       {activityLoad(activity) ? <p className="muted method-link"><a href={methodologyHref('load')}>How load is worked out</a></p> : null}
       {activity.kind === 'swim' ? <SwimRecord activityId={activity.id} miles={miles} /> : null}
       {chartable.has(activity.id) ? <ActivityCharts activityId={activity.id} kind={chartable.get(activity.id)!} miles={miles} /> : null}

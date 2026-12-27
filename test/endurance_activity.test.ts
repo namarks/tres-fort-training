@@ -1,7 +1,5 @@
-// log_activity's endurance route: run/ride/swim/walk sessions are created on
-// intervals.icu (never the local activities table), with type mapping, unit
-// and pace conversion, duplicate detection and a clear failure path. Local
-// types keep writing the activities table, now with optional metrics.
+// Manual sport logging and the older provider-only route. These share
+// unit/pace conversion, but only an explicit copy leaves the new log.
 // delete_activity soft-deletes local rows and deletes Tres Fort-created
 // intervals.icu activities by external_id. No real network: fetchMock.
 import { env, applyD1Migrations, fetchMock, SELF } from 'cloudflare:test';
@@ -170,11 +168,10 @@ describe('MCP log_activity endurance route', () => {
     fetchMock.enableNetConnect();
   });
 
-  it('creates a treadmill run on intervals.icu with every mapped field and writes nothing locally', async () => {
+  it('logs a treadmill run, copies only the requested fields, and keeps private notes local', async () => {
     await ownerId();
     const before = await localCount();
     const provider = fetchMock.get(ORIGIN);
-    provider.intercept({ method: 'GET', path: dayLookup(DATE) }).reply(200, []);
     let sent: any = null;
     provider
       .intercept({ method: 'POST', path: `/api/v1/athlete/${ATHLETE}/activities/manual` })
@@ -182,10 +179,9 @@ describe('MCP log_activity endurance route', () => {
         sent = JSON.parse(String(opts.body));
         return created(sent);
       });
-    provider.intercept({ method: 'GET', path: refreshWindow }).reply(200, []);
 
     const res = await call('log_activity', {
-      type: 'treadmill',
+      type: 'treadmill', copy_to_intervals: true,
       date: DATE,
       start_time: '7:30',
       duration_s: 1447,
@@ -199,13 +195,12 @@ describe('MCP log_activity endurance route', () => {
 
     expect(res).toMatchObject({
       ok: true,
-      destination: 'intervals.icu',
+      destination: 'tres_fort', intervals_copy: 'copied',
       deduplicated: false,
-      activity_id: BACKFILL_ID,
+      activity_id: expect.stringMatching(/^manual:/),
       derived: ['distance_from_pace'],
-      refresh: { status: 'ok' },
     });
-    expect(res.message).toBe('Logged 24:07 Treadmill Run (3.01 mi) on 2026-10-27 to intervals.icu');
+    expect(res.message).toBe('Logged 24:07 Treadmill Run (3.01 mi) on 2026-10-27 in Très Fort. intervals.icu copy: copied.');
     expect(sent).toMatchObject({
       name: 'Treadmill Run',
       type: 'Run',
@@ -215,9 +210,9 @@ describe('MCP log_activity endurance route', () => {
       elapsed_time: 1447,
       average_heartrate: 151,
       calories: 347,
-      description: 'Easy effort',
-      external_id: BACKFILL_EXT,
+      external_id: `tresfort:activity:manual:${BACKFILL_ID}`,
     });
+    expect(sent.description).toBeUndefined();
     expect(sent.distance / 1609.344).toBeCloseTo(3.01, 2);
     fetchMock.assertNoPendingInterceptors();
     expect(await localCount()).toBe(before);
@@ -230,7 +225,6 @@ describe('MCP log_activity endurance route', () => {
   it('maps an outdoor ride with km distance and omits fields that were not given', async () => {
     await ownerId();
     const provider = fetchMock.get(ORIGIN);
-    provider.intercept({ method: 'GET', path: dayLookup(DATE) }).reply(200, []);
     let sent: any = null;
     provider
       .intercept({ method: 'POST', path: `/api/v1/athlete/${ATHLETE}/activities/manual` })
@@ -238,9 +232,8 @@ describe('MCP log_activity endurance route', () => {
         sent = JSON.parse(String(opts.body));
         return created(sent);
       });
-    provider.intercept({ method: 'GET', path: refreshWindow }).reply(200, []);
     const res = await call('log_activity', {
-      type: 'Bike', title: 'Coffee ride', date: DATE, start_time: '09:05', duration_minutes: 75, distance: 32.5, distance_unit: 'km',
+      type: 'Bike', copy_to_intervals: true, title: 'Coffee ride', date: DATE, start_time: '09:05', duration_minutes: 75, distance: 32.5, distance_unit: 'km',
     });
     expect(res.ok).toBe(true);
     expect(sent).toEqual({
@@ -251,9 +244,18 @@ describe('MCP log_activity endurance route', () => {
       elapsed_time: 4500,
       distance: 32500,
       trainer: false,
-      external_id: `tresfort:activity:${res.activity_id}`,
+      external_id: `tresfort:activity:manual:${res.activity_id.split(':').at(-1)}`,
     });
   });
+
+  // Provider-only writes still serve existing client builds.
+  async function legacyEndurance(type: string, duration: number, id: string = crypto.randomUUID()) {
+    const mapping = intervalsTypeFor(enduranceAlias(type)!);
+    return logEnduranceActivity(env.DB, env, await ownerId(), {
+      activity_id: id, date: DATE, start_time: '18:00', mapping, name: mapping.label,
+      duration_s: duration, distance_m: null, avg_hr: null, calories: null, notes: null,
+    });
+  }
 
   it('returns an existing same-day activity of the same sport within a minute instead of creating one', async () => {
     await ownerId();
@@ -263,14 +265,13 @@ describe('MCP log_activity endurance route', () => {
     ]);
     fetchMock.get(ORIGIN).intercept({ method: 'GET', path: refreshWindow }).reply(200, []);
     // No POST interceptor: a create would fail closed under disableNetConnect.
-    const res = await call('log_activity', { type: 'treadmill', date: DATE, duration_s: 1447, start_time: '18:00' });
+    const res = await legacyEndurance('treadmill', 1447);
     // A watch import is reported, but it is not ours to delete.
     expect(res).toMatchObject({
       ok: true, deduplicated: true, activity_id: null, intervals_activity: { id: 'i701' }, refresh: { status: 'ok' },
     });
-    expect(res.message).toMatch(/^Already on intervals.icu/);
     fetchMock.assertNoPendingInterceptors();
-    // Audited, but no coach note for a no-op.
+    // No coach note for a no-op.
     const note = await env.DB.prepare("SELECT COUNT(*) AS c FROM notes WHERE body LIKE 'Logged activity:%'").first<{ c: number }>();
     expect(note!.c).toBe(0);
   });
@@ -286,7 +287,7 @@ describe('MCP log_activity endurance route', () => {
       oldest = new URL(String(opts.path), ORIGIN).searchParams.get('oldest');
       return [];
     });
-    const res = await call('log_activity', { type: 'run', date: DATE, duration_s: 1447, activity_id: BACKFILL_ID });
+    const res = await legacyEndurance('run', 1447, BACKFILL_ID);
     expect(res).toMatchObject({
       ok: true, deduplicated: true, activity_id: BACKFILL_ID, intervals_activity: { id: 'i702' }, refresh: { status: 'ok' },
     });
@@ -305,7 +306,7 @@ describe('MCP log_activity endurance route', () => {
       .intercept({ method: 'POST', path: `/api/v1/athlete/${ATHLETE}/activities/manual` })
       .reply(200, (opts) => created(JSON.parse(String(opts.body))));
     provider.intercept({ method: 'GET', path: refreshWindow }).reply(200, []);
-    const res = await call('log_activity', { type: 'run', date: DATE, duration_s: 1447 });
+    const res = await legacyEndurance('run', 1447);
     expect(res).toMatchObject({ ok: true, deduplicated: false });
   });
 
@@ -320,9 +321,9 @@ describe('MCP log_activity endurance route', () => {
     provider
       .intercept({ method: 'POST', path: `/api/v1/athlete/${ATHLETE}/activities/manual` })
       .reply(status, { error: 'synthetic failure' });
-    const res = await call('log_activity', { type: 'swim', date: DATE, duration_minutes: 40 });
+    const res = await legacyEndurance('swim', 2400);
     expect(res).toMatchObject({ error, status });
-    expect(res.message).toMatch(/Nothing was/);
+    expect('message' in res && res.message).toMatch(/Nothing was/);
     expect(await localCount()).toBe(before);
     const note = await env.DB.prepare("SELECT COUNT(*) AS c FROM notes WHERE body LIKE 'Logged activity:%'").first<{ c: number }>();
     expect(note!.c).toBe(0);
@@ -335,9 +336,9 @@ describe('MCP log_activity endurance route', () => {
     provider
       .intercept({ method: 'POST', path: `/api/v1/athlete/${ATHLETE}/activities/manual` })
       .reply(403, { error: 'insufficient scope' });
-    const res = await call('log_activity', { type: 'walk', date: DATE, duration_minutes: 30 });
+    const res = await legacyEndurance('walk', 1800);
     expect(res).toMatchObject({ error: 'intervals_write_forbidden', status: 403 });
-    expect(res.message).toMatch(/Reconnect intervals.icu/);
+    expect('message' in res && res.message).toMatch(/Reconnect intervals.icu/);
     const creds = await getUserIntervalsCreds(env.DB, userId, env.CREDENTIAL_ENCRYPTION_KEY);
     expect(creds.athlete_id).toBe(ATHLETE);
     expect(creds.api_key).not.toBeNull();
@@ -346,7 +347,7 @@ describe('MCP log_activity endurance route', () => {
   it('fails when the duplicate check cannot reach intervals.icu, without creating anything', async () => {
     await ownerId();
     fetchMock.get(ORIGIN).intercept({ method: 'GET', path: dayLookup(DATE) }).reply(503, {});
-    const res = await call('log_activity', { type: 'run', date: DATE, duration_minutes: 30 });
+    const res = await legacyEndurance('run', 1800);
     expect(res).toMatchObject({ error: 'intervals_unavailable', status: 503 });
   });
 
@@ -381,23 +382,26 @@ describe('MCP log_activity endurance route', () => {
 describe('MCP log_activity local route', () => {
   it('keeps non-endurance types local with the new optional metrics', async () => {
     const res = await call('log_activity', {
-      type: 'Jump Rope', date: DATE, duration_s: 610, avg_hr: 160, calories: 120.4, distance: 1, distance_unit: 'mi',
+      type: 'Custom sport', date: DATE, duration_s: 610, avg_hr: 160, calories: 120.4, distance: 1, distance_unit: 'mi',
     });
     expect(res).toMatchObject({
       ok: true,
       destination: 'local',
       ignored_fields: ['distance', 'distance_unit'],
-      activity: { type: 'jump rope', duration_s: 610, duration_minutes: 10, avg_hr: 160, calories: 120, source: 'mcp' },
+      activity: { type: 'custom sport', duration_s: 610, duration_minutes: 10, avg_hr: 160, calories: 120, source: 'mcp' },
     });
-    expect(res.message).toBe('Logged 10:10 jump rope on 2026-10-27');
+    expect(res.message).toBe('Logged 10:10 custom sport on 2026-10-27');
   });
 
   it('is idempotent on activity_id', async () => {
     const id = crypto.randomUUID();
     const first = await call('log_activity', { type: 'yoga', date: DATE, duration_minutes: 30, activity_id: id });
-    const second = await call('log_activity', { type: 'yoga', date: DATE, duration_minutes: 45, activity_id: id });
-    expect(second.activity).toEqual(first.activity);
-    const rows = await env.DB.prepare('SELECT COUNT(*) AS c FROM activities WHERE id=?1').bind(id).first<{ c: number }>();
+    const second = await call('log_activity', { type: 'yoga', date: DATE, duration_minutes: 30, activity_id: id });
+    expect(second).toMatchObject({ deduplicated: true, activity_id: first.activity_id, duration_s: 1800 });
+    const changed = await call('log_activity', { type: 'yoga', date: DATE, duration_minutes: 45, activity_id: id });
+    expect(changed.error).toBe('activity_conflict');
+    const rows = await env.DB.prepare("SELECT COUNT(*) AS c FROM external_activities WHERE source='manual' AND external_id=?1")
+      .bind(id).first<{ c: number }>();
     expect(rows!.c).toBe(1);
   });
 });
@@ -413,7 +417,7 @@ describe('MCP delete_activity', () => {
   });
 
   it('soft-deletes a local activity', async () => {
-    const logged = await call('log_activity', { type: 'pilates', date: DATE, duration_minutes: 50 });
+    const logged = await call('log_activity', { type: 'pilates', date: DATE });
     const res = await call('delete_activity', { id: logged.activity.id });
     expect(res).toEqual({ ok: true, destination: 'local', id: logged.activity.id });
     const row = await env.DB.prepare('SELECT deleted_at FROM activities WHERE id=?1').bind(logged.activity.id).first<any>();

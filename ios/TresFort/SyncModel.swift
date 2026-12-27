@@ -498,6 +498,25 @@ final class SyncModel: ObservableObject {
         }
     }
 
+    /// Remove only the personal record. A copy sent to intervals.icu belongs there.
+    func deleteManualSport(_ activity: ExternalActivity) async -> String? {
+        guard activity.source == "manual", canInitiateBoundFeatureAction, let jwt = currentJWT else {
+            return "Sign in again to delete this activity."
+        }
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        guard let id = activity.id.addingPercentEncoding(withAllowedCharacters: allowed) else {
+            return "This activity could not be identified."
+        }
+        do {
+            let _: APIClient.EmptyResponse = try await APIClient().delete("api/activities/manual/\(id)", jwt: jwt)
+        } catch {
+            if (error as? APIError)?.httpStatus == 401, isCurrentBearer(jwt) { auth.requireReauthentication() }
+            return "Couldn’t confirm deletion. Refresh Activity to check this entry."
+        }
+        if canInitiateBoundFeatureAction { await loadAfterMutation() }
+        return nil
+    }
+
     /// Rates how hard a workout was, 1 to 10, or clears the rating with nil
     /// (docs/plans/sport-activities P2), then pulls the rescored workout.
     /// Nil when saved, else a message for the member.

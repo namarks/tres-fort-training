@@ -100,7 +100,7 @@ export async function buddyCalendarEvidence(db: D1Database, memberId: string, no
     // suppress false misses. Don't select even their timestamps or names.
     db.prepare(`WITH actuals AS (
       SELECT date, CASE WHEN ${GARMIN_ACTIVITY_SQL} THEN 0
-        WHEN source IN ('recording','intervals','fit') THEN 1
+        WHEN source IN ('recording','intervals','fit','manual') THEN 1
         WHEN source IN ('healthkit','health_connect') AND
              (SELECT share_health_activities FROM users WHERE id=?1)=1 THEN 1
         ELSE 0 END AS shared,

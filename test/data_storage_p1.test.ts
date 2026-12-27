@@ -474,6 +474,7 @@ describe('P1 manual-activity delta cursor', () => {
       },
       'ios',
     );
+    if (!activity) throw new Error('unexpected activity conflict');
     expect(activity.updated_at).toBe(sameMs);
     expect(await softDeleteActivity(env.DB, userId, activity.id)).toBe(true);
 
@@ -521,6 +522,7 @@ describe('P1 manual-activity delta cursor', () => {
       },
       'ios',
     );
+    if (!backdated || !future) throw new Error('unexpected activity conflict');
     expect(backdated.updated_at).toBe(serverInsertAt);
     expect(future.updated_at).toBe(serverInsertAt);
 

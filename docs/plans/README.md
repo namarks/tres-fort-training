@@ -261,9 +261,9 @@ integration or social breadth.
   (migration 0066), are live, and so are P4's Apple Health swim detail and
   P5, Apple Watch's effort score (migration 0072, released 2026-11-09, in
   TestFlight 76 and later; the App Store privacy label already covers them);
-  P3, logging any sport by hand and keeping it in Tres Fort, is next and is
-  the owner's second focus (2026-12-14): today a run typed in by hand needs
-  intervals.icu.
+  P3 is implemented and awaits API and client releases. It keeps hand
+  entries in Tres Fort, including runs without intervals.icu, and lets the
+  member opt into a copy. P4's remaining swim imports and thresholds follow.
 - [WHOOP data in Tres Fort](whoop/plan.md) — **active**; a direct WHOOP
   connection brings WHOOP workouts in once with a heart-rate load and
   WHOOP's strain, and each morning's recovery, HRV, resting heart rate and

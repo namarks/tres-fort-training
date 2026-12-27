@@ -401,6 +401,10 @@ struct PendingActivity: Codable, Identifiable, Equatable {
     let notes: String?
     let logged_at: Int         // epoch ms
 
+    /// New sport writes retain seconds, distance and sharing choices even
+    /// across a relaunch. Nil is the original minutes-only endpoint.
+    var details: ManualSportDetails? = nil
+
     /// Catalog of activity kinds offered in the picker. Lower-case per
     /// backend validation. Order is display order. "lift" is included for
     /// "I lifted somewhere else and want to log it without firing up the

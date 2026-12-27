@@ -1838,6 +1838,82 @@ final class AuthModelTests: XCTestCase {
                 userID: "user-a", defaults: defaults).isEmpty)
     }
 
+    func testLegacyAppCanNeverPostPrivateSportDetails() throws {
+        let store = defaults()
+        let oldKey = ActivityOutboxStore.previousKey(userID: "user-a")
+        let old = Data(#"{"pending":[{"id":"old","date":"2026-09-07","type":"walk","duration_minutes":35,"logged_at":1}]}"#.utf8)
+        XCTAssertTrue(store.set(old, forKey: oldKey))
+        let draft = ManualSportDraft(kind: "run", notes: "Personal notes", time: "45", copyGeneration: 9)
+        let entry = try XCTUnwrap(draft.pending(id: UUID().uuidString, date: "2026-09-08", start: "08:00",
+                                               loggedAt: 2, connectedGeneration: 9))
+        XCTAssertTrue(ActivityOutboxStore.enqueue(entry, userID: "user-a", defaults: store))
+        XCTAssertNil(store.data(forKey: oldKey))
+        let pending = ActivityOutboxStore.load(userID: "user-a", defaults: store).pending
+        XCTAssertEqual(pending.map(\.id), ["old", entry.id])
+        XCTAssertNil(pending[0].details)
+        XCTAssertNil(pending[1].notes)
+        XCTAssertEqual(pending[1].details?.notes, "Personal notes")
+        XCTAssertEqual(pending[1].details?.copy_generation, 9)
+        XCTAssertEqual(pending[1].details?.body(for: entry)["copy_generation"] as? Int, 9)
+        XCTAssertEqual(pending[1].details?.body(for: entry)["notes"] as? String, "Personal notes")
+    }
+
+    func testManualSportValidationRejectsOnlyOneQueuedActivity() async throws {
+        let defaults = defaults()
+        defaults.set("user-a", forKey: AuthModel.userIDKey)
+        let auth = AuthModel(api: AuthAPIStub(), tokenStore: MemoryTokenStore(sessionToken(for: "user-a")), defaults: defaults)
+        let entry = try XCTUnwrap(ManualSportDraft(kind: "soccer", time: "32", effort: 3)
+            .pending(id: UUID().uuidString, date: "2026-09-08", start: "07:30", loggedAt: 1, connectedGeneration: nil))
+        let earlier = PendingActivity(id: "earlier", date: "2026-09-07", type: "walk", title: nil,
+                                      duration_minutes: 12, notes: nil, logged_at: 1)
+        XCTAssertTrue(ActivityOutboxStore.enqueue(earlier, userID: "user-a", defaults: defaults))
+        let group = GroupModel(auth: auth, defaults: defaults, sportLogger: { sent, _ in
+            XCTAssertEqual(entry, sent)
+            XCTAssertEqual(ActivityOutboxStore.load(userID: "user-a", defaults: defaults).pending, [earlier, entry])
+            throw APIError.http(400, "")
+        })
+        let result = await group.logSport(entry)
+        guard case .rejected = result else { return XCTFail("A rejection must keep the form open") }
+        XCTAssertEqual(group.outbox.pending, [earlier])
+    }
+
+    func testManualSportOfflineRelaunchKeepsOriginalUUIDAndAcknowledgesUncertainCopy() async throws {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let defaults = defaults()
+        defaults.set("user-a", forKey: AuthModel.userIDKey)
+        let token = jwt(expiration: now.addingTimeInterval(3600))
+        let auth = AuthModel(api: AuthAPIStub(), tokenStore: MemoryTokenStore(token),
+                             defaults: defaults, now: { now })
+        let entry = try XCTUnwrap(ManualSportDraft(kind: "run", time: "25:00", distance: "3.1",
+                                                   unit: .mi, effort: 7, copyGeneration: 7)
+            .pending(id: UUID().uuidString, date: "2026-09-08", start: "07:30", loggedAt: 1, connectedGeneration: 7))
+        var calls = 0
+        let offline = GroupModel(auth: auth, defaults: defaults, sportLogger: { sent, _ in
+            XCTAssertEqual(entry, sent)
+            calls += 1
+            throw URLError(.timedOut)
+        })
+        let result = await offline.logSport(entry)
+        XCTAssertEqual(result, .pending)
+        XCTAssertEqual(offline.outbox.pending, [entry])
+        let reloaded = GroupModel(auth: auth, defaults: defaults, sportLogger: { sent, _ in
+            XCTAssertEqual(entry, sent)
+            calls += 1
+            if calls == 2 { throw APIError.http(429, "") }
+            return ManualSportReceipt(ok: true, activity_id: "manual:user-a:\(entry.id)", intervals_copy: "unconfirmed")
+        })
+        var refreshed = 0
+        reloaded.onActivityPersisted = { refreshed += 1 }
+        await reloaded.drainOutbox()
+        XCTAssertEqual(reloaded.outbox.pending, [entry])
+        await reloaded.drainOutbox()
+        XCTAssertTrue(reloaded.outbox.isEmpty)
+        XCTAssertTrue(reloaded.replayNotice?.contains("Saved in Très Fort") == true)
+        await reloaded.drainOutbox()
+        XCTAssertEqual(calls, 3)
+        XCTAssertEqual(refreshed, 1)
+    }
+
     func testInFlightActivityFailureQueuesAfterSameAccountSessionRenewal() async {
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         let defaults = defaults()

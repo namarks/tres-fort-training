@@ -1,5 +1,5 @@
 // POST /api/activities/endurance: a run, ride, swim or walk entered by hand in
-// the app goes to intervals.icu like the coach's log_activity, never the local
+// an older app goes to intervals.icu directly, never the local
 // activities log. Retries are idempotent on the client id, and provider
 // failures are errors with nothing saved. No real network: fetchMock.
 import { env, applyD1Migrations, fetchMock, SELF } from 'cloudflare:test';

@@ -57,7 +57,8 @@ export function normalizeActivityType(type: string): string {
 
 /** The endurance family for a free-form type, or null for a local-only type. */
 export function enduranceAlias(type: string): Alias | null {
-  return ALIASES[normalizeActivityType(type)] ?? null;
+  const key = normalizeActivityType(type);
+  return Object.hasOwn(ALIASES, key) ? ALIASES[key]! : null;
 }
 
 export interface IntervalsTypeMapping {

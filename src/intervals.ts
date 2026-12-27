@@ -468,9 +468,8 @@ export function isOwnExportMarker(raw: { external_id?: unknown }): boolean {
 
 // ---- WRITE path: manual completed activities ---------------------------
 //
-// log_activity routes endurance sessions here instead of the local
-// activities table so they count toward intervals.icu training load. The
-// created activity returns through the normal completed-activity sync.
+// Legacy endurance writes and optional manual copies use this endpoint.
+// Copies have their own marker so the normal sync does not count them twice.
 // Same discipline as the readers: injectable fetcher, dormant when
 // unconfigured, discriminated result, never throws.
 

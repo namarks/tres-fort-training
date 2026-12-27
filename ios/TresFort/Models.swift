@@ -871,6 +871,8 @@ struct ExternalActivity: Codable, Identifiable, Equatable {
     var run_parts: String? = nil
     /// "whole" when the member chose to lead with the whole run's pace.
     var pace_basis: String? = nil
+    /// Personal notes on an activity entered by hand. Never a feed field.
+    var manual_notes: String? = nil
 
     /// A tombstoned activity must never be shown.
     var isDeleted: Bool { deleted_at != nil }

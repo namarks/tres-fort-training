@@ -1,5 +1,5 @@
 // Endurance activity writes to intervals.icu. Public callers use the db.ts
-// facade. log_activity routes run/ride/swim/walk sessions here so they carry
+// facade. The legacy endurance endpoint sends run/ride/swim/walk sessions here so they carry
 // distance, pace, HR and calories and count toward intervals.icu training
 // load. Nothing is written to the local activities table: the created
 // activity returns through the normal completed-activity sync, which this
@@ -22,6 +22,8 @@ import type { ActivitySyncDeps, SyncResult } from './intervalsSync';
  *  external_id carrying it is ever deleted, so a watch import whose own
  *  external_id happens to be passed to delete_activity is never touched. */
 export const TRES_FORT_ACTIVITY_PREFIX = 'tresfort:activity:';
+// The extra segment distinguishes new copies from older provider-only entries.
+export const MANUAL_COPY_PREFIX = TRES_FORT_ACTIVITY_PREFIX + 'manual:';
 
 /** Provider external_id for a Tres Fort activity UUID (idempotent). */
 export function tresFortExternalId(id: string): string {
@@ -150,7 +152,7 @@ export type RecordedRunCopyDeleteResult =
 
 interface IntervalsActivityWriteDependencies {
   resolveIntervalsCredential(db: D1Database, env: Env, userId: string): Promise<
-    { apiKey: string | null; accessToken: string | null; athleteId: string } | null
+    { apiKey: string | null; accessToken: string | null; athleteId: string; generation: number } | null
   >;
   syncExternalActivities(db: D1Database, env: Env, deps?: ActivitySyncDeps): Promise<SyncResult>;
 }
@@ -252,6 +254,37 @@ export function createIntervalsActivityWriteService({
     }
   }
 
+  function manualBody(input: EnduranceActivityInput, externalId: string) {
+    return {
+      name: input.name,
+      type: input.mapping.type,
+      start_date_local: `${input.date}T${input.start_time}:00`,
+      moving_time: input.duration_s,
+      elapsed_time: input.duration_s,
+      ...(input.distance_m !== null ? { distance: input.distance_m } : {}),
+      ...(input.avg_hr !== null ? { average_heartrate: input.avg_hr } : {}),
+      ...(input.calories !== null ? { calories: input.calories } : {}),
+      trainer: input.mapping.trainer,
+      ...(input.notes ? { description: input.notes } : {}),
+      external_id: externalId,
+    };
+  }
+
+  // The caller has already claimed a unique, durable manual row. Do not
+  // match by duration here. Two separate workouts can last the same time.
+  async function copyManualActivity(
+    db: D1Database, env: Env, userId: string, input: EnduranceActivityInput, generation: number | null,
+  ) {
+    const cred = await resolveIntervalsCredential(db, env, userId);
+    // The app can queue a copy offline. Bind it to the connection the member
+    // selected, even if another athlete has since connected on this account.
+    if (!cred || (generation !== null && generation !== cred.generation)) return 'not_connected' as const;
+    const externalId = MANUAL_COPY_PREFIX + input.activity_id;
+    const result = await createManualActivity(cred.apiKey, cred.athleteId,
+      manualBody(input, externalId), { accessToken: cred.accessToken });
+    return result.ok && result.value.external_id === externalId ? 'copied' as const : 'unconfirmed' as const;
+  }
+
   /**
    * Create one completed endurance activity on intervals.icu, unless the
    * same session is already there. Any provider failure is returned as an
@@ -288,24 +321,8 @@ export function createIntervalsActivityWriteService({
       };
     }
 
-    const created = await createManualActivity(
-      cred.apiKey,
-      cred.athleteId,
-      {
-        name: input.name,
-        type: input.mapping.type,
-        start_date_local: `${input.date}T${input.start_time}:00`,
-        moving_time: input.duration_s,
-        elapsed_time: input.duration_s,
-        ...(input.distance_m !== null ? { distance: input.distance_m } : {}),
-        ...(input.avg_hr !== null ? { average_heartrate: input.avg_hr } : {}),
-        ...(input.calories !== null ? { calories: input.calories } : {}),
-        trainer: input.mapping.trainer,
-        ...(input.notes ? { description: input.notes } : {}),
-        external_id: tresFortExternalId(input.activity_id),
-      },
-      request,
-    );
+    const created = await createManualActivity(cred.apiKey, cred.athleteId,
+      manualBody(input, tresFortExternalId(input.activity_id)), request);
     if (!created.ok) return providerError(created, 'create the activity');
     return {
       ok: true,
@@ -486,5 +503,5 @@ export function createIntervalsActivityWriteService({
     };
   }
 
-  return { logEnduranceActivity, deleteIntervalsActivityByExternalId, uploadRecordedRun, deleteRecordedRunUpload };
+  return { logEnduranceActivity, copyManualActivity, deleteIntervalsActivityByExternalId, uploadRecordedRun, deleteRecordedRunUpload };
 }
