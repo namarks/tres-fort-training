@@ -20,7 +20,7 @@ import {
 } from './model';
 import {
   activityCardStats, activitySeconds, buildHistory, byMonth, byWeek, CATEGORY_LABELS, dayTitle,
-  findRecords, formatActivityDistance, formatDuration, formatPace, kindLabel, loggedFacts, loggedLabel,
+  exerciseNames, historyRecords, formatActivityDistance, formatDuration, formatPace, kindLabel, loggedFacts, loggedLabel,
   mayHaveRoute, mondayOf, presentCategories, sessionSets, summarize, totalsOf, totalsText, weekRange,
   type Badge, type CardStat, type Category, type Entry,
 } from './activity';
@@ -46,11 +46,7 @@ export function ActivityPage({ state, catalog, initialKey = null, ...feedbackAct
   const current = months[index];
   const visible = current?.entries.filter(e => !category || e.category === category) ?? [];
   const names = useMemo(() => exerciseNames(state, catalog), [state, catalog]);
-  const records = useMemo(() => {
-    const modality = new Map((catalog ?? []).map(e => [e.id, e.modality]));
-    return findRecords(entries, state.sets, new Map(state.sessions.map(s => [s.id, s.date])),
-      id => modality.get(id) !== 'timed', id => names.get(id) ?? 'Exercise');
-  }, [entries, state.sets, state.sessions, catalog, names]);
+  const records = useMemo(() => historyRecords(entries, state, catalog, names), [entries, state, catalog, names]);
   const { streak } = useMemo(() => summarize(entries, today), [entries, today]);
   const routeCache = useMemo<RouteCache>(() => new Map(), [feedbackActions.accountId]);
   const list = useRef<HTMLElement>(null);
@@ -292,13 +288,6 @@ function RecordView({ selected, siblings, ...props }: {
 }
 
 /** Exercise names from the catalog, else from the plan's own slots. */
-function exerciseNames(state: StateResponse, catalog: CatalogExercise[] | null): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const w of state.plan?.workouts ?? []) for (const s of w.exercises) names.set(s.exercise_id, s.exercise_name);
-  for (const e of catalog ?? []) names.set(e.id, e.name);
-  return names;
-}
-
 const MAX_BADGES = 1;
 
 /** Records the session set when it happened. */

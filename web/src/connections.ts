@@ -68,7 +68,7 @@ export function whoopLine(status: WhoopStatus | undefined | null, now = Date.now
   if (status.connected) {
     return { state: 'connected', text: status.last_synced_at ? `Connected · last synced ${whenText(status.last_synced_at, now)}` : 'Connected · Sync pending' };
   }
-  return { state: 'disconnected', text: 'Workouts and strain from your WHOOP. Recovery and sleep show in the iPhone app.' };
+  return { state: 'disconnected', text: 'Workouts and strain from your WHOOP. Recovery and sleep show in Progress and the iPhone app.' };
 }
 
 /** What the provider sent the browser back with, from the page's URL fragment. */

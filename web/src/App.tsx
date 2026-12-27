@@ -173,6 +173,9 @@ export function viewFromHash(hash: string): View {
   if (hash === '#analysis') return { kind: 'analysis', page: 'overview', section: null };
   if (hash === '#analysis/load') return { kind: 'analysis', page: 'load', section: null };
   if (hash === '#analysis/strength') return { kind: 'analysis', page: 'strength', section: null };
+  for (const page of ['running', 'rides', 'records', 'recovery'] as const) {
+    if (hash === `#analysis/${page}`) return { kind: 'analysis', page, section: null };
+  }
   if (hash === '#analysis/event') return { kind: 'analysis', page: 'event', section: null };
   const method = /^#analysis\/methodology(?:\/([^/]+))?$/.exec(hash);
   if (method) return { kind: 'analysis', page: 'methodology', section: isMethodSection(method[1] ?? null) ? method[1] as MethodSection : null };
@@ -196,9 +199,7 @@ export function hashFor(view: View): string {
   if (view.kind === 'routes') return view.activityId ? `#routes/new/${encodeURIComponent(view.activityId)}` : view.courseId ? `#routes/${encodeURIComponent(view.courseId)}` : '#routes';
   if (view.kind === 'analysis') {
     if (view.page === 'overview') return '#analysis';
-    if (view.page === 'load') return '#analysis/load';
-    if (view.page === 'strength') return '#analysis/strength';
-    if (view.page === 'event') return '#analysis/event';
+    if (view.page !== 'methodology') return `#analysis/${view.page}`;
     return view.section ? `#analysis/methodology/${view.section}` : '#analysis/methodology';
   }
   if (view.kind === 'activity') return view.entryKey ? `#activity/${encodeURIComponent(view.entryKey)}` : '#activity';
@@ -439,7 +440,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
   // The exercise list names exercises for editing, for adding a lift to a
   // day, in Activity records and in Progress highlights.
   useEffect(() => {
-    if ((view.kind === 'analysis' && view.page !== 'strength' && view.page !== 'overview') || view.kind === 'buddies' || view.kind === 'diagnostics' || view.kind === 'members' || view.kind === 'settings' || catalog) return;
+    if ((view.kind === 'analysis' && view.page !== 'strength' && view.page !== 'overview' && view.page !== 'records') || view.kind === 'buddies' || view.kind === 'diagnostics' || view.kind === 'members' || view.kind === 'settings' || catalog) return;
     setCatalog({ kind: 'loading' });
     fetchExercises()
       .then((exercises) => setCatalog({ kind: 'ready', exercises }))
@@ -562,7 +563,7 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
         <ActivityPage state={state} catalog={catalog?.kind === 'ready' ? catalog.exercises : null} initialKey={view.entryKey}
           accountId={me.id} reload={reload} onSignedOut={onSignedOut} onFeedbackSaved={onFeedbackSaved} />
       ) : view.kind === 'analysis' ? (
-        <AnalysisPage state={state} page={view.page} section={view.section} write={write} busy={busy}
+        <AnalysisPage accountId={me.id} onSignedOut={onSignedOut} state={state} page={view.page} section={view.section} write={write} busy={busy}
           catalog={catalog ?? { kind: 'loading' }} retryCatalog={() => setCatalog(null)} />
       ) : (
         <><PlanTabs current="schedule" /><PlanPage key={`${me.id}:${state.plan?.id ?? 'none'}`} state={state} write={write} busy={busy} accountId={me.id}

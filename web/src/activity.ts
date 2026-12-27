@@ -12,6 +12,7 @@ import { sportLabel } from '../../src/sports';
 import { effortPace, isWalkedRun, runPaces, type Effort } from './runParts';
 import { WEEKDAYS, type ActivityRow, type SetLogRow } from '../../src/types';
 import { sameLoad } from '../../src/workoutSummary';
+import type { CatalogExercise } from './editing';
 import type { StateActivity, StateResponse } from './api';
 import {
   activityLoad,
@@ -92,7 +93,7 @@ export interface Entry {
 }
 
 /** What an entry's pace is judged by. */
-const paceEffort = (e: Entry): Effort => e.fastestEffort ?? { seconds: e.seconds, meters: e.meters ?? 0 };
+export const paceEffort = (e: Entry): Effort => e.fastestEffort ?? { seconds: e.seconds, meters: e.meters ?? 0 };
 
 /** A workout record longer than this was most likely left open. */
 export const LONGEST_WORKOUT_SECONDS = 4 * 3600;
@@ -789,9 +790,25 @@ export function byWeek(entries: Entry[]): WeekGroup[] {
 
 // ---- records ---------------------------------------------------------------
 
+export function exerciseNames(state: StateResponse, catalog: CatalogExercise[] | null): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const w of state.plan?.workouts ?? []) for (const s of w.exercises) names.set(s.exercise_id, s.exercise_name);
+  for (const e of catalog ?? []) names.set(e.id, e.name);
+  return names;
+}
+
+/** Activity badges and Progress share the same history, including earlier dates outside the range. */
+export function historyRecords(entries: Entry[], state: StateResponse, catalog: CatalogExercise[] | null,
+                               names = exerciseNames(state, catalog)) {
+  const modality = new Map((catalog ?? []).map(e => [e.id, e.modality]));
+  return findRecords(entries, state.sets, new Map(state.sessions.map(s => [s.id, s.date])),
+    id => modality.get(id) !== 'timed', id => names.get(id) ?? 'Exercise');
+}
+
 /** A record an entry set when it happened: all-time, or the best in a while. */
 export interface Badge {
   label: string;
+  metric: 'distance' | 'pace' | 'lift';
   /** `all`: better than everything before it; `recent`: the best in RECENT_RECORD_DAYS. */
   tier: 'all' | 'recent';
 }
@@ -825,27 +842,27 @@ export function findRecords(
     return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   });
 
-  const best = (kind: string, value: (e: Entry) => number | null, all: string, recent: string) => {
+  const best = (kind: string, metric: Badge['metric'], value: (e: Entry) => number | null, all: string, recent: string) => {
     const seen: { date: string; value: number }[] = [];
     for (const e of ascending) {
       if (e.kind !== 'activity' || e.activityKind !== kind) continue;
       const v = value(e);
       if (v === null) continue;
       if (seen.length > 0 && seen.every((s) => v > s.value)) {
-        add(e.key, { label: all, tier: 'all' });
+        add(e.key, { label: all, tier: 'all', metric });
       } else {
         const since = addDays(e.date, -RECENT_RECORD_DAYS);
         const window = seen.filter((s) => s.date >= since);
-        if (window.length >= RECENT_RECORD_MIN_EARLIER && window.every((s) => v > s.value)) add(e.key, { label: recent, tier: 'recent' });
+        if (window.length >= RECENT_RECORD_MIN_EARLIER && window.every((s) => v > s.value)) add(e.key, { label: recent, tier: 'recent', metric });
       }
       seen.push({ date: e.date, value: v });
     }
   };
   for (const [kind, noun] of Object.entries(DISTANCE_NOUNS)) {
-    best(kind, (e) => e.meters, `Longest ${noun} yet`, `Longest ${noun} in ${RECENT_RECORD_DAYS} days`);
+    best(kind, 'distance', (e) => e.meters, `Longest ${noun} yet`, `Longest ${noun} in ${RECENT_RECORD_DAYS} days`);
   }
   // Pace as speed, so "more is better" holds; shorter runs can't win.
-  best('run', (e) => {
+  best('run', 'pace', (e) => {
     const { meters, seconds } = paceEffort(e);
     return meters >= SHORTEST_PACE_RUN_METERS && seconds > 0 ? meters / seconds : null;
   },
@@ -887,7 +904,7 @@ export function findRecords(
     const key = `workout:${sessionId}`;
     if (!workoutKeys.has(key)) continue;
     for (const [exerciseId, row] of exercises) {
-      add(key, { label: `PR · ${exerciseName(exerciseId)} ${trim(row.weight)} ${row.weight_unit ?? 'lb'} × ${row.reps}`, tier: 'all' });
+      add(key, { metric: 'lift', label: `PR · ${exerciseName(exerciseId)} ${trim(row.weight)} ${row.weight_unit ?? 'lb'} × ${row.reps}`, tier: 'all' });
     }
   }
   return out;
