@@ -79,6 +79,16 @@ final class ActivityHistoryTests: XCTestCase {
         XCTAssertEqual(soccer.details, ["1h 30m", "Other"])
     }
 
+    func testHandEnteredRunHasExactTimeAndOpensItsOwnRecord() {
+        let run = activity("manual:test", "2026-11-01", source: "manual", seconds: 1504, meters: 5000)
+        let result = history(activities: [run])
+        XCTAssertEqual(result.entries.count, 1)
+        XCTAssertEqual(result.entries.first?.category, .runs)
+        XCTAssertEqual(result.entries.first?.focus, .activity(run.id))
+        XCTAssertTrue(result.entries.first?.details.contains("25:04") == true)
+        XCTAssertTrue(result.entries.first?.details.contains("Logged by hand") == true)
+    }
+
     func testEntriesOnOneDateEachOpenThemselves() {
         // A workout and a run on one date: tapping the run must open the run,
         // not the workout listed above it.

@@ -413,16 +413,15 @@ release procedure (historical maintainer record).
 Streamable HTTP, single `application/json` responses (no server-initiated
 streams). Natural-language exercise arguments are run through an alias
 resolver (`resolveExercise`) before hitting the catalog.
-`log_activity` routes endurance types (run, ride, swim, walk and aliases such
-as treadmill or spin; `src/enduranceActivity.ts`) to a manual activity on the
-member's intervals.icu account (`src/services/intervalsActivityWrite.ts`),
-never the local `activities` table, and refreshes the activity sync. Provider
-failure is an error, never a local fallback, and a write 401/403 never
-disconnects the read credential. The app's `POST /api/activities/endurance`
-uses the same write for a run, ride, swim or walk typed in by hand, with
-distance and time. Other types stay local (migration `0057`
-adds `duration_s`, `avg_hr`, `calories`). `delete_activity` deletes only
-intervals.icu activities whose `external_id` Tres Fort set. Current tools:
+For a timed sport, MCP `log_activity` and REST `POST /api/activities/manual`
+save the workout in Très Fort first. The account and client UUID identify one
+immutable receipt. Only an explicit `copy_to_intervals: true` requests an
+extra copy for a run, ride, swim or walk. Report copy status separately from
+local success. Never re-send on a duplicate request, expose private notes
+in a feed, or count the synced copy twice. `delete_activity` soft-deletes a
+manual record locally. Keep provider-only REST `POST /api/activities/endurance`,
+the legacy basic activity log and deletion of eligible older provider records
+working for existing clients. See `docs/DESIGN.md`. Current tools:
 `get_coach_brief`, `get_current_plan`, `get_plan_history`, `compare_plan_versions`, `restore_plan`,
 `get_today_workout`, `get_current_session`,
 `get_session_log`, `get_history`, `get_volume_trend`, `list_exercises`,

@@ -1,6 +1,7 @@
 import { openCredential, sealCredential } from '../credentials';
 // Internal provider reconciliation. Public callers use the db.ts facade.
 import { deviceNameSQL, withActivityAttribution } from '../dataAttribution';
+import { MANUAL_COPY_PREFIX } from './intervalsActivityWrite';
 import { thresholdSettingsSQL } from './athleteThresholds';
 
 import { addDays } from '../calendarProjection';
@@ -472,7 +473,7 @@ export function createIntervalsSyncService({
     db: D1Database,
     env: Env,
     userId: string,
-  ): Promise<{ apiKey: string | null; accessToken: string | null; athleteId: string } | null> {
+  ): Promise<{ apiKey: string | null; accessToken: string | null; athleteId: string; generation: number } | null> {
     let creds = await getUserIntervalsCreds(db, userId);
     if (await canUseOwnerIntervalsEnvFallback(db, userId, env.OWNER_APPLE_SUB, creds)) {
       await seedOwnerIntervalsCredsFromEnv(
@@ -486,7 +487,8 @@ export function createIntervalsSyncService({
     }
     if (!creds.athlete_id || (!creds.api_key && !creds.access_token)) return null;
     return { apiKey: await openCredential(creds.api_key, env.CREDENTIAL_ENCRYPTION_KEY, userId, 'intervals-api-key'),
-      accessToken: await openCredential(creds.access_token, env.CREDENTIAL_ENCRYPTION_KEY, userId, 'intervals-access-token'), athleteId: creds.athlete_id };
+      accessToken: await openCredential(creds.access_token, env.CREDENTIAL_ENCRYPTION_KEY, userId, 'intervals-access-token'),
+      athleteId: creds.athlete_id, generation: creds.credential_generation };
   }
 
   // ── intervals.icu auth-failure recovery ──────────────────────────────────
@@ -1416,7 +1418,28 @@ export function createIntervalsSyncService({
     const seen = new Set<string>();
     const stmts: D1PreparedStatement[] = [];
 
+    // Hide only exact copies of this member's manual logs. The receipt
+    // survives deletion, so a copy cannot bring a deleted log back. Older
+    // provider-only entries (tresfort:activity:<uuid>) still import normally.
+    const candidates = new Map<string, string>();
     for (const a of fetched.activities) {
+      if (!a.raw.includes(MANUAL_COPY_PREFIX)) continue;
+      const marker = JSON.parse(a.raw).external_id;
+      if (typeof marker === 'string' && marker.startsWith(MANUAL_COPY_PREFIX)) {
+        candidates.set(a.external_id, `manual:${userId}:${marker.slice(MANUAL_COPY_PREFIX.length)}`);
+      }
+    }
+    const copies = new Set<string>();
+    if (candidates.size) {
+      const rows = await db.prepare(`SELECT id FROM external_activities
+        WHERE user_id=?1 AND source='manual'
+          AND id IN (SELECT value FROM json_each(?2))
+          AND json_extract(raw,'$.request.copy_to_intervals')=1`)
+        .bind(userId, JSON.stringify([...candidates.values()])).all<{ id: string }>();
+      for (const row of rows.results) copies.add(row.id);
+    }
+    for (const a of fetched.activities) {
+      if (copies.has(candidates.get(a.external_id) ?? '')) continue;
       // Per-user PK — see note in syncExternalEvents and migration 0019.
       const id = `intervals:activity:${userId}:${a.external_id}`;
       seen.add(id);

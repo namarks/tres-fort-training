@@ -87,7 +87,7 @@ final class IntervalsConnectionJourneyTests: XCTestCase {
         add(attachment)
     }
 
-    /// No coach needed: a run typed in on Today goes to intervals.icu with its
+    /// No coach needed: a run typed in on Today stays in Très Fort with its
     /// distance and time, then shows in Activity: under Recent, in All
     /// history and under Endurance.
     func testLogARunWithDistanceAndTimeFromToday() {

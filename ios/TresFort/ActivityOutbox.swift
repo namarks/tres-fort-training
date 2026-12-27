@@ -47,7 +47,13 @@ struct ActivityOutbox: Codable {
 enum ActivityOutboxStore {
     static let legacyKey = "com.nmarkspdx.liftcoach.activity-outbox.v1"
 
+    /// A previous app decodes unknown fields permissively. Keep detailed
+    /// writes off its queue so it can never replay them as public notes.
     static func scopedKey(userID: String) -> String {
+        "com.nmarkspdx.liftcoach.activity-outbox.v3.\(userID)"
+    }
+
+    static func previousKey(userID: String) -> String {
         "com.nmarkspdx.liftcoach.activity-outbox.v2.\(userID)"
     }
 
@@ -116,6 +122,7 @@ enum ActivityOutboxStore {
         guard let userID else { return false }
         var current = load(userID: userID, defaults: defaults)
         guard !defaults.hasFailure(forKey: scopedKey(userID: userID)),
+              !defaults.hasFailure(forKey: previousKey(userID: userID)),
               !defaults.hasFailure(forKey: legacyKey) else { return false }
         mutation(&current)
         if current.isEmpty {
@@ -133,11 +140,16 @@ enum ActivityOutboxStore {
         userID: String,
         defaults: LocalPersistence = .standard
     ) {
-        guard AccountLocalState.claimLegacyState(userID: userID, defaults: defaults),
-              let legacyData = defaults.data(forKey: legacyKey) else { return }
+        migrate(previousKey(userID: userID), userID: userID, defaults: defaults)
+        guard AccountLocalState.claimLegacyState(userID: userID, defaults: defaults) else { return }
+        migrate(legacyKey, userID: userID, defaults: defaults)
+    }
+
+    private static func migrate(_ source: String, userID: String, defaults: LocalPersistence) {
+        guard let legacyData = defaults.data(forKey: source) else { return }
         let key = scopedKey(userID: userID)
         guard let legacy = try? JSONDecoder().decode(ActivityOutbox.self, from: legacyData) else {
-            defaults.recordInvalidData(legacyData, forKey: legacyKey)
+            defaults.recordInvalidData(legacyData, forKey: source)
             return
         }
         if let scopedData = defaults.data(forKey: key) {
@@ -151,12 +163,13 @@ enum ActivityOutboxStore {
             guard defaults.set(legacyData, forKey: key) else { return }
         }
         // Move, don't copy, so no later Apple account can inherit this queue.
-        defaults.removeObject(forKey: legacyKey)
+        defaults.removeObject(forKey: source)
     }
 
     @discardableResult
     static func clear(userID: String, defaults: LocalPersistence = .standard) -> Bool {
-        let scopedCleared = defaults.removeObject(forKey: scopedKey(userID: userID))
+        let previousCleared = defaults.removeObject(forKey: previousKey(userID: userID))
+        let scopedCleared = defaults.removeObject(forKey: scopedKey(userID: userID)) && previousCleared
         // Defensive for an upgraded install that has not loaded/migrated the
         // legacy queue yet. Account deletion must not leave it for a future
         // Apple account to claim.

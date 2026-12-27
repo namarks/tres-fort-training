@@ -98,6 +98,9 @@ import {
   listGroupsForUser,
   listOAuthGrants,
   logActivity,
+  logManualActivity,
+  memberActivity,
+  deleteManualActivity,
   logSet,
   nextWorkoutOrderIndex,
   nextExerciseOrderIndex,
@@ -1763,6 +1766,7 @@ apiRoutes.post('/activities', async (c) => {
     },
     c.get('appClient'),
   );
+  if (!row) return c.json({ error: 'activity_conflict' }, 409);
   return c.json(row, 201);
 });
 
@@ -2185,7 +2189,7 @@ apiRoutes.put('/activities/:id/effort', async (c) => {
   }
   const activity = await setActivityEffort(c.env.DB, c.get('userId'), c.req.param('id'), effort as number | null);
   if (!activity) return c.json({ error: 'not_found' }, 404);
-  return c.json({ activity });
+  return c.json({ activity: memberActivity(activity) });
 });
 
 // PUT /api/activities/:id/pace — which pace one of the member's runs leads
@@ -2201,7 +2205,7 @@ apiRoutes.put('/activities/:id/pace', async (c) => {
   if (basis !== null && basis !== 'whole') return c.json({ error: 'invalid_fields', fields: ['basis'] }, 400);
   const activity = await setActivityPaceBasis(c.env.DB, c.get('userId'), c.req.param('id'), basis);
   if (!activity) return c.json({ error: 'not_found' }, 404);
-  return c.json({ activity });
+  return c.json({ activity: memberActivity(activity) });
 });
 
 // PUT /api/activities/healthkit/:id/route — the GPS route Apple Health saved
@@ -2258,8 +2262,22 @@ apiRoutes.delete('/activities/recordings/:id', async (c) => {
   });
 });
 
-// POST /api/activities/endurance — a run, ride, swim or walk entered by hand
-// in the app. Like the coach's log_activity, it is created on the member's
+// Durable log first, and only an explicitly requested copy goes to intervals.icu.
+apiRoutes.post('/activities/manual', async c => {
+  const parsed = await readMutationBody(c);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const result = await logManualActivity(c.env.DB, c.env, c.get('userId'), parsed.body, c.get('appClient'));
+  if ('error' in result) return c.json(result, result.error === 'activity_conflict' ? 409 : 400);
+  return c.json(result, 201);
+});
+
+apiRoutes.delete('/activities/manual/:id', async c => {
+  const removed = await deleteManualActivity(c.env.DB, c.get('userId'), c.req.param('id'), c.get('appClient'));
+  return removed ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404);
+});
+
+// Legacy POST /api/activities/endurance — a run, ride, swim or walk entered
+// in an older app. This endpoint still creates it on the member's
 // intervals.icu account as a manual activity, never in the local activities
 // log, and comes back through the activity sync. A provider failure is an
 // error with nothing saved. `id` (client UUID) is the idempotency key: a

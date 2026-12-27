@@ -989,6 +989,33 @@ private struct UIFixtureServer {
                 response = row
             }
             status = 201
+        case ("POST", "/api/activities/manual"):
+            guard let id = body["id"] as? String, UUID(uuidString: id) != nil,
+                  let date = body["date"] as? String, let sport = body["sport"] as? String,
+                  let duration = body["duration_s"] as? Int, let copy = body["copy_to_intervals"] as? Bool,
+                  !copy || intervalsConnected else { throw URLError(.badServerResponse) }
+            let key = "manual:\(syntheticUserID):\(id.lowercased())"
+            let known = importedActivities.contains { $0["id"] as? String == key }
+            if !known {
+                var row: [String: Any] = ["id": key, "source": "manual", "external_id": id,
+                    "date": date, "kind": sport, "sport": sport, "name": body["title"] ?? sport.capitalized,
+                    "moving_time_sec": duration, "synced_at": revision, "attribution_version": 1]
+                row["manual_notes"] = body["notes"]
+                row["distance_m"] = body["distance_m"]
+                if let pool = body["pool_length_m"] as? Double, let lengths = body["lengths"] as? Int {
+                    row["distance_m"] = pool * Double(lengths)
+                }
+                row["average_hr"] = body["avg_hr"]
+                row["effort"] = body["effort"]
+                importedActivities.append(row)
+            }
+            status = known ? 200 : 201
+            response = ["ok": true, "activity_id": key, "deduplicated": known,
+                        "intervals_copy": copy ? "copied" : "not_requested"]
+        case ("DELETE", let path) where path.hasPrefix("/api/activities/manual/"):
+            let key = String(path.dropFirst("/api/activities/manual/".count))
+            importedActivities.removeAll { $0["id"] as? String == key && $0["source"] as? String == "manual" }
+            response = ["ok": true]
         case ("POST", "/api/activities/endurance") where scenario.isIntervals && intervalsConnected:
             // Like the Worker: the run lands on intervals.icu and comes back
             // through the activity sync; a retry with the same id is a no-op.

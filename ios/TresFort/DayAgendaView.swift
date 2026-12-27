@@ -845,6 +845,10 @@ struct DayAgendaView: View {
             }
 
             SourceAttributionLabel(text: a.source_attribution)
+            if a.source == "manual" {
+                Text("Logged by hand").font(.subheadline).foregroundStyle(Theme.muted)
+                if let notes = a.manual_notes { Text(notes).font(.body).foregroundStyle(Theme.text) }
+            }
             // A partly walked run leads with the pace of what was run (P9);
             // the whole workout sits right under it.
             let paces = a.paceSummary
@@ -896,7 +900,7 @@ struct DayAgendaView: View {
             }
             let reportable = ReportableActivity(a)
             let shareable = ShareCard.canShare(a)
-            if reportable != nil || recordedRunID != nil || shareable {
+            if reportable != nil || recordedRunID != nil || shareable || a.source == "manual" {
                 HStack {
                     if let reportable {
                         Button {
@@ -914,6 +918,9 @@ struct DayAgendaView: View {
                     // A story card of this activity (share-cards P0).
                     if shareable {
                         ShareActivityButton(source: ShareCardSource(activity: a, routeSegments: routeSegments))
+                    }
+                    if a.source == "manual" {
+                        ManualSportDeleteButton { await sync.deleteManualSport(a) }
                     }
                     // Delete sits behind "…" so a stray tap can't reach it.
                     if let recordedRunID {
@@ -943,7 +950,9 @@ struct DayAgendaView: View {
         var out: [(label: String, value: String)] = []
         let unit = RunDistanceUnit.preferred()
         if paces?.running == nil {
-            if let v = a.durationLabel { out.append((label: "Duration", value: v)) }
+            if a.source == "manual", let seconds = a.moving_time_sec, seconds % 60 != 0 {
+                out.append((label: "Duration", value: EnduranceEntry.clock(seconds)))
+            } else if let v = a.durationLabel { out.append((label: "Duration", value: v)) }
             if let m = a.distance_m, let v = EnduranceProgress.distance(m, kind: a.kind, unit: unit) {
                 out.append((label: "Distance", value: v))
             }
@@ -958,6 +967,9 @@ struct DayAgendaView: View {
         if let v = a.elevationLabel { out.append((label: "Elevation", value: v)) }
         if let load = a.shownLoad {
             out.append((label: a.loadMethodLabel.map { "Load · \($0)" } ?? "Load", value: "\(load)"))
+        }
+        if a.source == "manual", !a.offersEffortRating, let effort = a.effort {
+            out.append((label: "Effort", value: "\(effort)/10 · \(EffortScale.label(effort))"))
         }
         if let v = a.strainLabel { out.append((label: "WHOOP strain", value: v)) }
         if let v = a.caloriesLabel { out.append((label: "Calories", value: v)) }

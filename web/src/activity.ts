@@ -738,7 +738,7 @@ export function mayHaveRoute(activity: StateActivity): boolean {
     && ((CARD_ROUTE_KINDS.has(activity.kind) && CARD_ROUTE_SOURCES.has(activity.source))
       // An open-water swim's track (sport-activities P4): the Apple Health
       // route, also behind the copy it was matched to, or intervals.icu's.
-      || activity.kind === 'swim');
+      || (activity.kind === 'swim' && activity.source !== 'manual'));
 }
 
 // ---- orientation while scrolling ---------------------------------------------

@@ -172,6 +172,7 @@ enum AccountLocalState {
             trainingProfileDraftKey(userID: userID),
             PlanChangeDismissalStore.key(userID: userID),
             ActivityOutboxStore.scopedKey(userID: userID),
+            ActivityOutboxStore.previousKey(userID: userID),
             SetOutboxStore.scopedKey(userID: userID),
             SetCorrectionOutboxStore.key(userID: userID),
             WorkoutTerminalOutboxStore.scopedKey(userID: userID),

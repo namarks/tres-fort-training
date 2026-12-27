@@ -53,6 +53,10 @@ private final class MainTabModels: ObservableObject {
             buddies?.invalidate()
             if buddies?.hasCurrentSession == true { Task { await buddies?.refresh() } }
         }
+        groupModel.suggestedSports = { [weak sync] in
+            guard let sync else { return PendingActivity.kinds }
+            return ManualSportChoices.suggestions(sync: sync)
+        }
         groupModel.onActivityPersisted = {
             [weak auth] in auth?.noteActivityPersisted(for: accountID)
         }
@@ -80,8 +84,9 @@ private final class MainTabModels: ObservableObject {
                 await sync?.logRecordedRun(slotID: slotID, date: date, movingSeconds: movingSeconds, sessionSlot: sessionSlot) ?? false
             },
             now: now)
-        setConnectivity.onSatisfiedTransition = { [weak sync] in
+        setConnectivity.onSatisfiedTransition = { [weak sync, weak groupModel] in
             Task { await sync?.recoverWorkoutWrites() }
+            Task { await groupModel?.drainOutbox() }
         }
         self.sync = sync
         self.group = groupModel
@@ -393,13 +398,10 @@ struct MainTabView: View {
                     }
             }
         }
+        .modifier(ActivityReplayNotice(group: groupModel))
         .sheet(item: $activityLogRequest) { request in
-            // Shared sheet — the Today tab toolbar dispatches the same
-            // GroupModel-backed handler the shared feed uses. Logging
-            // from Today drops into the user's currently-selected group's
-            // feed; if they have no group yet, the optimistic insert
-            // silently no-ops on the visible feed (groupModel.selected ==
-            // nil) but the POST still hits the server.
+            // Today and Shared activity log to the same account-scoped outbox.
+            // Logging an activity never requires a group or a connected provider.
             LogActivitySheet(groupModel: groupModel, now: models.now, plannedName: request.name)
         }
         .fullScreenCover(isPresented: $showRunRecorder) {

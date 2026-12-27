@@ -66,7 +66,9 @@ import {
   deleteIntervalsActivityByExternalId,
   getUserTimezone,
   logActivity,
-  logEnduranceActivity,
+  logManualActivity,
+  manualActivityTime,
+  deleteManualActivity,
   logSet,
   softDeleteActivity,
   setActivityEffort,
@@ -105,10 +107,11 @@ import { isScheduleExtrasInput, isScheduleTimesInput, MAX_SCHEDULE_EXTRAS, parse
 import {
   clockInTz,
   enduranceAlias,
-  intervalsTypeFor,
+  normalizeActivityType,
   METERS_PER,
   parseActivityMetrics,
 } from '../enduranceActivity';
+import { isSport, SPORTS } from '../sports';
 import { logUnexpectedError, publicToolErrorCode } from '../errors';
 import type {
   PeriodizationPhase,
@@ -1135,30 +1138,25 @@ const TOOLS: Record<string, Tool> = {
   log_activity: {
     title: "Log activity",
     description:
-      'Log a completed activity outside strength sessions (use log_set for lifts). Where it goes depends on `type`:\n' +
-      '- ENDURANCE (run, ride, swim, walk and aliases: jog, treadmill, trail run, bike, cycling, spin, ' +
-      'indoor ride, pool swim, treadmill walk, ...) is created on the user\'s linked intervals.icu account as a ' +
-      'manual activity, so it counts toward training load. "treadmill" is a Run with trainer=true; an indoor ride ' +
-      'is a VirtualRide. It is NOT stored in the local log; it comes back through the intervals.icu sync and ' +
-      'appears in get_recent_activities. A duration (duration_s, duration_minutes, or distance + pace) is required. ' +
-      'If intervals.icu is not connected or the call fails, an error is returned and nothing is saved anywhere.\n' +
-      '- EVERYTHING ELSE (pilates, yoga, jump rope, mobility, "other", ...) goes to the local activities log. ' +
-      'Distance and pace are ignored there.\n' +
-      'Fields: duration_s (seconds, takes precedence over duration_minutes); distance + distance_unit (mi|km|m); ' +
-      'pace + pace_unit (min/mi|min/km, pace as "M:SS") which derives distance when it is missing, or duration when ' +
-      'that is missing; avg_hr (bpm); calories (kcal); indoor (bool, overrides the type\'s default); start_time ' +
-      '("HH:MM" 24h in the user\'s timezone, default now); date (YYYY-MM-DD, default the user\'s today). ' +
-      'Duplicates are not created: an existing intervals.icu activity with the same activity_id, or on the same date ' +
-      'with the same sport and a duration within one minute, is returned instead (deduplicated=true). Pass the same ' +
-      'activity_id when retrying an uncertain result. To undo, call delete_activity with the returned activity_id ' +
-      '(endurance) or activity.id (local). A deduplicated match that Tres Fort did not create has activity_id null ' +
-      'and cannot be deleted through this server.',
+      'Log a completed sport in Très Fort. Use log_set for lifting sets. Give duration_s, duration_minutes, ' +
+      'or distance and pace. Give effort only when the member reports it. Clock and date default to now in their timezone. ' +
+      'An optional copy of a run, ride, swim or walk goes to intervals.icu only when the member requests it. ' +
+      'Sport notes stay in Très Fort. Legacy activity descriptions may be shared with groups. A failed or unconfirmed copy does not undo a save. ' +
+      'Reuse the same activity_id UUID and input to retry a lost response. Pass the returned full activity_id to delete_activity. ' +
+      'A simple untimed or unclassified entry stays in the legacy activity log and returns activity.id.',
     inputSchema: obj(
       {
         type: {
           type: 'string',
-          description: 'free-form: run|treadmill|jog|ride|spin|swim|walk|... (intervals.icu) or pilates|yoga|jump rope|other|... (local)',
+          description: 'Sport id or alias such as treadmill or spin. Sports: ' + SPORTS.map(s => s.id).join(', '),
         },
+        effort: { type: 'integer', minimum: 1, maximum: 10 },
+        copy_to_intervals: { type: 'boolean', description: 'Defaults to false. Only send a copy at the member’s request.' },
+        distance_m: { type: 'number', exclusiveMinimum: 0, description: 'Meters instead of distance + distance_unit' },
+        swim_location: { type: 'string', enum: ['pool', 'open_water'] },
+        pool_length_m: { type: 'number', minimum: 10, maximum: 100, description: 'Meters, including for a yard pool' },
+        pool_unit: { type: 'string', enum: ['m', 'yd'] },
+        lengths: { type: 'integer', minimum: 1, maximum: 2000, description: 'Pool lengths, used with pool_length_m to calculate distance' },
         title: { type: 'string', description: 'e.g. "Reformer class at Studio MDR" or "Easy treadmill run"' },
         duration_s: { type: 'number', exclusiveMinimum: 0, description: 'seconds; takes precedence over duration_minutes' },
         duration_minutes: { type: 'integer', minimum: 0 },
@@ -1171,13 +1169,14 @@ const TOOLS: Record<string, Tool> = {
         indoor: { type: 'boolean', description: 'treadmill / trainer / indoor session' },
         start_time: { type: 'string', description: 'HH:MM (24h) in the user\'s timezone; default now' },
         date: { type: 'string', description: 'YYYY-MM-DD (default today in user tz)' },
-        notes: { type: 'string', description: 'free text; becomes the intervals.icu description for endurance' },
+        notes: { type: 'string', description: 'Sport notes are private. Legacy entries share notes with group members.' },
         activity_id: { type: 'string', description: 'optional UUID idempotency key; reuse it when retrying' },
       },
       ['type'],
     ),
     write: true,
     appendOnly: true,
+    handlerAudited: true,
     handler: async (a, env, userId) => {
       const type = typeof a.type === 'string' ? a.type.toLowerCase().trim() : '';
       if (!type) return { error: 'invalid_type' };
@@ -1187,53 +1186,43 @@ const TOOLS: Record<string, Tool> = {
         notes: (v) => v === null || typeof v === 'string',
         activity_id: (v) => typeof v === 'string' && UUID.test(v),
       });
-      const parsed = parseActivityMetrics(a);
+      if (hasField(a, 'distance_m') && (hasField(a, 'distance') || hasField(a, 'distance_unit'))) invalid.push('distance_m');
+      const parsed = parseActivityMetrics(a.distance_m != null ? { ...a, distance: a.distance_m, distance_unit: 'm' } : a);
       if ('invalid' in parsed) invalid.push(...parsed.invalid);
       if (invalid.length > 0 || 'invalid' in parsed) return { error: 'invalid_fields', fields: invalid };
       const m = parsed.metrics;
-      const date = typeof a.date === 'string' ? a.date : await todayForUser(env.DB, userId);
       const id = typeof a.activity_id === 'string' ? a.activity_id.toLowerCase() : crypto.randomUUID();
+      const prior = a.activity_id && (!a.date || !m.start_time)
+        ? await manualActivityTime(env.DB, userId, id) : null;
+      const date = typeof a.date === 'string' ? a.date : prior?.date ?? await todayForUser(env.DB, userId);
       const title = typeof a.title === 'string' && a.title.trim() ? a.title.trim() : null;
       const notes = typeof a.notes === 'string' && a.notes.trim() ? a.notes : null;
-
       const alias = enduranceAlias(type);
-      if (alias) {
+      const sport = alias?.family ?? normalizeActivityType(type).replaceAll(' ', '_');
+      const detailed = ['effort', 'distance_m', 'swim_location', 'pool_length_m', 'pool_unit', 'lengths',
+        'copy_to_intervals'].some(key => hasField(a, key));
+      if (alias || detailed || (m.duration_s !== null && isSport(sport))) {
         if (m.duration_s === null) {
-          return {
-            error: 'duration_required',
-            message: 'Endurance activities need a duration: duration_s, duration_minutes, or distance with pace.',
-          };
+          return { error: 'duration_required', message: 'Supply duration_s, duration_minutes, or distance with pace.' };
         }
-        const mapping = intervalsTypeFor(alias, m.indoor);
-        const result = await logEnduranceActivity(env.DB, env, userId, {
-          activity_id: id,
-          date,
-          start_time: m.start_time ?? clockInTz(await getUserTimezone(env.DB, userId)),
-          mapping,
-          name: title ?? mapping.label,
-          duration_s: m.duration_s,
-          distance_m: m.distance_m,
-          avg_hr: m.avg_hr,
-          calories: m.calories,
-          notes,
-        });
-        if (!('ok' in result)) return result;
-        const unit = a.distance_unit === 'km' || a.pace_unit === 'min/km' ? 'km' : 'mi';
-        const act = result.intervals_activity;
-        const dist = act.distance ?? m.distance_m;
-        const what =
-          `${formatDuration(act.moving_time ?? m.duration_s)} ${act.name ?? mapping.label}` +
-          (dist ? ` (${(dist / METERS_PER[unit]).toFixed(2)} ${unit})` : '') +
-          ` on ${act.start_date_local?.slice(0, 10) ?? date}`;
-        return {
-          ...result,
-          ...(m.derived.length ? { derived: m.derived } : {}),
-          message: result.deduplicated
-            ? `Already on intervals.icu, not logged again: ${what}`
-            : `Logged ${what} to intervals.icu`,
-        };
+        const result = await logManualActivity(env.DB, env, userId, {
+          id, date, sport, title, notes, duration_s: m.duration_s,
+          start_time: m.start_time ?? prior?.start_time ?? clockInTz(await getUserTimezone(env.DB, userId)),
+          distance_m: m.distance_m, avg_hr: m.avg_hr, calories: m.calories, indoor: m.indoor ?? alias?.indoor,
+          effort: a.effort, swim_location: a.swim_location, pool_length_m: a.pool_length_m,
+          pool_unit: a.pool_unit, lengths: a.lengths, copy_to_intervals: a.copy_to_intervals,
+        }, 'mcp');
+        if ('error' in result) return result;
+        const unit = a.distance_m != null || a.distance_unit === 'm' ? 'm' :
+          a.distance_unit === 'km' || a.pace_unit === 'min/km' ? 'km' : 'mi';
+        const distance = result.distance_m ? ` (${(result.distance_m / METERS_PER[unit]).toFixed(2)} ${unit})` : '';
+        const action = result.deduplicated ? 'Already saved' : 'Logged';
+        const copy = result.intervals_copy === 'not_requested' ? '' : ` intervals.icu copy: ${result.intervals_copy}.`;
+        return { ...result, ...(m.derived.length ? { derived: m.derived } : {}),
+          message: `${action} ${formatDuration(result.duration_s)} ${result.name}${distance} on ${date} in Très Fort.${copy}` };
       }
 
+      // Untimed and free-form legacy entries do not invent a sport or duration.
       const row = await logActivity(
         env.DB,
         userId,
@@ -1257,6 +1246,7 @@ const TOOLS: Record<string, Tool> = {
         },
         'mcp',
       );
+      if (!row) return { error: 'activity_conflict' };
       const ignored = ['distance', 'distance_unit', 'pace', 'pace_unit', 'indoor', 'start_time'].filter(
         (k) => hasField(a, k),
       );
@@ -1264,29 +1254,21 @@ const TOOLS: Record<string, Tool> = {
         ? `${formatDuration(row.duration_s)} `
         : row.duration_minutes != null ? `${row.duration_minutes}min ` : '';
       const msg = `Logged ${dur}${row.type} on ${row.date}${row.title ? ` — ${row.title}` : ''}`;
-      return {
-        ok: true,
-        destination: 'local',
-        message: msg,
-        activity: row,
+      const result = {
+        ok: true, destination: 'local', message: msg, activity: row,
         ...(ignored.length ? { ignored_fields: ignored } : {}),
       };
+      await writeAudit(env.DB, userId, 'log_activity', a, JSON.stringify(result));
+      await writeNote(env.DB, userId, 'plan', null, 'coach', `Logged activity: ${msg}.`);
+      return result;
     },
-    // Audited like every write tool (dispatch loop calls writeAudit). The
-    // `note` hook persists a coach-authored note row, matching the pattern
-    // used by delete_set / adjust_today so the activity has a visible
-    // coaching trail.
-    note: (_a, r) => (r?.ok && !r.deduplicated ? `Logged activity: ${r.message}.` : null),
   },
   delete_activity: {
     title: "Delete activity",
     description:
-      'Delete an activity logged with log_activity. Pass `activity.id` it returned for a local activity ' +
-      '(pilates, yoga, ...), which is soft-deleted, or `activity_id` it returned for an endurance ' +
-      'activity, which deletes that activity on intervals.icu and refreshes the sync. Only intervals.icu ' +
-      'activities Tres Fort created (external_id "tresfort:activity:<id>") can be deleted; watch-synced or ' +
-      'hand-entered intervals.icu activities cannot. ' +
-      '`date` (YYYY-MM-DD) optionally narrows the intervals.icu lookup.',
+      'Remove a logged activity. Pass the full manual activity_id to delete the Très Fort entry only. ' +
+      'Any requested intervals.icu copy stays there and is hidden on sync. Legacy activity.id entries are soft-deleted. ' +
+      'Legacy endurance UUIDs delete only a Tres Fort-created activity on intervals.icu. Date optionally narrows that lookup.',
     inputSchema: obj(
       {
         id: { type: 'string', description: 'local activity id, or the activity_id of a Tres Fort-created intervals.icu activity' },
@@ -1295,26 +1277,31 @@ const TOOLS: Record<string, Tool> = {
       ['id'],
     ),
     write: true,
+    handlerAudited: true,
     handler: async (a, env, userId) => {
       const invalid = invalidFields(a, { id: isNonEmptyString }, {
         date: (v) => typeof v === 'string' && ISO_DATE.test(v),
       });
       if (invalid.length > 0) return { error: 'invalid_fields', fields: invalid };
       const id = (a.id as string).trim();
-      if (await softDeleteActivity(env.DB, userId, id)) {
-        return { ok: true, destination: 'local', id };
+      if (id.startsWith('manual:')) {
+        const removed = await deleteManualActivity(env.DB, userId, id, 'mcp');
+        return removed ? { ok: true, destination: 'tres_fort', id } : { error: 'not_found' };
       }
-      return deleteIntervalsActivityByExternalId(env.DB, env, userId, id, {
-        today: await todayForUser(env.DB, userId),
-        ...(typeof a.date === 'string' ? { date: a.date } : {}),
-      });
+      const result = await softDeleteActivity(env.DB, userId, id)
+        ? { ok: true as const, destination: 'local' as const, id }
+        : await deleteIntervalsActivityByExternalId(env.DB, env, userId, id, {
+            today: await todayForUser(env.DB, userId),
+            ...(typeof a.date === 'string' ? { date: a.date } : {}),
+          });
+      await writeAudit(env.DB, userId, 'delete_activity', a, JSON.stringify(result));
+      if ('ok' in result) {
+        await writeNote(env.DB, userId, 'plan', null, 'coach', result.destination === 'local'
+          ? `Deleted activity ${id}.`
+          : `Deleted intervals.icu activity ${result.intervals_activity_id} (activity_id ${result.activity_id}).`);
+      }
+      return result;
     },
-    note: (a, r) =>
-      r?.ok
-        ? r.destination === 'local'
-          ? `Deleted activity ${a.id}.`
-          : `Deleted intervals.icu activity ${r.intervals_activity_id} (activity_id ${r.activity_id}).`
-        : null,
   },
   rate_activity: {
     title: "Rate activity effort",
@@ -2243,7 +2230,7 @@ const TOOLS: Record<string, Tool> = {
   get_recent_activities: {
     title: "Get recent activities",
     description:
-      'Get COMPLETED activities (rides, runs, swims and other sports from intervals.icu, Apple Health, .fit files and the run recorder) with their actuals. `sport` names what it was (soccer, tennis, swim, …; `kind` is the coarse family): duration, average/normalized power, average/max heart rate, distance, elevation, TSS. `training_load` is the figure from the provider; `load` (with `load_intensity` and `load_method`: provider, power, power_summary, heart_rate, heart_rate_average, pace or effort) is the load Tres Fort shows, computed from the member thresholds when the provider has none, else estimated from the member’s own 1-10 `effort` rating (see rate_activity) or, without one, Apple Watch’s 1-10 `watch_effort` score, and null when there is no usable data. `range` is a day count back from today (default 30, max 365); `limit` caps the count (default 20). Use this to see what endurance work has actually been done when coaching around lifting.',
+      'Get COMPLETED activities (rides, runs, swims and other sports logged by hand or from intervals.icu, Apple Health, .fit files and the run recorder) with their actuals. `sport` names what it was (soccer, tennis, swim, …; `kind` is the coarse family): duration, average/normalized power, average/max heart rate, distance, elevation, TSS. `training_load` is the figure from the provider; `load` (with `load_intensity` and `load_method`: provider, power, power_summary, heart_rate, heart_rate_average, pace or effort) is the load Tres Fort shows, computed from the member thresholds when the provider has none, else estimated from the member’s own 1-10 `effort` rating (see rate_activity) or, without one, Apple Watch’s 1-10 `watch_effort` score, and null when there is no usable data. `range` is a day count back from today (default 30, max 365); `limit` caps the count (default 20). Use this to see what endurance work has actually been done when coaching around lifting.',
     inputSchema: obj(
       {
         range: { type: 'integer', minimum: 1, maximum: 365, description: 'days back (default 30)' },

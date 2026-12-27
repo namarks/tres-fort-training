@@ -357,18 +357,15 @@ describe('MCP log_activity', () => {
       duration_minutes: 60,
     });
     expect(res.ok).toBe(true);
-    expect(res.activity).toBeDefined();
-    expect(res.activity.type).toBe('pilates');
-    expect(res.activity.source).toBe('mcp');
-    expect(res.activity.duration_minutes).toBe(60);
-    expect(res.activity.title).toBe('Reformer class at Studio MDR');
+    expect(res).toMatchObject({ sport: 'pilates', destination: 'tres_fort', duration_s: 3600,
+      intervals_copy: 'not_requested', name: 'Reformer class at Studio MDR' });
     // Default date == today in the user's tz; user tz is unset in tests, so
     // todayInTz falls back to UTC's YYYY-MM-DD. We just check it's a valid
     // ISO date — the exact value depends on the runtime clock.
-    expect(res.activity.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(res.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // Server-minted UUID.
-    expect(res.activity.id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    expect(res.activity_id).toMatch(
+      /^manual:[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     );
 
     // audit_log gained exactly one row for this tool call (visible/
@@ -380,11 +377,13 @@ describe('MCP log_activity', () => {
 
     // Row is actually in the DB.
     const row = await env.DB
-      .prepare('SELECT * FROM activities WHERE id = ?1')
-      .bind(res.activity.id)
+      .prepare('SELECT * FROM external_activities WHERE id = ?1')
+      .bind(res.activity_id)
       .first<any>();
     expect(row).toBeTruthy();
-    expect(row.source).toBe('mcp');
+    expect(row.source).toBe('manual');
+    const audit = await env.DB.prepare("SELECT actor FROM audit_log WHERE tool='log_activity'").first();
+    expect(audit?.actor).toBe('mcp');
   });
 
   it('honors an explicit date and lower-cases the type', async () => {
@@ -394,8 +393,8 @@ describe('MCP log_activity', () => {
       duration_minutes: 45,
     });
     expect(res.ok).toBe(true);
-    expect(res.activity.date).toBe('2026-04-01');
-    expect(res.activity.type).toBe('yoga');
-    expect(res.message).toContain('45min yoga on 2026-04-01');
+    expect(res.date).toBe('2026-04-01');
+    expect(res.sport).toBe('yoga');
+    expect(res.message).toContain('45:00 Yoga on 2026-04-01');
   });
 });

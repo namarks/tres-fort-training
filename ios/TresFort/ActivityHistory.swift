@@ -198,8 +198,12 @@ struct ActivityHistory {
                 details.append(distance)
             }
             let seconds = EnduranceProgress.seconds(activity)
-            if seconds > 0 { details.append(EnduranceProgress.duration(seconds)) }
+            if seconds > 0 {
+                details.append(activity.source == "manual" && seconds % 60 != 0
+                    ? EnduranceEntry.clock(seconds) : EnduranceProgress.duration(seconds))
+            }
             if let pace = EnduranceProgress.shownPace(activity, unit: unit) { details.append(pace) }
+            if activity.source == "manual" { details.append("Logged by hand") }
             let paces = activity.paceSummary
             let kind = paces?.isWalk == true ? "walk" : activity.kind
             var entry = Entry(id: "activity:" + activity.id, date: activity.date, kind: .activity,

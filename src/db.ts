@@ -27,6 +27,7 @@ import {
   addAthleteThreshold, deleteAthleteThreshold, listAthleteThresholds, thresholdOn, type ThresholdInput,
 } from './services/athleteThresholds';
 import { createIntervalsActivityWriteService } from './services/intervalsActivityWrite';
+import { createManualActivityService, legacyProviderClaim, memberActivity } from './services/manualActivities';
 import { createIntervalsRouteService } from './services/intervalsRoute';
 import { createRouteRecordService } from './services/routeRecords';
 import { plannedClassesForState } from './services/plannedClasses';
@@ -6780,7 +6781,7 @@ export async function getState(
     sessions: sessions.results,
     sets: sets.results,
     external_events: events.results,
-    external_activities: activities.results.map(withActivityAttribution),
+    external_activities: activities.results.map(activity => withActivityAttribution(memberActivity(activity))),
     activities: userActivities,
     classes,
     server_time: serverTime,
@@ -6990,7 +6991,7 @@ export async function logActivity(
   userId: string,
   input: ActivityInput,
   source: AppClient | 'mcp',
-): Promise<ActivityRow> {
+): Promise<ActivityRow | null> {
   const updatedAt = now();
   const loggedAt = input.logged_at ?? updatedAt;
   await db
@@ -6998,7 +6999,10 @@ export async function logActivity(
       `INSERT INTO activities
          (id,user_id,date,type,title,duration_minutes,notes,logged_at,source,deleted_at,updated_at,
           duration_s,avg_hr,calories)
-       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,NULL,?10,?11,?12,?13)
+       SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,NULL,?10,?11,?12,?13
+       WHERE NOT EXISTS (SELECT 1 FROM external_activities
+         WHERE id='manual:'||?2||':'||lower(?1) AND user_id=?2 AND source='manual')
+         AND NOT EXISTS (${legacyProviderClaim('?1')})
        ON CONFLICT(id) DO NOTHING`,
     )
     .bind(
@@ -7023,13 +7027,7 @@ export async function logActivity(
     .prepare('SELECT * FROM activities WHERE id = ?1 AND user_id = ?2')
     .bind(input.id, userId)
     .first<ActivityRow>();
-  if (!row) {
-    // Either the user_id mismatched (an id collision across users — should
-    // be impossible for UUIDs, but we surface it rather than silently
-    // returning a stale row from another user) or the insert failed
-    // mysteriously. Either way the caller needs to see this.
-    throw new Error('activity_insert_failed');
-  }
+  // A UUID already claimed in another log cannot create a second entry.
   return row;
 }
 
@@ -10766,11 +10764,10 @@ export {
   type ThresholdsView,
   type ThresholdSuggestion,
 } from './services/athleteThresholds';
-export const {
-  logEnduranceActivity, deleteIntervalsActivityByExternalId, uploadRecordedRun, deleteRecordedRunUpload,
-} = createIntervalsActivityWriteService({
-  resolveIntervalsCredential, syncExternalActivities,
-});
+const intervalsWriter = createIntervalsActivityWriteService({ resolveIntervalsCredential, syncExternalActivities });
+export const { logEnduranceActivity, deleteIntervalsActivityByExternalId, uploadRecordedRun, deleteRecordedRunUpload } = intervalsWriter;
+export const logManualActivity = createManualActivityService(intervalsWriter.copyManualActivity);
+export { deleteManualActivity, manualActivityTime, memberActivity } from './services/manualActivities';
 export const { getIntervalsActivityRoute, getIntervalsActivityStreams } = createIntervalsRouteService({ resolveIntervalsCredential });
 export const { getRouteRecordEvidence, createRouteRecord, getRouteRecord, listRouteRecords, deleteRouteRecord,
   refreshRouteRecord, setRouteRecordGroup, setRouteRecordParticipation, getRouteRecordLeaderboard,
@@ -11717,7 +11714,7 @@ export async function getActivitySwim(
 ): Promise<StoredActivitySwim | null> {
   const row = await db
     .prepare(
-      `SELECT a.id AS activity_id, s.detail
+      `SELECT a.id AS activity_id, s.detail, s.length_count
          FROM external_activities a
          JOIN activity_swims s ON s.activity_id = a.id AND s.user_id = a.user_id
         WHERE a.user_id = ?1
@@ -11727,9 +11724,10 @@ export async function getActivitySwim(
         LIMIT 1`,
     )
     .bind(userId, activityId)
-    .first<{ activity_id: string; detail: string }>();
+    .first<{ activity_id: string; detail: string; length_count: number }>();
   const swim = row ? parseStoredSwimDetail(row.detail) : null;
-  return row && swim ? { activity_id: row.activity_id, swim, summary: summarizeSwim(swim) } : null;
+  return row && swim ? { activity_id: row.activity_id, swim,
+    summary: { ...summarizeSwim(swim), length_count: row.length_count } } : null;
 }
 
 export type ActivityStreamsResult =

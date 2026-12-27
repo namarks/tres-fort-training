@@ -70,7 +70,7 @@ export function routableActivityIds(state: StateResponse): Set<string> {
     .filter((a) => a.deleted_at === null && (a.source === 'health_connect' || ((a.kind === 'run' || a.kind === 'ride') && ROUTE_SOURCES.has(a.source))
       // An open-water swim's track (sport-activities P4): the Apple Health
       // route, also behind the copy it was matched to, or intervals.icu's.
-      || (a.kind === 'swim' && (a.distance_m ?? 0) > 0)))
+      || (a.kind === 'swim' && a.source !== 'manual' && (a.distance_m ?? 0) > 0)))
     .map((a) => a.id));
 }
 

@@ -1,6 +1,6 @@
 # Capture every sport properly
 
-Slug: sport-activities · Status: active · Updated: 2026-12-14 · Theme: connected-training
+Slug: sport-activities · Status: active · Updated: 2026-12-26 · Theme: connected-training
 
 ## Goal
 
@@ -93,21 +93,21 @@ means:
   - The coach's `rate_activity` records a rating the member gives, and
     `get_recent_activities` reports `effort`, so app and coach stay at
     parity.
-- [ ] **P3 — Log any sport by hand, kept in Tres Fort**
-  - The log sheet gets a searchable sport list (the member's recent and
-    planned sports first) and shows each sport's fields: time and effort
-    always; distance for distance sports; pool or open water, pool length and
-    lengths for swims; optional average heart rate.
-  - Hand-entered sessions are stored in Tres Fort (proposed: an
-    `external_activities` row with `source='manual'`, so load, dedup, the
-    Activity tab and the group feed treat them like any workout). When
-    intervals.icu is connected, runs, rides, swims and walks are also copied
-    there under the existing `tresfort:activity:` marker and the copy is
-    hidden as a duplicate. The owner chose this on 2026-11-03 ("In Tres
-    Fort, copy to intervals"), replacing today's intervals.icu-only route for
-    hand-entered endurance.
-  - The coach's `log_activity` takes the same fields, so app and coach stay at
-    parity.
+- [x] **P3 — Log any sport by hand, kept in Tres Fort**
+  - Implemented in source. The iPhone log sheet searches all sports, puts
+    planned and recent ones first and takes time, effort, optional average
+    heart rate and sport-specific fields. A pool swim can use pool length
+    and length count. Personal notes stay private.
+  - Timed entries from the app and the coach's `log_activity` share the
+    manual writer. A client UUID keeps retries on one `external_activities`
+    row with source `manual`. The service scores the workout and keeps it
+    even without an intervals.icu account or if the copy fails.
+  - Copying a run, ride, swim or walk is opt-in per entry. A queued copy
+    is tied to the selected connection. A changed connection skips the
+    copy. Sync hides the provider echo by its `tresfort:activity:` marker.
+    Deleting the local record leaves a provider copy in place.
+  - See `test/manual_sports.test.ts` and `ManualSportTests.swift`. Provider
+    tests use simulated responses. No schema change or new permission.
 - [ ] **P4 — Swimming detail**
   - First slice, done (2026-11-09, no migration and no new permission): the
     day view shows a workout's distance in the member's units (yards or
@@ -142,8 +142,8 @@ means:
     `web/test/swimDetail.test.ts` and `SwimDetailTests.swift`.
   - Left: the same detail from `.fit` files and intervals.icu (checked
     against real rows first); a swim threshold (critical swim speed, per
-    100 m or 100 yd) in Training thresholds and a pace load from it. Hand
-    entry as pool length plus lengths comes with P3.
+    100 m or 100 yd) in Training thresholds and a pace load from it. P3 covers
+    hand entry as pool length plus lengths.
 - [x] **P5 — Apple Watch's effort score**
   - Split from P2 on 2026-11-04 because it needs a new Apple Health
     permission; the owner gave the go-ahead on 2026-11-09 ("Swim detail +
@@ -174,16 +174,14 @@ means:
 
 ## Next step
 
-**Now (@agent):** P3, the owner's second focus from the December plan audit
-(2026-12-14): logging any sport by hand and keeping it in Tres Fort
-(intervals.icu an optional copy, owner's choice of 2026-11-03), with the
-effort rating among its fields. P0, P1, P2, P5 and P4's first two slices
-are live on the API and the web app (see Release; P2 since the 2026-11-04
-release, run-recorder plan), and P4's swim detail and
-P5 are in TestFlight 1.2 (76). P4's `.fit`, intervals.icu and
-swim-threshold work follows P3.
+**Now (@agent):** Release P3 only with separate approval. Deploy the API
+first, then the compatible web and iPhone clients. Verify disconnected
+logging and offline replay, then check one explicitly authorized copy
+against a real connected account for a single visible activity after sync.
+Until then, P3 is unshipped. For P4, establish which swim fields real
+provider rows supply before adding import support and swim thresholds.
 
-**Owner:** check an Apple Watch swim on build 76 or later (89 is current): the pool,
+**Owner:** check an Apple Watch swim on build 76 or later, including the pool,
 lengths, strokes and sets in the day view, an open-water swim's map, and a
 load from Apple Watch's effort score. Builds 55 and 70 keep working: they
 never send `swim` or `provider_effort`.

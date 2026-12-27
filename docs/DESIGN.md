@@ -429,6 +429,32 @@ snapshot contract and release boundary (historical maintainer record).
 
 ---
 
+### Manual sports
+
+`POST /api/activities/manual` accepts a client UUID `id`, canonical `sport`,
+civil `date`, local `start_time` (HH:MM) and `duration_s`. Optional fields
+include effort (1–10), average heart rate, distance in meters where meaningful,
+and swim location, pool length and length count. The coach's `log_activity`
+uses the same writer for timed sports. The local record lives in
+`external_activities` with source `manual`. Its raw receipt is private.
+The member's state exposes `manual_notes` separately. Swim details use the
+existing private swim endpoint. Load uses the existing thresholds and
+effort fallback. A missing load stays unknown.
+
+The immutable request and its audit attribution commit together before
+provider I/O. The same account and UUID replay the receipt, while a different
+payload or a deleted receipt conflicts. Only the initial insert may send
+an explicitly requested `copy_to_intervals` for a run, ride, swim or walk.
+REST copies require the reviewed intervals.icu connection generation
+(`copy_generation`). The iPhone stores it and private notes in the
+account's v3 queue. If the connection changed, the local log survives
+and the copy is skipped. The coach requests a copy on the live connection.
+The copy omits personal notes and its marker identifies it on sync. An
+unconfirmed copy does not undo the local save. Never retry the local log
+under a new UUID to recover the provider copy. `DELETE /api/activities/manual/:id`
+soft-deletes the local record and leaves the separate provider copy in
+place. Older basic-log and provider-only REST contracts remain available.
+
 ### Accountability buddies
 
 Buddies are private one-to-one connections. A buddy cannot see who else

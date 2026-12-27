@@ -104,6 +104,18 @@ function state(overrides: Partial<StateResponse> = {}): StateResponse {
 }
 
 describe('activity history', () => {
+  it('counts manual swims with their actual time and distance without inferring a GPS track', () => {
+    const swim = activity('manual:u1:swim', '2026-11-05', {
+      name: null, source: 'manual', sport: 'swim', kind: 'swim', distance_m: 1000,
+      moving_time_sec: 1500, elapsed_time_sec: 1500, manual_notes: 'Private note',
+    });
+    const entries = buildHistory(state({ external_activities: [swim] }), swim.date, false);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ title: 'Swim', category: 'swims', seconds: 1500, meters: 1000 });
+    expect(entries[0]?.details.join(' ')).not.toContain('Private note');
+    expect(mayHaveRoute(swim)).toBe(false);
+  });
+
   it('uses exact logged seconds for history, totals and the record when rounded minutes also exist', () => {
     const row = logged('short', '2026-11-05', { duration_s: 90, duration_minutes: 2 });
     const entries = buildHistory(state({ activities: [row] }), row.date, true);

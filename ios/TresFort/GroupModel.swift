@@ -80,6 +80,10 @@ final class GroupModel: ObservableObject {
     // MARK: Activity outbox (the one persisted piece)
 
     @Published private(set) var outbox: ActivityOutbox
+    @Published var replayNotice: String?
+    var suggestedSports: () -> [String] = { PendingActivity.kinds }
+    private var savingSportIDs = Set<String>()
+    private let sportLogger: ((PendingActivity, String) async throws -> ManualSportReceipt)?
 
     // MARK: Latest-error reporting (one slot — last error wins)
 
@@ -132,6 +136,7 @@ final class GroupModel: ObservableObject {
         auth: AuthModel,
         defaults: LocalPersistence = .standard,
         activityLogger: ((PendingActivity, String) async throws -> ActivityRow)? = nil,
+        sportLogger: ((PendingActivity, String) async throws -> ManualSportReceipt)? = nil,
         activityDeleter: ((String, String) async throws -> Void)? = nil,
         groupLister: ((String) async throws -> [GroupSummary])? = nil,
         groupLoader: ((String, String) async throws -> GroupSummary)? = nil,
@@ -149,6 +154,7 @@ final class GroupModel: ObservableObject {
         self.accountID = auth.userID
         self.defaults = defaults
         self.activityLogger = activityLogger
+        self.sportLogger = sportLogger
         self.activityDeleter = activityDeleter
         self.groupLister = groupLister
         self.groupLoader = groupLoader
@@ -629,25 +635,82 @@ final class GroupModel: ObservableObject {
 
     // MARK: - Manual activities
 
-    /// Sends a hand-entered run, ride, swim or walk to intervals.icu, like
-    /// the coach's log_activity. Nothing is kept on the phone, so a failure
-    /// throws and the sheet keeps the entry to try again with the same id.
-    func logEndurance(_ entry: EnduranceEntry) async throws {
-        guard let jwt = currentJWT else { throw APIError.http(401, "") }
-        _ = try await api.logEndurance(entry, jwt: jwt)
-        guard isCurrentAccount else { return }
-        // The run reaches the feed and calendar through the activity sync,
-        // which the server already refreshed.
-        if let gid = selectedGroupID {
-            await refreshFeed(groupID: gid)
-            await refreshActivitySeries(groupID: gid)
+    enum SportSave: Equatable {
+        case saved(String?)
+        case pending
+        case rejected(String)
+    }
+
+    /// Never present a durable write as a new, unsaved draft. A network
+    /// failure leaves the original payload and id for the next outbox drain.
+    func logSport(_ entry: PendingActivity) async -> SportSave {
+        guard entry.details != nil, let jwt = currentJWT, let accountID else {
+            return .rejected("Sign in again to log this activity.")
         }
-        await onActivityPersisted?()
+        guard !defaults.hasFailure(userID: accountID), enqueue(entry) else {
+            return .rejected("Couldn’t save on your iPhone. Check your saved data and try again.")
+        }
+        guard savingSportIDs.insert(entry.id).inserted else { return .pending }
+        defer { savingSportIDs.remove(entry.id) }
+        do {
+            let receipt = try await persistSport(entry, jwt: jwt)
+            guard isCurrentAccount else { return .saved(receipt.notice) }
+            removePendingSport(entry.id, account: accountID)
+            await onActivityPersisted?()
+            if let gid = selectedGroupID {
+                Task { [weak self] in
+                    await self?.refreshFeed(groupID: gid)
+                    await self?.refreshActivitySeries(groupID: gid)
+                }
+            }
+            return .saved(receipt.notice)
+        } catch {
+            guard isCurrentAccount else { return .pending }
+            if Self.isInvalidSport(error) {
+                removePendingSport(entry.id, account: accountID)
+                return .rejected("This activity wasn’t accepted. Check the details before saving.")
+            }
+            if (error as? APIError)?.httpStatus == 401 { handle(error, jwt: jwt) }
+            return .pending
+        }
+    }
+
+    private func persistSport(_ entry: PendingActivity, jwt: String) async throws -> ManualSportReceipt {
+        guard let details = entry.details else { throw APIError.decoding("Missing sport details") }
+        let receipt: ManualSportReceipt
+        if let sportLogger {
+            receipt = try await sportLogger(entry, jwt)
+        } else {
+            var body = details.body(for: entry)
+            do {
+                receipt = try await api.post("api/activities/manual", body: body, jwt: jwt)
+            } catch where details.copy_to_intervals && ManualSportReceipt.unsupportedCopy(error) {
+                body.removeValue(forKey: "copy_generation")
+                body["copy_to_intervals"] = false
+                let local: ManualSportReceipt = try await api.post("api/activities/manual", body: body, jwt: jwt)
+                receipt = ManualSportReceipt(ok: local.ok, activity_id: local.activity_id, intervals_copy: "unsupported")
+            }
+        }
+        guard receipt.ok, !receipt.activity_id.isEmpty else { throw APIError.decoding("Missing activity receipt") }
+        return receipt
+    }
+
+    private func removePendingSport(_ id: String, account: String) {
+        ActivityOutboxStore.remove(id: id, userID: account, defaults: defaults)
+        outbox = ActivityOutboxStore.load(userID: account, defaults: defaults)
+    }
+
+    /// Timeouts, rate limits and a server still awaiting the new endpoint
+    /// must not drop a queued workout.
+    private static func isInvalidSport(_ error: Error) -> Bool {
+        guard let status = (error as? APIError)?.httpStatus else { return false }
+        return [400, 409, 413, 422].contains(status)
     }
 
     /// Whether a hand-entered run, ride, swim or walk can go to intervals.icu.
-    var canLogEndurance: Bool {
-        intervalsStatus?.connected == true && intervalsStatus?.needs_reauth != true
+    var copyGeneration: Int? {
+        guard intervalsStatus?.connected == true, intervalsStatus?.needs_reauth != true else { return nil }
+        return intervalsStatus?.credential_generation
     }
 
     /// Log a manual activity. The flow per spec §6e:
@@ -746,10 +809,12 @@ final class GroupModel: ObservableObject {
         return saved && !defaults.hasFailure(userID: accountID)
     }
 
-    /// Drain the outbox. Called on `.task` (mount), on scene-foreground,
-    /// and after every successful logActivity. POST is idempotent on
-    /// id, so a retry of an already-sent row is safe.
+    /// Launch, foreground and network restoration can overlap.
+    private var drainingActivities = false
     func drainOutbox() async {
+        guard !drainingActivities else { return }
+        drainingActivities = true
+        defer { drainingActivities = false }
         outbox = ActivityOutboxStore.load(userID: accountID, defaults: defaults)
         guard let jwt = currentJWT, !outbox.isEmpty else { return }
         // Snapshot the pending list so we can mutate `outbox` as we go
@@ -759,7 +824,15 @@ final class GroupModel: ObservableObject {
         for entry in pending {
             guard isCurrentAccount else { return }
             do {
-                _ = try await persistActivity(entry, jwt: jwt)
+                if entry.details != nil {
+                    guard savingSportIDs.insert(entry.id).inserted else { continue }
+                    defer { savingSportIDs.remove(entry.id) }
+                    let receipt = try await persistSport(entry, jwt: jwt)
+                    guard isCurrentAccount else { return }
+                    if let message = receipt.notice { replayNotice = message }
+                } else {
+                    _ = try await persistActivity(entry, jwt: jwt)
+                }
                 guard isCurrentAccount else { return }
                 ActivityOutboxStore.remove(
                     id: entry.id, userID: accountID, defaults: defaults)
@@ -768,6 +841,15 @@ final class GroupModel: ObservableObject {
                 didPersist = true
             } catch {
                 guard isCurrentAccount else { return }
+                if entry.details != nil {
+                    if Self.isInvalidSport(error), let accountID {
+                        removePendingSport(entry.id, account: accountID)
+                        replayNotice = "The activity from \(entry.date) wasn’t accepted. Check Activity before logging it again."
+                        continue
+                    }
+                    if (error as? APIError)?.httpStatus == 401 { handle(error, jwt: jwt) }
+                    break
+                }
                 // Stop on the first network failure — no point hammering a
                 // dead network. Server-side 4xx is a permanent failure;
                 // drop those so they don't loop forever.
@@ -793,6 +875,7 @@ final class GroupModel: ObservableObject {
         // the server (replacing the optimistic ones by id-match).
         if let gid = selectedGroupID {
             await refreshFeed(groupID: gid)
+            await refreshActivitySeries(groupID: gid)
         }
         // Newly-drained rows are now server-truth — refresh the calendar.
         await onActivityPersisted?()

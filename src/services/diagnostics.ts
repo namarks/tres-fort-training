@@ -275,7 +275,8 @@ export async function diagnosticsActivity(
   return {
     ok: true,
     body: {
-      activity: { ...fields, state: rowState(row), raw: parseJson(raw) },
+      // A support attachment must not include the manual receipt's private notes.
+      activity: { ...fields, state: rowState(row), raw: row.source === 'manual' ? null : parseJson(raw) },
       copies: copies.map((copy) => ({ ...copy, state: rowState(copy) })),
       run_details: details,
     },
