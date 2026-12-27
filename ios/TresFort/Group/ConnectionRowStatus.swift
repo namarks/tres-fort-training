@@ -75,6 +75,20 @@ enum DirectConnection {
         acceptsNewMembers || connected
     }
 
+    enum Row: Equatable {
+        case settings, checking, retry, hidden
+
+        static func resolve(acceptsNewMembers: Bool, connected: Bool?, unavailable: Bool) -> Row {
+            if acceptsNewMembers || connected == true { return .settings }
+            if unavailable { return .retry }
+            return connected == nil ? .checking : .hidden
+        }
+    }
+
+    func row(connected: Bool?, unavailable: Bool) -> Row {
+        Row.resolve(acceptsNewMembers: acceptsNewMembers, connected: connected, unavailable: unavailable)
+    }
+
     static var profileSummary: String {
         let names = ["Apple Health", "intervals.icu"]
             + (garmin.acceptsNewMembers ? ["Garmin Connect"] : [])

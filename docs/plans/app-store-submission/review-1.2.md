@@ -26,6 +26,7 @@ unavailable on iPad. Manual workout tracking and Station remain available.
 | Precise location | A saved route includes time, coordinates and elevation. Check the member account association and the optional intervals.icu upload. |
 | Health and fitness | Check workouts and routes saved to Apple Health, workout imports, swim lengths and strokes, effort, heart-rate samples, recovery after a run and existing provider connections. Body weight stays on the device. |
 | Recording diagnostics | The server can retain pause events, speed, GPS accuracy, motion levels and footfall times and strengths. Verify the disclosed purpose and linkage against the release configuration. |
+| Manual sports | If the candidate includes the new manual log, check that the member chooses each Intervals.icu copy, private notes stay out of groups and copies, and deleting the manual entry leaves that copy in place. Verify the compatible API is live. |
 | Connected accounts | A hidden signup row does not erase existing provider data. Include existing Garmin workouts and WHOOP workouts, sleep and recovery in the review. |
 | Sharing and notifications | Check the selected buddy settings, device tokens and notification preferences. Keep routes and private measurements out of shared summaries. |
 

@@ -69,7 +69,9 @@ struct WhoopSettingsView: View {
             Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your WHOOP workouts and recovery are removed from Très Fort. You can connect again anytime.")
+            Text(DirectConnection.whoop.acceptsNewMembers
+                 ? "Your WHOOP workouts and recovery are removed from Très Fort. You can connect again anytime."
+                 : "Your WHOOP workouts and recovery are removed from Très Fort. You won’t be able to reconnect in this version of the app.")
         }
     }
 
@@ -115,13 +117,23 @@ struct WhoopConnectionRow: View {
     }
 
     var body: some View {
-        if DirectConnection.whoop.canManage(connected: model.status?.connected == true) {
+        let provider = DirectConnection.whoop
+        switch provider.row(connected: model.status?.connected, unavailable: model.statusUnavailable) {
+        case .settings:
             link
-                .task { await model.loadStatus() }
-        } else if model.status == nil && !model.statusUnavailable {
-            // Check for a pre-existing connection without advertising signup.
+                .task {
+                    if provider.acceptsNewMembers { await model.loadStatus() }
+                }
+        case .checking:
             ProgressView()
                 .task { await model.loadStatus() }
+        case .retry:
+            Button("Retry WHOOP status check") {
+                Task { await model.loadStatus() }
+            }
+            .accessibilityIdentifier("connections.whoop.retry")
+        case .hidden:
+            EmptyView()
         }
     }
 

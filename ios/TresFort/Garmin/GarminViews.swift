@@ -66,7 +66,9 @@ struct GarminSettingsView: View {
             Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your Garmin workouts are removed from Très Fort and Garmin stops sending new ones. You can connect again anytime.")
+            Text(DirectConnection.garmin.acceptsNewMembers
+                 ? "Your Garmin workouts are removed from Très Fort and Garmin stops sending new ones. You can connect again anytime."
+                 : "Your Garmin workouts are removed from Très Fort and Garmin stops sending new ones. You won’t be able to reconnect in this version of the app.")
         }
     }
 
@@ -115,13 +117,23 @@ struct GarminConnectionRow: View {
     }
 
     var body: some View {
-        if DirectConnection.garmin.canManage(connected: model.status?.connected == true) {
+        let provider = DirectConnection.garmin
+        switch provider.row(connected: model.status?.connected, unavailable: model.statusUnavailable) {
+        case .settings:
             link
-                .task { await model.loadStatus() }
-        } else if model.status == nil && !model.statusUnavailable {
-            // Check for a pre-existing connection without advertising signup.
+                .task {
+                    if provider.acceptsNewMembers { await model.loadStatus() }
+                }
+        case .checking:
             ProgressView()
                 .task { await model.loadStatus() }
+        case .retry:
+            Button("Retry Garmin Connect status check") {
+                Task { await model.loadStatus() }
+            }
+            .accessibilityIdentifier("connections.garmin.retry")
+        case .hidden:
+            EmptyView()
         }
     }
 
