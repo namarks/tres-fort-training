@@ -77,7 +77,7 @@ describe('a partly walked run on the web', () => {
     expect(found.fastestRun).toMatchObject({ entry: { id: 'r1' }, seconds: 960, meters: 3218.7 });
     expect(found.longestRun!.entry.id).not.toBe('walk');
     const badges = findRecords(entries, [], new Map(), () => true, () => '');
-    expect(badges.get('activity:r1')).toContainEqual({ label: 'Fastest run yet', tier: 'all' });
+    expect(badges.get('activity:r1')).toContainEqual({ label: 'Fastest run yet', tier: 'all', metric: 'pace' });
     expect(badges.get('activity:walk')).toBeUndefined();
   });
 });

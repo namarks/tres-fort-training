@@ -268,7 +268,7 @@ describe('Progress', () => {
       deleted_at: null, effective_load: null },
   ] as StateResponse['external_activities'] });
   const render = (page: AnalysisPageKey, input = state) => renderToStaticMarkup(createElement(AnalysisPage, {
-    state: input, page, section: null, busy: false, write: async () => false,
+    state: input, page, accountId: 'test', onSignedOut: () => {}, section: null, busy: false, write: async () => false,
     catalog: { kind: 'ready', exercises: [] }, retryCatalog: () => {},
   }));
 

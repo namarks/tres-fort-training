@@ -49,7 +49,7 @@ describe('connection status lines', () => {
 
   it('says WHOOP is unavailable only when it is not set up and not connected', () => {
     expect(whoopLine({ configured: false, connected: false }).state).toBe('unavailable');
-    expect(whoopLine({ configured: true, connected: false }).text).toMatch(/Recovery and sleep show in the iPhone app/);
+    expect(whoopLine({ configured: true, connected: false }).text).toMatch(/Recovery and sleep show in Progress and the iPhone app/);
     expect(whoopLine({ configured: true, connected: true, needs_reauth: true }).state).toBe('reconnect');
     // A pending first import is not a failure.
     expect(whoopLine({ configured: true, connected: true })).toEqual({ state: 'connected', text: 'Connected · Sync pending' });
