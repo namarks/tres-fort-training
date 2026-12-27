@@ -5,7 +5,7 @@ import XCTest
 /// selected candidate. This test does not upload anything to App Store Connect.
 /// The 1.2 order the owner approved on 2026-12-13
 /// (docs/plans/app-store-submission): 01 Today with a lift, a run and a ride,
-/// 02 the run recorder (not captured yet), 03 the lifting runner, 04 the Plan
+/// 02 the run recorder on iPhone, 03 the lifting runner, 04 the Plan
 /// tab, 05 a recorded run's map and charts, 06 the group feed, and 07 iPad
 /// Station on iPad only. `AppStoreListingFixtureData` holds the fictional data.
 final class AppStoreScreenshotTests: XCTestCase {
@@ -111,6 +111,21 @@ final class AppStoreScreenshotTests: XCTestCase {
         // The public candidate includes manual partner training from the menu.
         app.buttons["today.moreWaysToTrain"].tap()
         XCTAssertTrue(app.buttons["today.trainTogether"].waitForExistence(timeout: UITestWait.screen))
+    }
+
+    func testCaptureIntervalOnIPhone() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "Recording requires iPhone")
+        let app = XCUIApplication()
+        app.launchEnvironment["TRESFORT_UI_FIXTURE"] = "app-store"
+        app.launchEnvironment["TRESFORT_UI_STORE_LISTING"] = "1"
+        app.launchEnvironment["TRESFORT_UI_STORE_INTERVAL"] = "1"
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        // The countdown and its caption form one accessibility element.
+        XCTAssertTrue(labeled("LEFT OF 3:00", in: app).waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(labeled("Rep 3 of 5", in: app).waitForExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(app.buttons["runRecorder.skipStep"].isHittable)
+        capture("02-recorder")
     }
 
     func testCaptureManualStationOnIPad() throws {

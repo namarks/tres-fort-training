@@ -30,7 +30,9 @@ struct ConnectionDeviceGuidance: View {
             Group {
                 Text("For Apple Watch workouts, connect Apple Health on your iPhone.")
                     .accessibilityIdentifier("connections.appleWatchGuidance")
-                Text("Connect Zwift, Polar, Wahoo or COROS to intervals.icu, then connect intervals.icu here. Garmin also connects directly.")
+                Text(DirectConnection.garmin.acceptsNewMembers
+                     ? "Connect Zwift, Polar, Wahoo or COROS to intervals.icu, then connect intervals.icu here. Garmin also connects directly."
+                     : "Connect your device or training app to intervals.icu, then connect intervals.icu here.")
                     .accessibilityIdentifier("connections.otherDevicesGuidance")
                 Text("Strava-synced activities arrive without details. Connect your device to intervals.icu directly.")
             }

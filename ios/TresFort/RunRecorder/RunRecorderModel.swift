@@ -205,15 +205,10 @@ final class RunRecorderModel: ObservableObject {
     /// quiet or drops.
     private var recoveryTicker: Task<Void, Never>?
 
-    /// iPhone on iOS 26 or later with Health data, outside the App Store
-    /// build until the device checks in P3 pass.
+    /// Recording uses the iOS 26 iPhone workout session API.
     static var isSupported: Bool {
-#if APP_STORE_BUILD
-        return false
-#else
         guard #available(iOS 26.0, *) else { return false }
         return HKHealthStore.isHealthDataAvailable() && UIDevice.current.userInterfaceIdiom == .phone
-#endif
     }
 
     init(accountID: String?,
@@ -281,6 +276,36 @@ final class RunRecorderModel: ObservableObject {
         guard let run else { return true }
         return run.activeSeconds(at: now()) < Self.minimumSeconds || run.distanceMeters < Self.minimumMeters
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// Render the real Step page without starting GPS, HealthKit or a workout.
+    static func listingInterval() -> RunRecorderModel {
+        let model = RunRecorderModel(accountID: nil, jwt: { nil },
+                                     defaults: UserDefaults(suiteName: "listing.interval")!)
+        let steps = AppStoreListingFixtureData.runSteps
+        let now = Date()
+        // 10 min warm-up, two 3:00/2:00 rounds, then 78 s of work.
+        var sample = RecordedRun(startedAt: now.addingTimeInterval(-1278), name: "Interval run")
+        sample.movingSeconds = 1278
+        sample.distanceMeters = 4060
+        sample.points = (0...30).map { i in
+            RecordedRun.RoutePoint(timestamp: now.addingTimeInterval(Double(i - 30)),
+                                   latitude: 37.77 + Double(i) / 30890, longitude: -122.48,
+                                   altitude: nil, horizontalAccuracy: 4)
+        }
+        let heartRate = RecordedRun.HeartRateSample(timestamp: now, beatsPerMinute: 158)
+        sample.heartRates = [heartRate]
+        model.latestHeartRate = heartRate
+        var following = RunPlanFollowing(runSteps: steps)
+        model.planSteps = RunPlan(json: steps)?.expandedSteps ?? []
+        _ = following.progress.advance(model.planSteps, movingSeconds: sample.movingSeconds,
+                                       meters: sample.distanceMeters)
+        sample.plan = following
+        model.run = sample
+        model.phase = .running
+        return model
+    }
+    #endif
 
     // MARK: - Opening and closing
 

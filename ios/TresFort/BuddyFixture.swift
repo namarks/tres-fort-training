@@ -11,6 +11,7 @@ struct BuddyFixture {
     private let inbox = ProcessInfo.processInfo.environment["TRESFORT_UI_BUDDY_INBOX"] == "1"
     private let day = "2026-09-08"
     private var accepted = false
+    private var ended = false
     private var asked = false
     private var sent = 0
     private var replies: [String: String] = [:]
@@ -18,7 +19,7 @@ struct BuddyFixture {
     private var pending: [String: Any]?
 
     func state(for scenario: UIFixtureScenario) -> [String: Any] {
-        guard scenario.isBuddy else { return ["pairs": [], "candidates": [], "updates": []] }
+        guard scenario.isBuddy, !ended else { return ["pairs": [], "candidates": [], "updates": []] }
         if scenario == .buddyInvite {
             var result: [String: Any] = ["pairs": pending.map { [$0] } ?? [], "updates": [], "candidates": []]
             result["invite"] = invite
@@ -111,6 +112,7 @@ struct BuddyFixture {
         case (.buddySupport, "confirm") where !accepted && body["settings"] != nil: accepted = true
         case (.buddySupport, "nudge") where accepted && currentDay && body["message"] as? String == "You got this":
             sent += 1
+        case (.buddyMember, "end") where !inbox: ended = true
         case (.buddyMember, "ask") where currentDay && !asked: asked = true
         case (.buddyMember, "reply"):
             guard let target = body["nudge_id"] as? String, replies[target] == nil,

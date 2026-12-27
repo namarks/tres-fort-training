@@ -102,25 +102,24 @@ class AppStorePackagingTests(unittest.TestCase):
         health = [item['HEALTH_UPDATE_USAGE_DESCRIPTION'] for item in self.shipping_settings(project)
                   if item['PRODUCT_BUNDLE_IDENTIFIER'] == 'com.nmarkspdx.tresfort']
         self.assertEqual(len(health), 2)
-        self.assertTrue(all('does not write to Apple Health' in value for value in health))
+        self.assertTrue(all('saves runs you record' in value for value in health))
         info = plistlib.loads((self.ios / 'TresFort/Info.plist').read_bytes())
         self.assertEqual(info['NSCameraUsageDescription'], '$(CAMERA_USAGE_DESCRIPTION)')
         self.assertEqual(info['NSHealthUpdateUsageDescription'], '$(HEALTH_UPDATE_USAGE_DESCRIPTION)')
         self.assertIn("invited partner's iPhone", info['NSLocalNetworkUsageDescription'])
-        # The shared plist carries the run recorder's keys; the App Store
-        # build removes them from the processed copy.
+        # Both variants must preserve recorder permissions.
         self.assertEqual(info['UIBackgroundModes'], ['location', 'audio', 'bluetooth-central'])
         self.assertIn('heart rate monitor', info['NSBluetoothAlwaysUsageDescription'])
-        self.assertIn('NSBluetoothAlwaysUsageDescription', text)
+        self.assertIn('screen locked', info['NSLocationWhenInUseUsageDescription'])
         self.assertIn('barometer', info['NSMotionUsageDescription'])
-        self.assertIn('NSMotionUsageDescription', text)
-        self.assertIn('Remove run recorder location keys', text)
+        self.assertNotIn('NSMotionUsageDescription', text)
+        self.assertNotIn('Remove run recorder location keys', text)
         # Classes from the calendar stay in TestFlight: the App Store build
         # removes the Calendar purpose string from the processed copy.
         self.assertIn('studio classes you book', info['NSCalendarsFullAccessUsageDescription'])
         self.assertIn('Remove calendar class key', text)
         self.assertIn('Delete :NSCalendarsFullAccessUsageDescription', text)
-        self.assertIn('Delete :${key}', text)
+        self.assertNotIn('Delete :${key}', text)
         self.assertIn('DEBUG APP_STORE_BUILD', text)
         self.assertNotIn('APP_STORE_IPHONE_ONLY', text)
         self.assertIn('TresFortWidgets.appex in Embed Foundation Extensions', text)
@@ -170,7 +169,9 @@ class AppStorePackagingTests(unittest.TestCase):
         invalid = [original.replace('APP_STORE_BUILD', 'APP_STORE_IPHONE_ONLY'),
                    original.replace('APP_STORE_BUILD', ''),
                    original.replace('TARGETED_DEVICE_FAMILY = "1,2";', 'TARGETED_DEVICE_FAMILY = 1;', 1),
-                   original.replace('Remove run recorder location keys', 'Unrelated phase')]
+                   original + 'Remove run recorder location keys',
+                   original.replace('saves runs you record', 'only reads'),
+                   original.replace('Delete :NSCalendarsFullAccessUsageDescription', '')]
         for contents in invalid:
             with self.subTest(project=contents[:40]):
                 self.assertNotEqual(contents, original)

@@ -24,7 +24,8 @@ struct GarminSettingsView: View {
             }
             Section {
                 statusRow
-                if let status = model.status, status.configured {
+                if let status = model.status, status.configured,
+                   DirectConnection.garmin.canManage(connected: status.connected) {
                     if !status.connected || status.needs_reauth || !status.activity_permission {
                         Button(status.connected ? "Reconnect Garmin" : "Connect Garmin") {
                             Task { await model.connect() }
@@ -65,7 +66,9 @@ struct GarminSettingsView: View {
             Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your Garmin workouts are removed from Très Fort and Garmin stops sending new ones. You can connect again anytime.")
+            Text(DirectConnection.garmin.acceptsNewMembers
+                 ? "Your Garmin workouts are removed from Très Fort and Garmin stops sending new ones. You can connect again anytime."
+                 : "Your Garmin workouts are removed from Très Fort and Garmin stops sending new ones. You won’t be able to reconnect in this version of the app.")
         }
     }
 
@@ -114,6 +117,27 @@ struct GarminConnectionRow: View {
     }
 
     var body: some View {
+        let provider = DirectConnection.garmin
+        switch provider.row(connected: model.status?.connected, unavailable: model.statusUnavailable) {
+        case .settings:
+            link
+                .task {
+                    if provider.acceptsNewMembers { await model.loadStatus() }
+                }
+        case .checking:
+            ProgressView()
+                .task { await model.loadStatus() }
+        case .retry:
+            Button("Retry Garmin Connect status check") {
+                Task { await model.loadStatus() }
+            }
+            .accessibilityIdentifier("connections.garmin.retry")
+        case .hidden:
+            EmptyView()
+        }
+    }
+
+    private var link: some View {
         NavigationLink {
             GarminSettingsView(model: model)
         } label: {
@@ -128,6 +152,5 @@ struct GarminConnectionRow: View {
             }
         }
         .accessibilityIdentifier("connections.garmin")
-        .task { await model.loadStatus() }
     }
 }

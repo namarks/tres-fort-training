@@ -15,6 +15,10 @@ describe('public privacy policy', () => {
     const response = await privacyRoutes.request('/privacy');
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/html');
-    expect(await response.text()).toBe(privacyPage({ appHost: true }));
+    const policy = await response.text();
+    expect(policy).toBe(privacyPage({ appHost: true }));
+    expect(policy).toContain('while the screen is locked');
+    expect(policy).toContain('footfall timings');
+    expect(policy).toContain('heart-rate recovery');
   });
 });

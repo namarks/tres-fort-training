@@ -18,12 +18,13 @@ PORTRAIT_SIZES = {'iphone': (1206, 2622), 'iphone-large': (1320, 2868), 'ipad': 
 def screenshot_dimensions(device_family):
     require(device_family in PORTRAIT_SIZES, 'Expected iphone, iphone-large or ipad screenshot family')
     portrait = PORTRAIT_SIZES[device_family]
-    # The 1.2 order (docs/plans/app-store-submission). 02, the run recorder,
-    # joins once its capture exists.
+    # The recorder is iPhone-only. Station is iPad-only.
     images = {name + '.png': portrait for name in
               ('01-today', '03-runner', '04-plan', '05-activity', '06-group')}
     if device_family == 'ipad':
         images['07-station.png'] = portrait
+    else:
+        images['02-recorder.png'] = portrait
     return images
 
 

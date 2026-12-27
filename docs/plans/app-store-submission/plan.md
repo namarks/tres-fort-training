@@ -1,6 +1,6 @@
 # First App Store Submission
 
-Slug: app-store-submission · Status: active · Updated: 2026-12-14 · Theme: release
+Slug: app-store-submission · Status: active · Updated: 2026-12-26 · Theme: release
 
 ## Goal
 
@@ -128,52 +128,33 @@ distribution is not that evidence.
 
 ## Next step
 
-**Now (@owner):** **Très Fort 1.1 (70) is live** as of 2026-11-09
-(release 70), with Precise Location declared and the new subtitle, keywords
-and redesigned screenshots. Next is **1.2 with the run recorder**; the owner
-chose on 2026-11-16 to hold it until the recorder is ready, and on
-2026-12-14 picked shipping 1.2 as the first focus. TestFlight 89, uploaded
-on 2026-12-13, carries every recorder fix (footstep auto-pause on a deployed
-API, 3-2-1 beeps, short step cues, pace-first display) and needs only the
-owner's interval run ([run recorder](../run-recorder/plan.md) P3, P4, P8,
-P9). Shipping 1.2 then needs these changes in the App Store build:
+**Now (@agent):** Qualify the 1.2 public build on the final merged commit.
+The owner confirmed the locked-phone interval run with real stops, music,
+auto-pause and resume, cues, pace and a saved summary on 2026-12-26. No exact
+test build was recorded. The public iPhone build now enables recording on
+iOS 26 or later with Health available. It includes the recorder permission
+text and background modes. iPad retains manual Station. Calendar classes,
+experimental camera counting and the Watch app stay out. New direct WHOOP
+and Garmin connections stay hidden. Existing members can manage theirs.
 
-- remove the recorder gate
-- allow saving runs to Apple Health
-- justify background location in the review notes, and finish the location
-  and Bluetooth permission text
-- decide whether 1.2 shows Garmin: the 2026-12-08 floor has passed, and
-  Garmin's own launch requirements still apply (keep it hidden otherwise)
-- add a switch that hides WHOOP from new members while WHOOP caps the app
-  at 10 members ([WHOOP plan](../whoop/plan.md) P4); the app has none yet
-- update the App Store privacy answers for what 1.2 adds (WHOOP, swim
-  strokes and Apple Watch's effort score, Garmin if shown)
-- add a recorder screenshot
-- use the listing the owner chose on 2026-12-13 (option A): name
-  "Très Fort: Training Planner", subtitle "Lift, run & ride on one plan"
-  and the new keywords, kept in `ios/fastlane/metadata/en-US/` and checked
-  against Apple's limits by `test/app-store-metadata.test.py`. On 2026-12-13
-  the owner also approved the promotional text (the recorder launch line),
-  the description that covers runs, rides and swims (without "It's free") and
-  the screenshot order, so `promotional_text.txt`, `description.txt` and
-  `release_notes.txt` sit beside them. Check What's New against the final 1.2
-  build before submitting. The screenshots, in order: Today with a lift, a
-  run and a ride; the recorder mid-interval; the lifting runner; the Plan
-  tab; a run map with charts; the group feed; iPad Station on iPad only. Each
-  carries a short caption, and they are captured from the 1.2 build.
-  `AppStoreScreenshotTests` captures 01, 03, 04, 05, 06 and 07 from
-  fictional data (`AppStoreListingFixtureData`, `TRESFORT_UI_STORE_LISTING`);
-  `scripts/frame-app-store-screenshots.mjs` puts each under its caption
-  (`ios/fastlane/screenshot-captions.json`). Still to come is 02, the
-  recorder, which needs a simulated run and the recorder gate lifted in the
-  App Store build. The
-  listing names no Apple Watch (App Store builds leave it out), WHOOP
-  (10-member cap) or Garmin unless 1.2 shows it
-- ask for a rating with StoreKit's own prompt (`ReviewPrompt.swift`): two
-  seconds into a quiet moment after the member's third finished workout or
-  recorded run, across at least two days, once per app version, never in a
-  debug build; Profile → About Très Fort links to the App Store's
-  write-a-review page. The owner asked for it on 2026-12-13
+- The [review worksheet](review-1.2.md) covers background tracking,
+  record retention and the data to reconcile with App Privacy. Confirm the
+  published policy and the final candidate agree. Verify the listing and
+  release notes against the actual binary.
+- Capture and inspect the final synthetic listing images. The interval
+  capture uses the real Step view in the debug simulator. The public
+  screenshot set includes 02 only on iPhone and 07 only on iPad.
+  The initial local capture was interrupted before export. Run
+  `scripts/capture-app-store-screenshots.sh` for each family, choosing
+  an installed runtime with `IOS_CAPTURE_RUNTIME` when necessary,
+  then use `scripts/frame-app-store-screenshots.mjs` with the approved captions.
+- Run the complete release check on the exact merged commit, verify
+  compatible deployed services and reviewer access, and select a fresh
+  build number from App Store Connect. Keep 1.1 clients compatible.
+
+**Then (@owner):** Confirm privacy answers, any remaining candidate
+exceptions, and the separate distribution, submission and release actions.
+A beta upload is not the public candidate.
 
 **Also:**
 - **WHOOP and Garmin betas (72, 73):** internal only, never for an App Store

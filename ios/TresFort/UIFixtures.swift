@@ -240,6 +240,9 @@ struct UIFixtureView: View {
                          weightReader: FixtureWeightReader()).environmentObject(auth)
             } else if scenario == .weight {
                 BodyWeightFixtureView(auth: auth)
+            } else if scenario == .appStore, AppStoreListingFixtureData.isEnabled,
+                      ProcessInfo.processInfo.environment["TRESFORT_UI_STORE_INTERVAL"] == "1" {
+                RunRecorderView(model: .listingInterval(), onClose: {})
             } else if scenario == .appStore {
                 // Capture the production view hierarchy with fictional data.
                 // QA fixtures retain their banner; this dedicated asset mode

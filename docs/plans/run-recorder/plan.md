@@ -1,6 +1,6 @@
 # Run recorder on iPhone
 
-Slug: run-recorder · Status: active · Updated: 2026-12-14 · Theme: connected-training
+Slug: run-recorder · Status: active · Updated: 2026-12-26 · Theme: connected-training
 
 ## Goal
 
@@ -47,8 +47,8 @@ coach sees it in the same place as Garmin runs.
   - [x] **(b) Record with a workout session**
     - "Record a run" in Today's "+" menu opens a full-screen recorder on
       iOS 26 or later on iPhone, which supports `HKWorkoutSession`,
-      `HKLiveWorkoutBuilder` and `HKWorkoutRouteBuilder`. On older iOS, on
-      iPad and in the App Store build the entry stays hidden. The app's iOS 17
+      `HKLiveWorkoutBuilder` and `HKWorkoutRouteBuilder`. On older iOS and on
+      iPad the entry stays hidden. The app's iOS 17
       minimum doesn't change.
     - Start, pause, resume and end (save or discard) an outdoor run. The
       screen shows time, miles, current pace over the last 30 seconds,
@@ -62,9 +62,8 @@ coach sees it in the same place as Garmin runs.
     - It asks for When In Use location (precise) and permission to write
       workouts and routes to Apple Health. Updates continue with the phone
       locked through the `location` background mode and a background
-      activity session. The beta's Health update string now says runs are
-      saved; the App Store build keeps its read-only string and removes the
-      location keys from its processed Info.plist, checked by
+      activity session. Both variants describe saving runs to Health
+      and retain the recorder keys. These are checked by
       `test/app-store-packaging.test.py` and a runtime test in both App Store
       shards.
     - The finished run is saved to Apple Health as an `HKWorkout` with its
@@ -94,8 +93,7 @@ coach sees it in the same place as Garmin runs.
     splits, and an optional announcement of each whole unit (split time and
     average pace), off by default and mutable from the header mid-run. Both
     choices stay on the device. Speech ducks other audio, which needs the
-    `audio` background mode; the App Store build removes it with the other
-    background modes.
+    `audio` background mode in both variants.
   - Music that stayed paused (2026-11-13): on the owner's run on 2026-11-12,
     music sometimes paused for an announcement and didn't come back. The
     speaker gave the audio session back the moment the synthesizer reported
@@ -514,8 +512,7 @@ coach sees it in the same place as Garmin runs.
       (0 to 10,000, tenths) into the recording's `elevation_gain_m`; a
       retry fills it when missing and never replaces it. The Apple Health
       workout carries it as its elevation gain.
-    - The App Store build strips `NSMotionUsageDescription` with the other
-      recorder keys.
+    - Both variants explain motion and elevation in `NSMotionUsageDescription`.
   - [x] **(e) Name the heart rate's source** (live, build 67)
     - Apple Health's live workout feed also carries heart rate from
       headphones that measure it (AirPods Pro 3, Powerbeats Pro 2) or a
@@ -638,20 +635,16 @@ mirrors P1's session.
 
 ## Next step
 
-**Now (@owner):** One interval run on TestFlight 89 with real stops and
-music playing, with the phone locked. TestFlight 89 (uploaded 2026-12-13)
-carries everything this plan has merged: P8's freestyle pace-first display
-([PR #56](https://github.com/namarks/tres-fort-training/pull/56)), P4's
-quicker pause right after running
-([PR #57](https://github.com/namarks/tres-fort-training/pull/57)) and its
-pause about a second after the footfalls stop
-([PR #69](https://github.com/namarks/tres-fort-training/pull/69)), whose
-API was deployed first on 2026-12-13, and P9's 3-2-1 beeps and short step
-cues. That one run checks P4, P8's Lock Screen card and pages, P9, and
-P7's summary and heart rate recovery; then delete a test recording on the
-device to close P5. App Store 1.2 waits for this run (the owner's choice,
-2026-11-16), and shipping 1.2 is the owner's first focus from the December
-plan audit (2026-12-14).
+**Now (@agent):** Continue [1.2 qualification](../app-store-submission/plan.md).
+The owner confirmed the recent TestFlight interval run on 2026-12-26.
+The phone stayed locked, music was playing, and stops, auto-pause, resume,
+cues, Lock Screen pace and the saved summary passed. This clears the
+recorder release decision. The exact build and individual cue timings
+were not recorded.
+
+**Then (@owner):** The other device checks below remain distinct, including
+interruption and offline recovery, provider receipt, deleting a test
+recording, the handheld pages and strap recovery.
 
 Where the rest stands, as of 2026-11-18:
 
@@ -698,8 +691,8 @@ Where the rest stands, as of 2026-11-18:
   the recorder is open or a run records, including after a drop. Its
   readings join the run's upload and are added to the Health workout when
   Health allows saving heart rate. Bluetooth permission is asked only on
-  setup. The beta adds `NSBluetoothAlwaysUsageDescription` and the
-  `bluetooth-central` background mode; the App Store build removes both. A
+  setup. Both variants include `NSBluetoothAlwaysUsageDescription` and
+  the `bluetooth-central` background mode. A
   watch that broadcasts heart rate only over ANT+ can't connect, because
   iPhone has no ANT+ radio.
 

@@ -31,12 +31,17 @@ final class ConnectionSetupJourneyTests: XCTestCase {
         XCTAssertTrue(app.scroll(toReveal: app.staticTexts["setup.connectLater"]))
         capture("setup-device-discovery")
 
+        #if APP_STORE_BUILD
+        XCTAssertFalse(app.buttons["connections.garmin"].exists)
+        XCTAssertFalse(app.buttons["connections.whoop"].exists)
+        #else
         revealAndTap(app.buttons["connections.garmin"], in: app, searchingUp: true)
         let garmin = app.navigationBars["Garmin Connect"]
         XCTAssertTrue(garmin.waitForExistence(timeout: UITestWait.screen))
         XCTAssertTrue(app.buttons["garmin.connect"].waitForExistence(timeout: UITestWait.screen))
         garmin.backButton.tapWhenReady()
         assertAppsPage(in: app)
+        #endif
 
         revealAndTap(app.buttons["connections.intervals"], in: app, searchingUp: true)
         let intervals = app.navigationBars["Intervals.icu"]

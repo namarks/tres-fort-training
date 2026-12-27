@@ -22,7 +22,8 @@ struct WhoopSettingsView: View {
             }
             Section {
                 statusRow
-                if let status = model.status, status.configured {
+                if let status = model.status, status.configured,
+                   DirectConnection.whoop.canManage(connected: status.connected) {
                     if !status.connected || status.needs_reauth {
                         Button(status.needs_reauth ? "Reconnect WHOOP" : "Connect WHOOP") {
                             Task { await model.connect() }
@@ -68,7 +69,9 @@ struct WhoopSettingsView: View {
             Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your WHOOP workouts and recovery are removed from Très Fort. You can connect again anytime.")
+            Text(DirectConnection.whoop.acceptsNewMembers
+                 ? "Your WHOOP workouts and recovery are removed from Très Fort. You can connect again anytime."
+                 : "Your WHOOP workouts and recovery are removed from Très Fort. You won’t be able to reconnect in this version of the app.")
         }
     }
 
@@ -114,6 +117,27 @@ struct WhoopConnectionRow: View {
     }
 
     var body: some View {
+        let provider = DirectConnection.whoop
+        switch provider.row(connected: model.status?.connected, unavailable: model.statusUnavailable) {
+        case .settings:
+            link
+                .task {
+                    if provider.acceptsNewMembers { await model.loadStatus() }
+                }
+        case .checking:
+            ProgressView()
+                .task { await model.loadStatus() }
+        case .retry:
+            Button("Retry WHOOP status check") {
+                Task { await model.loadStatus() }
+            }
+            .accessibilityIdentifier("connections.whoop.retry")
+        case .hidden:
+            EmptyView()
+        }
+    }
+
+    private var link: some View {
         NavigationLink {
             WhoopSettingsView(model: model)
         } label: {
@@ -130,7 +154,6 @@ struct WhoopConnectionRow: View {
             }
         }
         .accessibilityIdentifier("connections.whoop")
-        .task { await model.loadStatus() }
     }
 }
 
