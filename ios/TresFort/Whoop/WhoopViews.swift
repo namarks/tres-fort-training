@@ -22,7 +22,8 @@ struct WhoopSettingsView: View {
             }
             Section {
                 statusRow
-                if let status = model.status, status.configured {
+                if let status = model.status, status.configured,
+                   DirectConnection.whoop.canManage(connected: status.connected) {
                     if !status.connected || status.needs_reauth {
                         Button(status.needs_reauth ? "Reconnect WHOOP" : "Connect WHOOP") {
                             Task { await model.connect() }
@@ -114,6 +115,17 @@ struct WhoopConnectionRow: View {
     }
 
     var body: some View {
+        if DirectConnection.whoop.canManage(connected: model.status?.connected == true) {
+            link
+                .task { await model.loadStatus() }
+        } else if model.status == nil && !model.statusUnavailable {
+            // Check for a pre-existing connection without advertising signup.
+            ProgressView()
+                .task { await model.loadStatus() }
+        }
+    }
+
+    private var link: some View {
         NavigationLink {
             WhoopSettingsView(model: model)
         } label: {
@@ -130,7 +142,6 @@ struct WhoopConnectionRow: View {
             }
         }
         .accessibilityIdentifier("connections.whoop")
-        .task { await model.loadStatus() }
     }
 }
 

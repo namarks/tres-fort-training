@@ -102,6 +102,27 @@ final class BuddyJourneyTests: XCTestCase {
         XCTAssertTrue(invite.waitForExistence(timeout: UITestWait.screen))
     }
 
+    func testEndingAMutualPairingRemovesTheCardAndTodayReply() {
+        let app = launch("buddy-member", permission: "denied")
+        let today = app.descendants(matching: .any)["buddies.today.\(pair)"]
+        XCTAssertTrue(today.waitForExistence(timeout: UITestWait.screen))
+        app.tabBars.buttons["Buddies"].tap()
+        let sharing = app.buttons["buddies.sharing.\(pair)"]
+        reveal(sharing, in: app)
+        sharing.tap()
+        let end = app.buttons["buddies.end.\(pair)"]
+        reveal(end, in: app)
+        end.tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", "End pairing")).firstMatch.tapWhenReady()
+        XCTAssertTrue(end.waitForNonExistence(timeout: UITestWait.screen))
+        XCTAssertTrue(app.staticTexts["Keep each other going"].waitForExistence(timeout: UITestWait.screen))
+        XCTAssertFalse(sharing.exists)
+        app.tabBars.buttons["Today"].tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: UITestWait.screen))
+        XCTAssertFalse(today.exists)
+        XCTAssertFalse(app.buttons["buddies.reply.\(nudge).0"].exists)
+    }
+
     func testColdLaunchNotificationReplyReachesToday() {
         let app = launch("buddy-member", permission: "granted", notificationReply: true)
         XCTAssertTrue(app.staticTexts["buddy.notification.result"].waitForExistence(timeout: UITestWait.screen))

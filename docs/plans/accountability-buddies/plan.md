@@ -1,6 +1,6 @@
 # Accountability Buddies
 
-Slug: accountability-buddies · Status: active · Updated: 2026-12-16 · Theme: connected-training
+Slug: accountability-buddies · Status: active · Updated: 2026-12-26 · Theme: connected-training
 
 ## Goal
 
@@ -94,23 +94,24 @@ encouragement between members.)
 
 ## Next step
 
-**Now (@owner):** on an entitled TestFlight build (89 or later), tap
-Profile → Notifications → "Send a test notification" on a physical iPhone
-and confirm receipt. The Worker side
-([PR #65](https://github.com/namarks/tres-fort-training/pull/65)) and the
-iPhone half ([PR #67](https://github.com/namarks/tres-fort-training/pull/67))
-are merged, migration 0082 is applied, the API was deployed from main on
-2026-12-13 with both `APNS_KEY_ID` and `APNS_PRIVATE_KEY` set, and
-TestFlight 89 (uploaded 2026-12-13) carries the Push Notifications
-entitlement. P0 closes once that test push arrives.
+**Now (@owner):** On a physical iPhone using TestFlight, open Profile →
+Notifications → Send a test notification and confirm receipt. With a second
+consenting member, exchange a one-use code, review each member's sharing,
+accept, request encouragement from Today, send a fixed message, reply and
+end the pairing. Verify the updates disappear on both phones. Check
+denied notification permission separately from delivery.
 
-**Then (@agent)** After merge and separate release approvals, apply
-`0085_buddy_invites.sql` before deploying the API, then deploy the web
-client and distribute a build containing Buddies after the release check
-passes on that exact main commit. Keep buddy pushes
-off until the owner explicitly authorizes production notifications. Check
-two consenting accounts on devices, including a cold-launch action, a reply
-from Today, a missed day, quiet hours and ending the pairing.
+The private invitation migration, API and web release were recorded on
+2026-12-16 and the iPhone changes reached TestFlight. Do not repeat the
+migration based on this checklist. On 2026-12-26 the two-account local
+browser journey passed through ending the pairing. The 99 focused Worker
+tests also passed, including quiet hours and suppression. A synthetic
+iPhone journey covers ending a mutual pairing. Physical acceptance remains
+open. A personal test notification does not enable buddy pushes.
+
+**Then (@owner):** External sends still need explicit production approval.
+Only after that approval, confirm a real missed-day alert, quiet hours
+and a cold-launch action on two consenting devices.
 
 ## Notes / open questions
 

@@ -24,7 +24,8 @@ struct GarminSettingsView: View {
             }
             Section {
                 statusRow
-                if let status = model.status, status.configured {
+                if let status = model.status, status.configured,
+                   DirectConnection.garmin.canManage(connected: status.connected) {
                     if !status.connected || status.needs_reauth || !status.activity_permission {
                         Button(status.connected ? "Reconnect Garmin" : "Connect Garmin") {
                             Task { await model.connect() }
@@ -114,6 +115,17 @@ struct GarminConnectionRow: View {
     }
 
     var body: some View {
+        if DirectConnection.garmin.canManage(connected: model.status?.connected == true) {
+            link
+                .task { await model.loadStatus() }
+        } else if model.status == nil && !model.statusUnavailable {
+            // Check for a pre-existing connection without advertising signup.
+            ProgressView()
+                .task { await model.loadStatus() }
+        }
+    }
+
+    private var link: some View {
         NavigationLink {
             GarminSettingsView(model: model)
         } label: {
@@ -128,6 +140,5 @@ struct GarminConnectionRow: View {
             }
         }
         .accessibilityIdentifier("connections.garmin")
-        .task { await model.loadStatus() }
     }
 }

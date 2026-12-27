@@ -54,3 +54,31 @@ struct ConnectionRowSubtitle: View {
         }
     }
 }
+
+/// The public build offers new connections only after each provider is
+/// cleared for launch. Members who connected in beta retain their controls.
+enum DirectConnection {
+    case garmin, whoop
+
+    var acceptsNewMembers: Bool {
+        #if APP_STORE_BUILD
+        switch self {
+        case .garmin: return false
+        case .whoop: return false
+        }
+        #else
+        return true
+        #endif
+    }
+
+    func canManage(connected: Bool) -> Bool {
+        acceptsNewMembers || connected
+    }
+
+    static var profileSummary: String {
+        let names = ["Apple Health", "intervals.icu"]
+            + (garmin.acceptsNewMembers ? ["Garmin Connect"] : [])
+            + (whoop.acceptsNewMembers ? ["WHOOP"] : [])
+        return names.formatted(.list(type: .and))
+    }
+}

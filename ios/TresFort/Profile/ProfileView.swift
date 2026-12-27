@@ -465,7 +465,7 @@ private struct ProfileConnectionsLabel: View {
             Image(systemName: "link").foregroundStyle(Theme.muted)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Connections")
-                Text("Apple Health, Garmin Connect, intervals.icu and WHOOP")
+                Text(DirectConnection.profileSummary)
                     .font(.footnote)
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

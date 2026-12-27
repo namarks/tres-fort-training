@@ -2,6 +2,19 @@ import XCTest
 @testable import TresFort
 
 final class ConnectionRowStatusTests: XCTestCase {
+    func testLimitedProvidersRetainManagementForExistingMembers() {
+        for provider in [DirectConnection.garmin, .whoop] {
+            XCTAssertTrue(provider.canManage(connected: true))
+            #if APP_STORE_BUILD
+            XCTAssertFalse(provider.canManage(connected: false))
+            XCTAssertFalse(DirectConnection.profileSummary.contains("Garmin"))
+            XCTAssertFalse(DirectConnection.profileSummary.contains("WHOOP"))
+            #else
+            XCTAssertTrue(provider.canManage(connected: false))
+            #endif
+        }
+    }
+
     func testUnknownStatusIsChecking() {
         XCTAssertEqual(ConnectionRowStatus.from(configured: nil, connected: false, needsReauth: false), .checking)
     }
