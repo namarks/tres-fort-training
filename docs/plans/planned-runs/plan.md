@@ -1,6 +1,6 @@
 # Planned runs with pace and heart rate targets
 
-Slug: planned-runs · Status: active · Updated: 2026-12-14 · Theme: connected-training
+Slug: planned-runs · Status: active · Updated: 2026-12-26 · Theme: connected-training
 
 ## Goal
 
@@ -300,9 +300,10 @@ intervals.icu, which stays the store of completed runs.
 
 ## Next step
 
-**Now (@owner):** Run an interval session (P4) on TestFlight 89, the same run as the [run recorder](../run-recorder/plan.md)'s device check; the first heart rate run
-is done, and the 2026-11-17 Easy Run + Strides on TestFlight 1.2 (83) was a
-planned run with steps. P10 (change a day's run from its details) merged on
+**Now (@owner):** The locked-phone interval run and cues passed on a recent
+TestFlight build (confirmed 2026-12-26). Compare the uploaded run with
+the prescription in intervals.icu to finish the remaining P4 assessment.
+P10 (change a day's run from its details) merged on
 2026-11-18 (public PR #15) and is in TestFlight 84 and later; it needs no
 Worker deploy. Check it by tapping a step on a
 dated run's Details and changing its heart rate target for that day.

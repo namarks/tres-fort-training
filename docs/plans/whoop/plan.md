@@ -1,6 +1,6 @@
 # WHOOP data in Tres Fort
 
-Slug: whoop · Status: active · Updated: 2026-12-14 · Theme: connected-training
+Slug: whoop · Status: active · Updated: 2026-12-26 · Theme: connected-training
 
 ## Goal
 
@@ -125,9 +125,9 @@ app is registered (name Tres Fort, privacy policy
 `https://tres-fort.nmarkspdx.workers.dev/webhooks/whoop`, every read scope
 plus `offline`).
 
-**Before App Store 1.2:** the app has no switch to hide WHOOP while WHOOP
-allows only 10 members before P4's approval, and the App Store privacy
-answers need WHOOP's data added (see the
+**Before App Store 1.2:** the public build hides new WHOOP connections pending
+P4 approval. Retain management for existing members and check WHOOP's data
+in the App Store privacy answers (see the
 [App Store plan](../app-store-submission/plan.md)).
 
 **Shipped (2026-11-08):** with the owner's go-ahead, migration 0070, Worker, the website's WHOOP privacy text and beta

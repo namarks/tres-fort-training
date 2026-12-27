@@ -56,7 +56,7 @@ PY
 phase='build and tests'
 if ! APP_STORE_BUILD=1 IOS_KEEP_RESULTS=1 IOS_EVIDENCE_DIR="$scratch/results" \
   bash "$repo_root/scripts/verify-ios.sh" \
-    --runtime com.apple.CoreSimulator.SimRuntime.iOS-26-2 \
+    --runtime "${IOS_CAPTURE_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-26-2}" \
     --device "$device" \
     --only-testing TresFortUITests/AppStoreScreenshotTests >"$scratch/verify.log" 2>&1; then
   cat "$scratch/verify.log" >&2

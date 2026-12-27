@@ -47,7 +47,7 @@ if name == 'xcrun':
 elif name == 'xcodegen' and args[0] == 'generate':
     project = pathlib.Path(args[args.index('--spec') + 1]).parent / 'TresFort.xcodeproj'
     project.mkdir(exist_ok=True)
-    contents = 'APP_STORE_BUILD\\nRemove run recorder location keys\\n' + 'TARGETED_DEVICE_FAMILY = "1,2";\\n' * 4
+    contents = 'APP_STORE_BUILD\\nsaves runs you record Delete :NSCalendarsFullAccessUsageDescription\\n' + 'TARGETED_DEVICE_FAMILY = "1,2";\\n' * 4
     (project / 'project.pbxproj').write_text(os.environ.get('MOCK_PROJECT_CONTENTS', contents))
 elif name == 'xcodebuild' and args[0] in ['build-for-testing', 'test-without-building']:
     if args[0] == 'build-for-testing' and os.environ.get('MOCK_BUILD_LOG'):

@@ -34,10 +34,11 @@ class AssetValidationTests(unittest.TestCase):
     def test_ipad_capture_is_portrait_and_validator_accepts_known_orientations(self):
         iphone = screenshot_dimensions('iphone')
         ipad = screenshot_dimensions('ipad')
-        self.assertEqual(len(iphone), 5)
+        self.assertEqual(len(iphone), 6)
+        self.assertIn('02-recorder.png', iphone)
         self.assertEqual(set(iphone.values()), {(1206, 2622)})
-        self.assertEqual(set(ipad), set(iphone) | {'07-station.png'})
-        self.assertEqual({ipad[name] for name in iphone}, {(2064, 2752)})
+        self.assertEqual(set(ipad), (set(iphone) - {'02-recorder.png'}) | {'07-station.png'})
+        self.assertEqual({ipad[name] for name in iphone if name != '02-recorder.png'}, {(2064, 2752)})
         self.assertEqual(ipad['07-station.png'], (2064, 2752))
         with self.assertRaises(ValueError): screenshot_dimensions('unknown')
         for dimensions in ((2064, 2752), (2752, 2064)):

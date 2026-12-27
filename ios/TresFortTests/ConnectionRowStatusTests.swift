@@ -2,6 +2,31 @@ import XCTest
 @testable import TresFort
 
 final class ConnectionRowStatusTests: XCTestCase {
+    func testLimitedProvidersRetainManagementForExistingMembers() {
+        for provider in [DirectConnection.garmin, .whoop] {
+            XCTAssertTrue(provider.canManage(connected: true))
+            #if APP_STORE_BUILD
+            XCTAssertFalse(provider.canManage(connected: false))
+            XCTAssertFalse(DirectConnection.profileSummary.contains("Garmin"))
+            XCTAssertFalse(DirectConnection.profileSummary.contains("WHOOP"))
+            #else
+            XCTAssertTrue(provider.canManage(connected: false))
+            #endif
+        }
+    }
+
+    func testRestrictedRowOffersRetryUntilStatusIsKnown() {
+        typealias Row = DirectConnection.Row
+        XCTAssertEqual(Row.resolve(acceptsNewMembers: false, connected: nil, unavailable: false), .checking)
+        XCTAssertEqual(Row.resolve(acceptsNewMembers: false, connected: nil, unavailable: true), .retry)
+        XCTAssertEqual(Row.resolve(acceptsNewMembers: false, connected: false, unavailable: true), .retry)
+        XCTAssertEqual(Row.resolve(acceptsNewMembers: false, connected: false, unavailable: false), .hidden)
+        for failed in [true, false] {
+            XCTAssertEqual(Row.resolve(acceptsNewMembers: false, connected: true, unavailable: failed), .settings)
+            XCTAssertEqual(Row.resolve(acceptsNewMembers: true, connected: nil, unavailable: failed), .settings)
+        }
+    }
+
     func testUnknownStatusIsChecking() {
         XCTAssertEqual(ConnectionRowStatus.from(configured: nil, connected: false, needsReauth: false), .checking)
     }

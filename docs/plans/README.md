@@ -98,13 +98,10 @@ until their named authority, evidence, or activation condition is satisfied.
 ### Release (`release`)
 
 - [First App Store submission](app-store-submission/plan.md) — **active**;
-  Très Fort 1.1 (70) is live on the App Store as of 2026-11-09. 1.2 waits
-  for the run recorder (owner, 2026-11-16) and is the owner's first focus
-  (2026-12-14): TestFlight 89 carries every recorder fix and needs the
-  owner's interval run, then the 1.2 build changes (recorder gate,
-  permission text, a WHOOP hide switch, the Garmin decision, privacy
-  answers). The waived device checks and the backend-compatibility
-  obligation for live clients remain open.
+  1.2 includes the recorder on supported iPhones after the owner confirmed
+  the interval run. New direct Garmin and WHOOP signups remain hidden in
+  the public build. Finish the privacy review, final captures and exact
+  release qualification before submission. Preserve compatibility with 1.1.
 
 ### Coaching (`coaching`)
 
@@ -199,12 +196,9 @@ integration or social breadth.
   and immediate connect/reconnect activity sync with recovery actions. P2
   corrections/deletions is the next candidate; rollout remains deferred.
 - [Accountability buddies](accountability-buddies/plan.md) — **active**;
-  a member picks a buddy from their groups who gets a push the morning
-  after a missed workout and can answer with one tap (option B, owner
-  2026-12-13). P0's server push is live (APNs keys set, TestFlight 89) and
-  needs the owner's test notification; P1 to P3, pairing, alerts and the
-  one-tap reply, are the owner's third focus (2026-12-14). It succeeds the
-  abandoned group plan for encouragement between members.
+  two members pair by private code and choose what to share. Two-phone
+  acceptance and test notification receipt remain open. Production buddy
+  pushes require separate authorization.
 - [Classes on the plan](classes-on-the-plan/plan.md) — **active**;
   booked yoga, pilates and other studio classes appear on the plan on
   their own from the phone's calendar, finished ones are marked done from
@@ -220,8 +214,7 @@ integration or social breadth.
   rate recovery and P8's time left in the step are released. TestFlight 89
   (2026-12-13) carries P4's auto-pause about a second after the footfalls
   stop, P8's pace-first display and P9's 3-2-1 beeps and short step cues;
-  one interval run with stops and music checks them. App Store 1.2 waits
-  for this.
+  the owner confirmed the locked-phone interval check on 2026-12-26.
 - [Run detail charts](run-detail-charts/plan.md) — **gated**; pace, heart
   rate and elevation charts for a run in the app and on the web, the map
   following the chart, and a ride's power, cadence, best efforts and time in
@@ -237,7 +230,7 @@ integration or social breadth.
   display, guidance, cues, step editor, watch-style layout, finished run,
   "New run" from a weekday, laps per step) are released and in TestFlight
   1.2 (83). P10, changing a day's run from its details, is in TestFlight 84
-  and later; P4 is the owner's interval run on TestFlight 89.
+  and later; P4 still needs a comparison with the intervals.icu upload.
 - [Tres Fort on Apple Watch](apple-watch/plan.md) — **active**; a Watch
   app with Today and a complication (P4), then lifting from the wrist: the
   Watch drives the iPhone's runner the way a linked iPad does (P5). Runs on
