@@ -297,8 +297,8 @@ integration or social breadth.
   guided block start and adding to a day by type (public PR #13) on
   2026-11-19, and a three-step first-run setup and a Settings page that
   connects intervals.icu and WHOOP and manages AI coach access on
-  2026-11-22. Running, Recovery and Records pages follow, with no outside
-  gate. Training stays on the iPhone.
+  2026-11-22. Running and rides, Recovery and Records are implemented
+  and await a web release. Training stays on the iPhone.
 
 - [Tres Fort on Android](android-app/plan.md) — **gated**; a native
   Kotlin and Jetpack Compose app on Google Play (owner, 2026-11-29) with

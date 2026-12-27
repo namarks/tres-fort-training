@@ -1,6 +1,6 @@
 # Plan on the web
 
-Slug: web-app · Status: active · Updated: 2026-12-15 · Theme: platform
+Slug: web-app · Status: active · Updated: 2026-12-26 · Theme: platform
 
 ## Goal
 
@@ -634,8 +634,14 @@ partner training are not web features.
     and holds, estimated maximum, and source-set links into exact workout
     correction. Broader volume/muscle summaries remain extensions, not a
     missing Strength page.
-  - Still to do in P3: broader strength summaries, Running and rides (weekly distance, pace at a heart
-    rate, best efforts, two runs side by side), Recovery and Records pages,
+  - Progress now includes Running and rides, Recovery and Records. Running
+    and rides compare weekly distance, pace or speed by session-average
+    heart rate, best efforts and two sessions. Records lead to their
+    underlying activities. Only a connected member can see their WHOOP
+    recovery readings. The pages use the shared range and existing member
+    APIs. A synthetic desktop and narrow-screen journey covers navigation,
+    unavailable readings, comparisons, and the links back to Activity.
+  - Still to do in P3: broader strength summaries,
     a custom date range, planned against done (needs the plan as it stood on
     each past date, since the calendar keeps no past schedule), the app's
     weight detail, and typing in an activity.
@@ -699,9 +705,8 @@ setup and Settings work (P1 setup, P4 Connections and AI coach, public
 [PR #29](https://github.com/namarks/tres-fort-training/pull/29)) merged and
 was released on 2026-11-22, the API first and then `tres-fort-web`.
 
-**Next (@agent):** P3's Running, Recovery and Records pages, then the rest
-of P4 (profile, units, training profile, export, deletion). Both need no
-outside gate.
+**Next (@agent):** Continue P4 (profile, units, training profile, export,
+deletion). The three new P3 pages still need a separately approved web release.
 
 The rebuilt second and third steps of building a program (P2, owner's pick
 of 2026-12-15: a start and a finish for each workout, then a calendar to
@@ -731,9 +736,7 @@ block's own list is [progressive plans](../progressive-plans/plan.md) P7.
 
 **Later (@agent):** Date-only replacement of scheduled extras, and a second
 workout on one date from the Add box, still need a shared replacement and
-lineage contract, as described in member activation P7. The remaining P3
-analysis pages (Running, Recovery, Records) and the rest of P4 (profile,
-units, training profile, export, deletion) keep their own scope.
+lineage contract, as described in member activation P7. P3's remaining work and P4 keep their own scope.
 
 **Release rule (@owner):** Deploy a compatible API before web bundles that
 need its changed request shapes. Repository completion does not prove the

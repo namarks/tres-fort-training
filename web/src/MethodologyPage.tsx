@@ -18,6 +18,8 @@ export const METHOD_SECTIONS = [
   { id: 'lifting', title: 'Lifting' },
   { id: 'load', title: 'Training load' },
   { id: 'fitness', title: 'Fitness, fatigue and form' },
+  { id: 'endurance', title: 'Running and rides' },
+  { id: 'recovery', title: 'WHOOP recovery' },
   { id: 'records', title: 'Records and highlights' },
   { id: 'event', title: 'Your event' },
   { id: 'walking', title: 'Running and walking' },
@@ -131,7 +133,19 @@ export function Methodology({ section }: { section: MethodSection | null }) {
         <p>Both start at zero on your first day with a load, so fitness needs about six weeks of history to settle. Form above 5 reads as fresh, −10 to 5 as steady, −30 to −10 as building, and below −30 as a heavy load. When researchers fit the time constants to individual athletes, the values come out uncertain and differ from person to person (Hellard and colleagues, 2006), so treat these lines as a guide to trends in your own training, not as a prediction of how you will perform.</p>
       </Section>
 
+      <Section id="endurance">
+        <p>Distance and time include every recorded value for that sport. For average pace or speed, only sessions with both figures count. We divide total moving time by total distance for runs, and distance by time for rides. When moving time is missing we use elapsed time.</p>
+        <p>Heart rate groups use each session’s average in bands of ten beats per minute. Pace and speed in a band include the entire session, walking breaks included. Terrain, weather and stops can differ between sessions.</p>
+        <p>Best efforts show the longest session and the fastest over at least {mileOrMore} in the selected range. A partly walked run uses its longest continuous running stretch for fastest pace. A best in this range can be your first session. Earning a record also requires an earlier session to beat.</p>
+      </Section>
+
+      <Section id="recovery">
+        <p>WHOOP supplies recovery score, time asleep, heart rate variability (HRV), resting heart rate and strain. Each average counts only dates with that reading, including scores that WHOOP marks as calibrating. We use the last sleep cycle ending on each wake date. Strain stays separate from training load.</p>
+        <p>All time follows the same range as Overview, starting in the week of your first training session. You can choose a fixed range to see earlier readings. These figures stay private to your account.</p>
+      </Section>
+
       <Section id="records">
+        <p>Records counts every badge earned in the selected period. Two badges in the same session count twice. Earlier sessions still set the baseline even when they fall outside the selected period.</p>
         <p>A badge marks a record as it stood on the session’s own date, so an old run that was your longest at the time keeps its badge. Your first session of a kind has nothing to beat and earns none.</p>
         <ul className="methodology-list">
           <li><strong>Longest yet</strong>: farther than every earlier run, ride, walk, hike or swim of that kind.</li>

@@ -48,6 +48,10 @@ import { Methodology, methodologyHref, type MethodSection } from './MethodologyP
 import { EventPage } from './EventPage';
 import type { Catalog, Write } from './WorkoutEditor';
 import { StrengthPage } from './StrengthPage';
+import { EndurancePage } from './EndurancePage';
+import { RecordsPage } from './RecordsPage';
+import { RecoveryPage, useWhoopAccess } from './RecoveryPage';
+import { distanceFor } from './progress';
 
 const KIND_DISTANCE: Record<string, string> = {
   run: 'Run distance', ride: 'Ride distance', swim: 'Swim distance', walk: 'Walk distance', hike: 'Hike distance',
@@ -66,9 +70,11 @@ export { activityHref };
  * trained over a chosen range, beside the range before it. Event follows the
  * member's goal event; Methodology explains every figure.
  */
-export type AnalysisPageKey = 'overview' | 'load' | 'strength' | 'event' | 'methodology';
+export type AnalysisPageKey = 'overview' | 'load' | 'strength' | 'running' | 'rides' | 'records' | 'recovery' | 'event' | 'methodology';
 
-export function AnalysisPage({ state, page, section, write, busy, catalog, retryCatalog }: {
+export function AnalysisPage({ state, page, section, write, busy, catalog, retryCatalog, accountId, onSignedOut }: {
+  accountId: string;
+  onSignedOut: (error: unknown) => void;
   state: StateResponse;
   page: AnalysisPageKey;
   section: MethodSection | null;
@@ -83,7 +89,15 @@ export function AnalysisPage({ state, page, section, write, busy, catalog, retry
   const [rangeKey, setRangeKey] = useState<RangeKey>(() => storedRange() ?? '12w');
   const [compare, setCompare] = useState(true);
   const range = useMemo(() => rangeFor(rangeKey, today, earliestDate(entries)), [rangeKey, today, entries]);
-  const comparing = page === 'overview' && compare && range.previous !== null;
+  const comparing = compare && range.previous !== null;
+  const reportRange = useMemo(() => comparing ? range : { ...range, previous: null }, [range, comparing]);
+  const whoop = useWhoopAccess(accountId, page === 'recovery', onSignedOut);
+  const distancePage = page === 'running' || page === 'rides';
+  const metrics = distancePage || page === 'records' || (page === 'recovery' && whoop.access === 'connected');
+  const sport = page === 'rides' ? 'ride' : 'run';
+  const sportEntries = useMemo(() => distancePage ? entries.filter(e => e.category === (sport === 'ride' ? 'rides' : 'runs')) : [],
+    [entries, distancePage, sport]);
+  const sportWeeks = useMemo(() => distancePage && bucketsFor(sportEntries, range), [distancePage, sportEntries, range]);
 
   function chooseRange(key: RangeKey) {
     setRangeKey(key);
@@ -94,21 +108,34 @@ export function AnalysisPage({ state, page, section, write, busy, catalog, retry
     <main className="training-frame analysis-main progress-page">
       <div className="progress-row">
         <h1>Progress</h1>
-        {(page === 'overview' || page === 'load') && (
+        {(page === 'overview' || page === 'load' || metrics) && <div className="progress-row">
+          {metrics && range.previous && <label className="compare-toggle">
+            <input type="checkbox" checked={comparing} onChange={e => setCompare(e.target.checked)} />
+            Compare periods
+          </label>}
           <select aria-label="Time period" value={rangeKey} onChange={e => chooseRange(e.target.value as RangeKey)}>
             {RANGE_KEYS.map(key => <option key={key} value={key}>{key === 'all' ? 'All time' : RANGE_NAMES[key]}</option>)}
           </select>
-        )}
+        </div>}
       </div>
       <nav className="plan-tabs" aria-label="Progress">
         <a href="#analysis" aria-current={page === 'overview' ? 'page' : undefined}>Overview</a>
         <a href="#analysis/strength" aria-current={page === 'strength' ? 'page' : undefined}>Strength</a>
+        <a href="#analysis/running" aria-current={distancePage ? 'page' : undefined}>Running and rides</a>
         <a href="#analysis/load" aria-current={page === 'load' ? 'page' : undefined}>Training load</a>
+        {whoop.access === 'connected' && <a href="#analysis/recovery" aria-current={page === 'recovery' ? 'page' : undefined}>Recovery</a>}
+        <a href="#analysis/records" aria-current={page === 'records' ? 'page' : undefined}>Records</a>
         <a href="#analysis/event" aria-current={page === 'event' ? 'page' : undefined}>Event</a>
       </nav>
       {page === 'strength' ? <StrengthPage state={state} catalog={catalog} retryCatalog={retryCatalog} today={today} />
         : page === 'methodology' ? <Methodology section={section} />
         : page === 'event' ? <EventPage state={state} entries={entries} today={today} miles={miles} write={write} busy={busy} />
+        : page === 'recovery' ? <RecoveryPage key={JSON.stringify(reportRange)} status={whoop}
+            accountId={accountId} range={reportRange} onSignedOut={onSignedOut} entries={entries} />
+        : page === 'records' ? <RecordsPage state={state} catalog={catalog} retryCatalog={retryCatalog} entries={entries}
+            range={reportRange} miles={miles} />
+        : sportWeeks ? <EndurancePage key={sport} entries={sportEntries} state={state} range={reportRange} miles={miles}
+            kind={sport} chart={<PeriodChart key={range.key} series={sportWeeks} range={range} load={false} distance={miles ? 'mi' : 'km'} />} />
         : entries.length === 0 ? (
           <section className="analysis-card">
             <h2>No sessions logged yet</h2>
@@ -116,7 +143,7 @@ export function AnalysisPage({ state, page, section, write, busy, catalog, retry
           </section>
         ) : (
           <Overview state={state} entries={entries} range={range} load={page === 'load'} catalog={catalog}
-            comparing={comparing} onCompare={setCompare} miles={miles} />
+            comparing={page === 'overview' && comparing} onCompare={setCompare} miles={miles} />
         )}
     </main>
   );
@@ -500,15 +527,17 @@ function sessionFacts(entry: Entry, miles: boolean): string {
 }
 
 /** Real buttons expose each period's value and open its exact sessions, including same-day workouts. */
-function PeriodChart({ series: { buckets, unit }, range, load }: {
-  series: ReturnType<typeof bucketsFor>; range: Range; load: boolean;
+function PeriodChart({ series: { buckets, unit }, range, load, distance }: {
+  series: ReturnType<typeof bucketsFor>; range: Range; load: boolean; distance?: 'mi' | 'km';
 }) {
   // Store the selected period on this history entry so Back from a session
   // restores the drilldown without changing bookmarked URLs.
   const [index, setIndex] = useState(() => {
     const saved = typeof window !== 'undefined' && window.history.state?.progressPeriod;
     const i = saved?.range === range.key ? buckets.findIndex(b => b.start === saved.start) : -1;
-    return i < 0 ? buckets.length - 1 : i;
+    if (i >= 0) return i;
+    if (distance) for (let n = buckets.length - 1; n >= 0; n--) if (buckets[n]!.sessions) return n;
+    return buckets.length - 1;
   });
   function select(i: number) {
     setIndex(i);
@@ -517,20 +546,29 @@ function PeriodChart({ series: { buckets, unit }, range, load }: {
   }
   const selected = buckets[index] ?? buckets[buckets.length - 1]!;
   const [ref, width] = useWidth<HTMLDivElement>();
-  const counts = !load && !buckets.some(b => totalSeconds(b.seconds) > 0);
-  const value = (b: Bucket) => load ? b.load : counts ? b.sessions : totalSeconds(b.seconds);
-  const display = (n: number | null) => n === null ? 'No score' : load || counts ? n.toLocaleString('en-US') : formatDuration(n);
+  const counts = !load && !buckets.some(b => distance ? distanceFor(b.entries) : totalSeconds(b.seconds) > 0);
+  const showDistance = distance && !counts;
+  const value = (b: Bucket) => {
+    if (load) return b.load;
+    if (counts) return b.sessions;
+    if (!distance) return totalSeconds(b.seconds);
+    const meters = distanceFor(b.entries);
+    return meters === null ? null : meters / (distance === 'mi' ? 1609.344 : 1000);
+  };
+  const display = (n: number | null) => showDistance ? n === null ? '—' : `${Number(n.toFixed(1))} ${distance}`
+    : n === null ? 'No score' : load || counts ? n.toLocaleString('en-US') : formatDuration(n);
   const label = (b: Bucket) => unit === 'week' ? `Week of ${shortDate(b.start)}` : monthLabel(b.start, true);
   const reading = (b: Bucket) => !b.sessions ? 'No sessions logged'
     : [sessionCount(b.sessions), totalSeconds(b.seconds) ? formatDuration(totalSeconds(b.seconds)) : 'Time unknown',
+       showDistance && (value(b) === null ? 'Distance unknown' : display(value(b))),
        load && (b.load === null ? 'No score' : `Load ${display(b.load)}`),
        load && b.estimated > 0 && `${b.estimated} estimated from effort`].filter(Boolean).join(' · ');
-  const step = load || counts ? 2 : 120;
+  const step = showDistance ? 1 : load || counts ? 2 : 120;
   const max = Math.max(...buckets.map(b => value(b) ?? 0), step);
   const upper = Math.ceil(niceCeiling(max / step)) * step;
   const compact = width > 0 && (width - 52) / buckets.length < 32;
   const stride = Math.max(1, Math.ceil((buckets.length * 66) / Math.max(width - 52, 220)));
-  const title = `${load ? 'Training load' : counts ? 'Sessions' : 'Training time'} by ${unit}`;
+  const title = `${showDistance ? 'Distance' : load ? 'Training load' : counts ? 'Sessions' : 'Training time'} by ${unit}`;
   function move(event: KeyboardEvent<HTMLButtonElement>, i: number) {
     const target = event.key === 'ArrowLeft' ? i - 1 : event.key === 'ArrowRight' ? i + 1 :
       event.key === 'Home' ? 0 : event.key === 'End' ? buckets.length - 1 : null;
@@ -568,18 +606,19 @@ function PeriodChart({ series: { buckets, unit }, range, load }: {
       </div>
       <div className="progress-links">{selected.entries.map(entry =>
         <a key={entry.key} href={activityHref(entry)}>{entry.title}{!!entry.slot && ` · ${kindLabel(entry)}`} · {shortDate(entry.date)}
+          {distance && entry.meters && ` · ${formatActivityDistance(entry.meters, entry.activityKind ?? 'run', distance === 'mi')}`}
           {entry.seconds > 0 && ` · ${formatClock(entry.seconds)}`}<span aria-hidden="true"> ↗</span></a>)}</div>
     </div>
     <details className="an-table">
       <summary>Show as a table</summary>
       <table>
         <thead><tr><th scope="col">{unit === 'week' ? 'Week of' : 'Month'}</th>
-          {!load && !counts && FAMILIES.map(f => <th key={f} scope="col">{FAMILY_LABELS[f]}</th>)}
-          {!counts && <th scope="col">{load ? 'Training load' : 'Total time'}</th>}<th scope="col">Sessions</th></tr></thead>
+          {!load && !counts && !distance && FAMILIES.map(f => <th key={f} scope="col">{FAMILY_LABELS[f]}</th>)}
+          {!counts && <th scope="col">{showDistance ? 'Distance' : load ? 'Training load' : 'Total time'}</th>}<th scope="col">Sessions</th></tr></thead>
         <tbody>
           {buckets.map(b => <tr key={b.start}>
             <th scope="row">{unit === 'week' ? shortDate(b.start) : monthLabel(b.start, true)}</th>
-            {!load && !counts && FAMILIES.map(f => <td key={f}>{formatDuration(b.seconds[f] ?? 0)}</td>)}
+            {!load && !counts && !distance && FAMILIES.map(f => <td key={f}>{formatDuration(b.seconds[f] ?? 0)}</td>)}
             {!counts && <td>{display(value(b))}{load && b.estimated > 0 && ` (${b.estimated} estimated)`}</td>}
             <td>{b.sessions}</td>
           </tr>)}
