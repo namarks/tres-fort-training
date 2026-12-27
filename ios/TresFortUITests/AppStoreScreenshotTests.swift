@@ -121,7 +121,8 @@ final class AppStoreScreenshotTests: XCTestCase {
         app.launchEnvironment["TRESFORT_UI_STORE_INTERVAL"] = "1"
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["runRecorder.stepLeft"].waitForExistence(timeout: UITestWait.screen))
+        // The countdown and its caption form one accessibility element.
+        XCTAssertTrue(labeled("LEFT OF 3:00", in: app).waitForExistence(timeout: UITestWait.screen))
         XCTAssertTrue(labeled("Rep 3 of 5", in: app).waitForExistence(timeout: UITestWait.screen))
         XCTAssertTrue(app.buttons["runRecorder.skipStep"].isHittable)
         capture("02-recorder")
