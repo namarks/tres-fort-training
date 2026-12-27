@@ -226,10 +226,7 @@ describe('supersets and circuits from the web', () => {
       { tool: 'group_exercises', actor: 'web' },
       { tool: 'ungroup_exercises', actor: 'web' },
     ]);
-    // This journey performs eleven sequential plan writes with snapshots
-    // plus the intervening state reads. Allow the final D1 batch to settle
-    // before Vitest tears down isolated storage on a busy hosted runner.
-  }, 10_000);
+  });
 });
 
 describe('the routine, single dates and away dates from the web', () => {

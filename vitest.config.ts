@@ -12,6 +12,10 @@ export default defineWorkersConfig(async () => {
       // default glob descends into agent worktrees under .claude/worktrees/
       // and runs their stale snapshots.
       include: ['test/**/*.test.ts'],
+      // Multi-request D1 journeys can take over five seconds in a full
+      // hosted shard. A timeout also tears down isolated storage mid-write.
+      // Match the existing longer integration cases on Actions only.
+      ...(process.env.GITHUB_ACTIONS === 'true' ? { testTimeout: 10_000 } : {}),
       poolOptions: {
         workers: {
           singleWorker: true,
