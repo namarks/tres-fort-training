@@ -65,7 +65,8 @@ never connects them to one another or opens a shared activity feed.
   - The hourly cron sends at the member's chosen hour (default 8 AM in the
     member's time zone): one notification per buddy per day that combines
     yesterday's miss with today's workout and the push request. If that
-    hour's check never ran, the next two still send it.
+    hour's check never ran, the next two that day still send it. The hour is
+    8 PM at the latest: quiet hours would hold a later alert past its day.
   - On iPhone, Today shows one compact row per buddy below the day's list.
     Tap the info button to see when the buddy hears about a miss. While a
     reply is pending, ask for a push from details or the workout's •••
@@ -115,11 +116,12 @@ iPhone journey covers ending a mutual pairing. Physical acceptance remains
 open. A personal test notification does not enable buddy pushes.
 
 On 2026-12-28 every phase was compared with the Worker, web and iPhone code
-and its tests. The code for P0 to P3 is complete. Two gaps were fixed: a
+and its tests. The code for P0 to P3 is complete. Three gaps were fixed: a
 morning alert was lost for the day when its one hourly check did not run (or
-daylight saving removed the chosen hour), and the iPhone showed no sign of a
-waiting request or ask outside the Buddies tab. Both fixes need an API
-deploy and a new TestFlight build. The boxes above stay open only for the
+daylight saving removed the chosen hour), an alert hour from 9 PM was
+offered although quiet hours would drop its notification, and the iPhone
+showed no sign of a waiting request or ask outside the Buddies tab. They
+need an API and web deploy and a new TestFlight build. The boxes above stay open only for the
 physical-device test and the notification approval below.
 
 **Then (@owner):** External sends still need explicit production approval.

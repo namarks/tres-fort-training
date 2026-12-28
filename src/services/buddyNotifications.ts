@@ -29,7 +29,8 @@ interface Pair {
 /** Due at the chosen hour, or shortly after it when that check never ran.
  * The event ID allows one alert a day. A later check covers only settings
  * already in force at the chosen hour, so turning alerts on afterwards
- * never reports a miss from before. */
+ * never reports a miss from before. Nothing is made up past midnight: the
+ * alert is about the day before, and expires with the member's day. */
 export function morningDue(pair: Pick<Pair, 'hour' | 'updated_at'>, hour: number, now: number): boolean {
   const late = hour - pair.hour;
   return late === 0 || (late > 0 && late <= morningRetries && pair.updated_at <= now - late * hourMs);

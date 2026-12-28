@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BUDDY_NUDGES, BUDDY_REPLIES, DEFAULT_BUDDY_SETTINGS,
+  BUDDY_NUDGES, BUDDY_REPLIES, DEFAULT_BUDDY_SETTINGS, buddyHours,
   type BuddyPair, type BuddyUpdate,
 } from '../../src/buddies';
 import { formatScheduleTime } from './model';
@@ -90,7 +90,7 @@ function Sharing({ buddies, person, close }: {
       </label>)}
       {(settings.missed || settings.upcoming) && <label>Alert time
         <select aria-label="Alert time" value={settings.hour} onChange={e => setSettings({ ...settings, hour: Number(e.target.value) })}>
-          {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{checkInTime(hour)}</option>)}
+          {buddyHours(settings.hour).map(hour => <option key={hour} value={hour}>{checkInTime(hour)}</option>)}
         </select>
         <span className="buddy-note">Your local time</span>
       </label>}

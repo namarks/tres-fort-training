@@ -10,6 +10,11 @@ export interface BuddySettings {
 export const DEFAULT_BUDDY_SETTINGS: BuddySettings = {
   missed: true, upcoming: true, finished: false, names: true, hour: 8,
 };
+/** The hours a member can choose. A morning alert lasts only for its own day,
+ * and quiet hours hold anything from 9 PM until the next one, so a later hour
+ * would rarely reach anybody. A later hour saved before stays selectable. */
+export const buddyHours = (saved: number): number[] =>
+  Array.from({ length: 24 }, (_, hour) => hour).filter(hour => hour <= 20 || hour === saved);
 export const BUDDY_NUDGES = ['You got this', 'Go do it today', 'Want company?'] as const;
 export const BUDDY_REPLIES = ['On it', 'Not today'] as const;
 export type BuddyNudge = typeof BUDDY_NUDGES[number];

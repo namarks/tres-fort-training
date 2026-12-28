@@ -243,7 +243,7 @@ struct BuddySharingView: View {
                 .accessibilityIdentifier("buddies.upcoming")
             if settings.missed || settings.upcoming {
                 Picker("Next day, my time", selection: $settings.hour) {
-                    ForEach(0..<24, id: \.self) { hour in
+                    ForEach(settings.hourChoices, id: \.self) { hour in
                         Text(ScheduleTimes.display(hour * 60)).tag(hour)
                     }
                 }

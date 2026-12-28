@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { exportPKCS8, generateKeyPair } from 'jose';
 import { resetApnsProviderTokenForTests, type ApnsConfig } from '../src/apns';
 import { issueAppJwt } from '../src/auth';
-import { DEFAULT_BUDDY_SETTINGS, type BuddyAction, type BuddyState } from '../src/buddies';
+import { buddyHours, DEFAULT_BUDDY_SETTINGS, type BuddyAction, type BuddyState } from '../src/buddies';
 import { deliverBuddyUpdates, exportUserData, readBuddies, runBuddyCron, writeBuddy } from '../src/db';
 import { registerPushToken } from '../src/services/pushNotifications';
 
@@ -197,6 +197,22 @@ describe('buddy updates', () => {
     expect(await kinds(one)).toEqual([]);
     await runBuddyCron(db, { config: null, now: one + hour });
     expect(await kinds(one + hour)).toEqual(['missed']);
+  });
+
+  it('reaches a buddy in the same time zone from the latest hour on offer, but not from the next one', async () => {
+    expect(buddyHours(8).at(-1)).toBe(20);
+    expect(buddyHours(22).slice(-2)).toEqual([20, 22]);
+    await db.prepare("UPDATE users SET timezone='America/Los_Angeles' WHERE id='buddy'").run();
+    for (const [chosen, pushes] of [[20, 1], [21, 0]] as const) {
+      calls.length = 0;
+      await db.batch([
+        db.prepare('DELETE FROM buddy_events'),
+        db.prepare('DELETE FROM notification_log'),
+        db.prepare('UPDATE buddy_pairs SET hour=?2 WHERE id=?1').bind(pair_id, chosen),
+      ]);
+      for (let at = 0; at <= 24; at++) await runBuddyCron(db, deps(now + at * hour));
+      expect(calls).toHaveLength(pushes);
+    }
   });
 
   it('does not report an earlier miss after alerts are turned on past the chosen hour', async () => {

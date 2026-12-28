@@ -158,6 +158,11 @@ final class BuddyModelTests: XCTestCase {
         }
     }
 
+    func testHourChoicesStopBeforeQuietHoursButKeepASavedOne() {
+        XCTAssertEqual(BuddySettings().hourChoices, Array(0...20))
+        XCTAssertEqual(BuddySettings(hour: 22).hourChoices, Array(0...20) + [22])
+    }
+
     func testTheTabCountsOnlyWhatThisMemberCanAnswerNow() {
         let day = "2026-09-08"
         let calendar = BuddyCalendar(date: day, planned: 1, done: 0,

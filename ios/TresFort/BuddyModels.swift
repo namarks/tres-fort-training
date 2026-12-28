@@ -8,6 +8,11 @@ struct BuddySettings: Decodable, Equatable {
     var finished = false
     var names = true
     var hour = 8
+
+    /// The hours to offer. A morning alert lasts only for its own day, and
+    /// quiet hours hold anything from 9 PM until the next one. A later hour
+    /// saved before stays selectable. Matches `buddyHours` on the server.
+    var hourChoices: [Int] { (0..<24).filter { $0 <= 20 || $0 == hour } }
 }
 
 struct BuddyCandidate: Decodable, Identifiable, Equatable {
