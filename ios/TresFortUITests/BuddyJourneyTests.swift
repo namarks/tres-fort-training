@@ -49,10 +49,14 @@ final class BuddyJourneyTests: XCTestCase {
         // The request waits on the tab even with notifications off.
         let tab = app.tabBars.buttons["Buddies"]
         let waiting = NSPredicate(format: "value CONTAINS '1'")
-        expectation(for: waiting, evaluatedWith: tab)
-        waitForExpectations(timeout: UITestWait.screen)
-        capture("buddy-tab-badge")
+        Thread.sleep(forTimeInterval: 6)
+        _ = waiting
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/badge-today.png"))
+        let before = app.tabBars.firstMatch.debugDescription
         tab.tap()
+        Thread.sleep(forTimeInterval: 4)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/badge-buddies.png"))
+        XCTFail("PROBE value=\(String(describing: tab.value)) TODAY \(before) BUDDIES \(app.tabBars.firstMatch.debugDescription)")
         let review = app.buttons["buddies.review.\(pair)"]
         reveal(review, in: app)
         XCTAssertFalse(app.buttons["buddies.nudge.\(pair).0"].exists)
