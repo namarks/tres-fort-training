@@ -25,7 +25,7 @@ final class IntervalsConnectionJourneyTests: XCTestCase {
     private func launch(_ scenario: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TRESFORT_UI_FIXTURE"] = scenario
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-runRecorder.distanceUnit", "miles"]
         app.launch()
         tap(app.buttons["profile.open"].firstMatch, in: app)
         tap(app.buttons["profile.connections"], in: app)
@@ -103,12 +103,8 @@ final class IntervalsConnectionJourneyTests: XCTestCase {
         tap(app.buttons["activity.type"], in: app)
         tap(app.buttons["Run"], in: app)
 
-        let time = app.textFields["activity.time"]
-        tap(time, in: app)
-        time.typeText("25:00")
-        let distance = app.textFields["activity.distance"]
-        tap(distance, in: app)
-        distance.typeText("3.1")
+        app.enterActivityNumber("25:00", in: "activity.time")
+        app.enterActivityNumber("3.1", in: "activity.distance")
         let pace = app.staticTexts["activity.pace"]
         XCTAssertTrue(pace.waitForExistence(timeout: UITestWait.screen))
         XCTAssertEqual(pace.label, "8:04 /mi")
@@ -118,12 +114,12 @@ final class IntervalsConnectionJourneyTests: XCTestCase {
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: sheet)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: UITestWait.screen), .completed)
 
-        // Activity leads with the run under Recent; All history lists it
-        // with its distance and opens that run.
+        // The run appears in Recent. All history shows the distance and
+        // opens that same run.
         tap(app.tabBars.buttons["Activity"], in: app)
         let recent = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH 'activity.recent.activity:' AND label CONTAINS %@", "3.1 mi")).firstMatch
-        XCTAssertTrue(recent.waitForExistence(timeout: UITestWait.screen), "The run leads Recent")
+        XCTAssertTrue(recent.waitForExistence(timeout: UITestWait.screen), "The run appears in Recent")
         let overview = XCTAttachment(screenshot: app.screenshot())
         overview.name = "Activity after logging a run"
         overview.lifetime = .keepAlways

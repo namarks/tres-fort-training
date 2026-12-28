@@ -145,6 +145,7 @@ private struct ManualActivitySheet: View {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("Done") { focusedField = nil }
+                        .accessibilityIdentifier("activity.keyboardDone")
                 }
             }
             .alert("Check activity", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {

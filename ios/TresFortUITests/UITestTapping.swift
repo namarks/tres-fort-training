@@ -62,6 +62,26 @@ extension XCUIElement {
 }
 
 extension XCUIApplication {
+    /// The next row can report itself as hittable behind the previous
+    /// field's keyboard toolbar. Finish each edit and verify its value
+    /// before locating the next field on the activity form.
+    func enterActivityNumber(_ value: String, in identifier: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        let field = textFields[identifier]
+        XCTAssertTrue(scroll(toReveal: field), "Cannot reach \(identifier)", file: file, line: line)
+        field.tapWhenReady(file: file, line: line)
+        let focus = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"),
+                                             object: field)
+        guard XCTWaiter.wait(for: [focus], timeout: UITestWait.screen) == .completed else {
+            XCTFail("Keyboard focus did not reach \(identifier)", file: file, line: line)
+            return
+        }
+        field.typeText(value)
+        buttons["activity.keyboardDone"].tapWhenReady(file: file, line: line)
+        XCTAssertTrue(keyboards.firstMatch.waitForNonExistence(timeout: UITestWait.screen), file: file, line: line)
+        XCTAssertEqual(field.value as? String, value, file: file, line: line)
+    }
+
     /// Opens Time and days on a composer opened on a weekday's sheet, where
     /// the days, time and "Keep what's on those days" wait closed by the add
     /// button (app-design-pass P28). Add to your week from the Plan tab
