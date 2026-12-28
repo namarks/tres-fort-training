@@ -47,16 +47,11 @@ final class BuddyJourneyTests: XCTestCase {
     func testAcceptAndEncourageEvenWithNotificationsDenied() {
         let app = launch("buddy-support", permission: "denied")
         // The request waits on the tab even with notifications off.
-        let tab = app.tabBars.buttons["Buddies"]
         let waiting = NSPredicate(format: "value CONTAINS '1'")
         Thread.sleep(forTimeInterval: 6)
         _ = waiting
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/badge-today.png"))
-        let before = app.tabBars.firstMatch.debugDescription
-        tab.tap()
-        Thread.sleep(forTimeInterval: 4)
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/badge-buddies.png"))
-        XCTFail("PROBE value=\(String(describing: tab.value)) TODAY \(before) BUDDIES \(app.tabBars.firstMatch.debugDescription)")
+        XCTFail("PROBE " + app.tabBars.buttons.allElementsBoundByIndex.map { "[\($0.label)|\($0.identifier)|\(String(describing: $0.value))]" }.joined(separator: " "))
         let review = app.buttons["buddies.review.\(pair)"]
         reveal(review, in: app)
         XCTAssertFalse(app.buttons["buddies.nudge.\(pair).0"].exists)
@@ -73,7 +68,7 @@ final class BuddyJourneyTests: XCTestCase {
         send.tap()
         XCTAssertTrue(app.buttons["Sent 1 of 3 today · Send another"].waitForExistence(timeout: UITestWait.screen))
         // Answering the ask clears the badge.
-        expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: waiting), evaluatedWith: tab)
+        expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: waiting), evaluatedWith: app)
         waitForExpectations(timeout: UITestWait.screen)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "buddies.person.\(pair)").count, 1)
         reveal(app.descendants(matching: .any)["buddy.notifications.settings"].firstMatch, in: app)
