@@ -260,7 +260,11 @@ struct MainTabView: View {
                 }
             }
                 .tint(Theme.accent)
-                .tabItem { Label("Buddies", systemImage: "person.2.fill") }
+                .tabItem {
+                    // The badge itself isn't in the accessibility tree.
+                    Label("Buddies", systemImage: "person.2.fill")
+                        .accessibilityValue(Text(buddyAttention > 0 ? "\(buddyAttention) waiting" : ""))
+                }
                 .badge(buddyAttention)
                 .tag(Tab.buddies)
         }

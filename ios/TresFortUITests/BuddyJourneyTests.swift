@@ -48,7 +48,7 @@ final class BuddyJourneyTests: XCTestCase {
         let app = launch("buddy-support", permission: "denied")
         // The request waits on the tab even with notifications off.
         let tab = app.tabBars.buttons["Buddies"]
-        let waiting = NSPredicate(format: "value CONTAINS '1'")
+        let waiting = NSPredicate(format: "value == '1 waiting'")
         expectation(for: waiting, evaluatedWith: tab)
         waitForExpectations(timeout: UITestWait.screen)
         capture("buddy-tab-badge")

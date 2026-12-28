@@ -39,11 +39,6 @@ final class TresFortAppDelegate: NSObject, UIApplicationDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = WorkoutReminderNotificationDelegate.shared
         center.setNotificationCategories(Set(BuddyNotification.Category.allCases.map(\.registration)))
-        // Someone waiting for an answer is a next action: brand orange, not
-        // the system's red. SwiftUI has no badge color of its own.
-        let tabItem = UITabBarItem.appearance()
-        tabItem.badgeColor = UIColor(Theme.signalFill)
-        tabItem.setBadgeTextAttributes([.foregroundColor: UIColor(Theme.onSignal)], for: .normal)
         // A tap on the Apple Watch can launch the app in the background.
         // Start the Watch session now so that tap gets an answer.
         _ = WatchDayLink.shared
