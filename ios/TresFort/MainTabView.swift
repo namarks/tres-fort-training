@@ -233,7 +233,7 @@ struct MainTabView: View {
             WorkoutsView(sync: sync, onStart: startFromPlan, isTabRoot: true,
                          onShowWorkout: resumeWorkout)
                 .tint(Theme.accent)
-                .tabItem { Label("Plan", systemImage: "list.bullet.clipboard").accessibilityLabel(Text("PlanL \(buddyAttention)")) }
+                .tabItem { Label("Plan", systemImage: "list.bullet.clipboard") }
                 .tag(Tab.plan)
             // What you've done: past workouts, runs and logged activities,
             // with the progress trends on its other side.
@@ -241,7 +241,7 @@ struct MainTabView: View {
                             onHealthSettings: { showHealthSettings = true },
                             onShowWorkout: resumeWorkout, rootRequest: activityRootRequest)
                 .tint(Theme.accent)
-                .tabItem { Label("Activity", systemImage: "chart.line.uptrend.xyaxis").accessibilityValue(Text("ActivityV \(buddyAttention)")) }
+                .tabItem { Label("Activity", systemImage: "chart.line.uptrend.xyaxis") }
                 .tag(Tab.activity)
             Group {
                 if auth.isReviewAccount {
@@ -260,7 +260,11 @@ struct MainTabView: View {
                 }
             }
                 .tint(Theme.accent)
-                .tabItem { Label { Text("Buddies").accessibilityLabel(Text("BuddiesT \(buddyAttention)")) } icon: { Image(systemName: "person.2.fill") } }
+                .tabItem {
+                    // The badge itself isn't in the accessibility tree.
+                    Label("Buddies", systemImage: "person.2.fill")
+                        .accessibilityValue(Text(buddyAttention > 0 ? "\(buddyAttention) waiting" : ""))
+                }
                 .badge(buddyAttention)
                 .tag(Tab.buddies)
         }
