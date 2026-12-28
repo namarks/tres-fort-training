@@ -8,10 +8,7 @@ struct BuddyContact: Identifiable {
     let sharing: BuddyPair?
     let supporting: BuddyPair?
 
-    var wantsPush: Bool {
-        guard let supporting else { return false }
-        return supporting.askedToday && supporting.nudgesToday < 3
-    }
+    var wantsPush: Bool { supporting?.wantsPush ?? false }
 }
 
 extension BuddyState {
@@ -28,6 +25,17 @@ extension BuddyState {
                 if $0.wantsPush != $1.wantsPush { return $0.wantsPush }
                 return $0.name == $1.name ? $0.id < $1.id : $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
+    }
+
+    /// Requests, asks and pushes this member can answer now, for the tab's
+    /// badge. Never a count of past events. Matches `attentionCount` on the web.
+    var attention: Int {
+        pairs.reduce(0) { count, pair in
+            if pair.role == .buddy {
+                return count + (pair.status == .pending || pair.wantsPush ? 1 : 0)
+            }
+            return count + updates.filter(pair.canReply).count
+        }
     }
 
     var hasRoomForBuddy: Bool {

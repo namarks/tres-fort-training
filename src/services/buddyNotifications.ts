@@ -9,6 +9,10 @@ import { buddyCalendar, buddyCalendarEvidence } from './buddyCalendar';
 import { inQuietHours, sendPushNotification, type PushDeps } from './pushNotifications';
 
 const dayMs = 86_400_000;
+const hourMs = 3_600_000;
+/** How many later hourly checks may still send a morning alert. A cron tick
+ * can fail or be skipped, and one local hour a year doesn't exist. */
+const morningRetries = 2;
 interface Pair {
   id: string;
   member_id: string;
@@ -20,6 +24,15 @@ interface Pair {
   upcoming: number;
   finished_since: number | null;
   encouraged: number;
+}
+
+/** Due at the chosen hour, or shortly after it when that check never ran.
+ * The event ID allows one alert a day. A later check covers only settings
+ * already in force at the chosen hour, so turning alerts on afterwards
+ * never reports a miss from before. */
+export function morningDue(pair: Pick<Pair, 'hour' | 'updated_at'>, hour: number, now: number): boolean {
+  const late = hour - pair.hour;
+  return late === 0 || (late > 0 && late <= morningRetries && pair.updated_at <= now - late * hourMs);
 }
 
 export function morningUpdate(
@@ -34,7 +47,7 @@ export function morningUpdate(
 
 async function checkPair(db: D1Database, p: Pair, now: number, pushEnabled: boolean) {
   const { date, hour } = buddyLocalTime(p.timezone, now);
-  const morning = hour === p.hour && (p.missed || p.upcoming);
+  const morning = morningDue(p, hour, now) && (p.missed || p.upcoming);
   if (!morning && p.finished_since === null && !p.encouraged) return;
   const yesterday = addDays(date, -1);
   const { calendar, completedAt, yesterdayCompletedAt } = await buddyCalendarEvidence(db, p.member_id, now, p.accepted_at);

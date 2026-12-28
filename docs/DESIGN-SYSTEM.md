@@ -146,7 +146,8 @@ Rules:
   ringed in `signal`, and the day the card is swiped to has its date
   filled in `accent`. Activity's week card keeps the navy fort.
 - **Tab bar**: tinted `signal` (the selected tab is orange); each tab's
-  content is re-tinted `accent`.
+  content is re-tinted `accent`. Buddies carries a `signalFill` badge with
+  the number of requests, asks and pushes waiting for an answer.
 - **iPad workout screen**: `WorkoutDisplayView` (the iPad runner and the
   Station display) marks where you are in orange like the iPhone runner:
   the NOW row of the outline and the rest countdown.

@@ -491,7 +491,9 @@ weekly counts through today and optional workout names. Routes, metrics,
 activity sources and exercise details stay private. A day supported only by
 restricted activity evidence stays quiet. The hourly job combines morning
 alerts, and can report completion after encouragement even with routine
-finish alerts off. A delayed delivery rechecks the relationship, settings
+finish alerts off. A morning check that never ran is made up within two
+hours, under the settings in force at the chosen hour. A delayed delivery
+rechecks the relationship, settings
 and current calendar. Push delivery uses the recipient's quiet hours and
 the existing notification log. It requires explicit opt-in at event creation
 and delivery via `BUDDY_PUSH_ENABLED=true` plus APNs configuration. Lock

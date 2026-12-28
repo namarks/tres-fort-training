@@ -84,6 +84,9 @@ struct BuddyPair: Decodable, Equatable, Identifiable {
         case connectionID = "connection_id"
     }
 
+    /// They asked for a push today and this member has one left to send.
+    var wantsPush: Bool { role == .buddy && status == .active && askedToday && nudgesToday < 3 }
+
     func canReply(to update: BuddyUpdate) -> Bool {
         guard role == .member, status == .active, update.pairID == id,
               update.kind == .nudge, update.reply == nil, let today = calendar?.date else { return false }

@@ -1,6 +1,6 @@
 # Accountability Buddies
 
-Slug: accountability-buddies · Status: active · Updated: 2026-12-26 · Theme: connected-training
+Slug: accountability-buddies · Status: active · Updated: 2026-12-28 · Theme: connected-training
 
 ## Goal
 
@@ -38,7 +38,8 @@ never connects them to one another or opens a shared activity feed.
     notifications (the earlier
     [group plan](../abandoned/group-experience-and-governance/plan.md) was
     abandoned on 2026-12-14 in favor of this one). Android (FCM) follows the [Android app](../android-app/plan.md);
-    until then an Android buddy sees alerts in the app only.
+    the Android app has no Buddies screen yet, so until then an Android
+    buddy uses the web.
 - [ ] **P1 — Pair with a buddy**
   - A member shares a one-use code with one friend. The friend checks the
     name and asks to connect. The inviter reviews the request and accepts
@@ -63,20 +64,24 @@ never connects them to one another or opens a shared activity feed.
     tells the buddy "skipped" rather than "missed".
   - The hourly cron sends at the member's chosen hour (default 8 AM in the
     member's time zone): one notification per buddy per day that combines
-    yesterday's miss with today's workout and the push request.
+    yesterday's miss with today's workout and the push request. If that
+    hour's check never ran, the next two still send it.
   - On iPhone, Today shows one compact row per buddy below the day's list.
     Tap the info button to see when the buddy hears about a miss. While a
     reply is pending, ask for a push from details or the workout's •••
     menu. Otherwise the request is inline (once per buddy per planned day).
   - Buddies leads with people asking for a push and shows planned days
-    completed this week, today's workout, and the last alert.
+    completed this week, today's workout, and the last alert. The iPhone tab
+    and the web link count what is waiting for an answer, so a request or an
+    ask is visible without a notification.
 - [ ] **P3 — One-tap push and reply**
   - The buddy answers from the notification's actions or the buddy card
     with one of three fixed messages ("You got this", "Go do it today",
     "Want company?"); the member sees it on Today and replies "On it" or
-    "Not today". When the member then finishes, the buddy hears "Alex did
-    it" if they sent a push that day, even when finished-workout alerts are
-    off.
+    "Not today". When the member then finishes, the buddy hears that they
+    finished if they sent a push that day, even when finished-workout alerts
+    are off. The hourly check sends it, and Buddies names the person; the
+    lock screen shows only generic text.
   - Fixed messages only: no free text, so no moderation or report flow is
     added. At most three pushes from a buddy per member per day.
   - Messages are append-only rows keyed by a client UUID (`buddy_nudges`),
@@ -108,6 +113,14 @@ browser journey passed through ending the pairing. The 99 focused Worker
 tests also passed, including quiet hours and suppression. A synthetic
 iPhone journey covers ending a mutual pairing. Physical acceptance remains
 open. A personal test notification does not enable buddy pushes.
+
+On 2026-12-28 every phase was compared with the Worker, web and iPhone code
+and its tests. The code for P0 to P3 is complete. Two gaps were fixed: a
+morning alert was lost for the day when its one hourly check did not run (or
+daylight saving removed the chosen hour), and the iPhone showed no sign of a
+waiting request or ask outside the Buddies tab. Both fixes need an API
+deploy and a new TestFlight build. The boxes above stay open only for the
+physical-device test and the notification approval below.
 
 **Then (@owner):** External sends still need explicit production approval.
 Only after that approval, confirm a real missed-day alert, quiet hours
@@ -149,8 +162,9 @@ and a cold-launch action on two consenting devices.
   tool. A buddy never sees an activity, its source, heart rate, route,
   weight or load. Whether a Garmin- or WHOOP-only workout may silently
   count as "done" (suppressing a miss alert without naming it) needs a
-  check against both providers' terms before P2 ships; until then such a
-  day says nothing to the buddy rather than "missed".
+  check against both providers' terms; until then such a day says nothing
+  to the buddy rather than "missed", and leaves the weekly count. The code
+  and its tests enforce that today, so the question does not hold up P2.
 - The coach (MCP) gets no buddy data and cannot send pushes; buddies are a
   person-to-person feature.
 - Production APNs credentials, the new app capability, migrations and
