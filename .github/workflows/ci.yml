@@ -115,7 +115,7 @@ jobs:
         run: |
           if [ "$FIX" = with-fix ]; then cp .github/probe/SetOutboxTests.swift.fixed ios/TresFortTests/SetOutboxTests.swift; fi
           cat .github/probe/late-send.swift.txt >> ios/TresFortTests/SetOutboxTests.swift
-          sed -i '' 's/-retry-tests-on-failure -test-iterations 2/-test-iterations 1/' scripts/verify-ios.sh
+          sed -i '' 's/-retry-tests-on-failure -test-iterations 2//' scripts/verify-ios.sh
           npm run ios:verify -- --runtime com.apple.CoreSimulator.SimRuntime.iOS-26-2 --device com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
             --only-testing TresFortTests/SetOutboxTests/testProbeSendFinishingAfterTheTestDroppedItsAuth
       - name: Show what happened
