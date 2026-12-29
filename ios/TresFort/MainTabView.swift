@@ -163,6 +163,7 @@ struct MainTabView: View {
     @State private var showProfile = false
     @State private var showJoinedFeed = false
     @State private var buddyTodayRequest = 0
+    @State private var buddyAttention = 0
     /// From opening Profile until its sheet has finished closing. Member
     /// entries (coach setup, invites, approvals) wait for it.
     @State private var profileSheetUp = false
@@ -259,7 +260,12 @@ struct MainTabView: View {
                 }
             }
                 .tint(Theme.accent)
-                .tabItem { Label("Buddies", systemImage: "person.2.fill") }
+                .tabItem {
+                    // The badge itself isn't in the accessibility tree.
+                    Label("Buddies", systemImage: "person.2.fill")
+                        .accessibilityValue(Text(buddyAttention > 0 ? "\(buddyAttention) waiting" : ""))
+                }
+                .badge(buddyAttention)
                 .tag(Tab.buddies)
         }
         .environmentObject(models.buddies)
@@ -271,6 +277,8 @@ struct MainTabView: View {
             if !showBuddies { buddyTodayRequest &+= 1 }
             selectedTab = showBuddies ? .buddies : .today
         }
+        // Observed here, since a tab nobody has opened yet has no content.
+        .onReceive(models.buddies.$state) { buddyAttention = $0.attention }
         .onChange(of: auth.featureJWT) { _, jwt in
             models.buddies.setSession(jwt: jwt, userID: auth.isReviewAccount ? nil : auth.userID)
         }

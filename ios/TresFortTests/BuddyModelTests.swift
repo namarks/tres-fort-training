@@ -158,6 +158,45 @@ final class BuddyModelTests: XCTestCase {
         }
     }
 
+    func testHourChoicesStopBeforeQuietHoursButKeepASavedOne() {
+        XCTAssertEqual(BuddySettings().hourChoices, Array(0...20))
+        XCTAssertEqual(BuddySettings(hour: 22).hourChoices, Array(0...20) + [22])
+    }
+
+    func testTheTabCountsOnlyWhatThisMemberCanAnswerNow() {
+        let day = "2026-09-08"
+        let calendar = BuddyCalendar(date: day, planned: 1, done: 0,
+                                     today: .init(status: .planned, name: nil), yesterday: .init(status: .rest, name: nil))
+        func pair(_ id: String, _ role: BuddyPair.Role, pending: Bool = false,
+                  asked: Bool = false, sent: Int = 0) -> BuddyPair {
+            BuddyPair(id: id, role: role, status: pending ? .pending : .active, name: "Sam",
+                      settings: BuddySettings(), calendar: pending ? nil : calendar,
+                      askedToday: asked, nudgesToday: sent)
+        }
+        func update(_ id: String, _ pair: String, _ kind: BuddyUpdate.Kind, reply: BuddyReply? = nil,
+                    on date: String = "2026-09-08") -> BuddyUpdate {
+            BuddyUpdate(id: id, pairID: pair, name: "Sam", day: date, kind: kind, createdAt: 1,
+                        message: kind == .nudge ? "You got this" : nil, reply: reply)
+        }
+        func count(_ pairs: [BuddyPair], _ updates: [BuddyUpdate] = []) -> Int {
+            BuddyState(candidates: [], pairs: pairs, updates: updates).attention
+        }
+        XCTAssertEqual(BuddyState.empty.attention, 0)
+        // A request to review counts. One still waiting on them does not.
+        XCTAssertEqual(count([pair("in", .buddy, pending: true)]), 1)
+        XCTAssertEqual(count([pair("out", .member, pending: true)]), 0)
+        // An ask counts until the day's last push. My own ask never does.
+        XCTAssertEqual(count([pair("b", .buddy, asked: true, sent: 2)]), 1)
+        XCTAssertEqual(count([pair("b", .buddy, asked: true, sent: 3)]), 0)
+        XCTAssertEqual(count([pair("m", .member, asked: true)]), 0)
+        // Each push still open to a reply counts. Past updates do not.
+        XCTAssertEqual(count([pair("m", .member), pair("b", .buddy)], [
+            update("1", "m", .nudge), update("2", "m", .nudge, on: "2026-09-07"),
+            update("3", "m", .nudge, reply: .onIt), update("4", "m", .nudge, on: "2026-09-06"),
+            update("5", "b", .missed), update("6", "b", .finished)
+        ]), 2)
+    }
+
     func testMutualActionsUseSeparateReceiptsAndTheReviewedSharingChoices() {
         XCTAssertEqual(BuddyAction.invite.body(id: "first") as? [String: String],
                        ["id": "first", "action": "invite"])

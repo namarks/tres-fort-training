@@ -8,6 +8,11 @@ struct BuddySettings: Decodable, Equatable {
     var finished = false
     var names = true
     var hour = 8
+
+    /// The hours to offer. A morning alert lasts only for its own day, and
+    /// quiet hours hold anything from 9 PM until the next one. A later hour
+    /// saved before stays selectable. Matches `buddyHours` on the server.
+    var hourChoices: [Int] { (0..<24).filter { $0 <= 20 || $0 == hour } }
 }
 
 struct BuddyCandidate: Decodable, Identifiable, Equatable {
@@ -83,6 +88,9 @@ struct BuddyPair: Decodable, Equatable, Identifiable {
         case nudgesToday = "nudges_today"
         case connectionID = "connection_id"
     }
+
+    /// They asked for a push today and this member has one left to send.
+    var wantsPush: Bool { role == .buddy && status == .active && askedToday && nudgesToday < 3 }
 
     func canReply(to update: BuddyUpdate) -> Bool {
         guard role == .member, status == .active, update.pairID == id,

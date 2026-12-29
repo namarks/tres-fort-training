@@ -46,7 +46,13 @@ final class BuddyJourneyTests: XCTestCase {
 
     func testAcceptAndEncourageEvenWithNotificationsDenied() {
         let app = launch("buddy-support", permission: "denied")
-        app.tabBars.buttons["Buddies"].tap()
+        // The request waits on the tab even with notifications off.
+        let tab = app.tabBars.buttons["Buddies"]
+        let waiting = NSPredicate(format: "value == '1 waiting'")
+        expectation(for: waiting, evaluatedWith: tab)
+        waitForExpectations(timeout: UITestWait.screen)
+        capture("buddy-tab-badge")
+        tab.tap()
         let review = app.buttons["buddies.review.\(pair)"]
         reveal(review, in: app)
         XCTAssertFalse(app.buttons["buddies.nudge.\(pair).0"].exists)
@@ -62,6 +68,9 @@ final class BuddyJourneyTests: XCTestCase {
         capture("buddy-support")
         send.tap()
         XCTAssertTrue(app.buttons["Sent 1 of 3 today · Send another"].waitForExistence(timeout: UITestWait.screen))
+        // Answering the ask clears the badge.
+        expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: waiting), evaluatedWith: tab)
+        waitForExpectations(timeout: UITestWait.screen)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "buddies.person.\(pair)").count, 1)
         reveal(app.descendants(matching: .any)["buddy.notifications.settings"].firstMatch, in: app)
         capture("buddy-settings")

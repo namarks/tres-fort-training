@@ -3,7 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { exportPKCS8, generateKeyPair } from 'jose';
 import { resetApnsProviderTokenForTests, type ApnsConfig } from '../src/apns';
 import { issueAppJwt } from '../src/auth';
-import { DEFAULT_BUDDY_SETTINGS, type BuddyAction, type BuddyState } from '../src/buddies';
+import { buddyHours, DEFAULT_BUDDY_SETTINGS, type BuddyAction, type BuddyState } from '../src/buddies';
 import { deliverBuddyUpdates, exportUserData, readBuddies, runBuddyCron, writeBuddy } from '../src/db';
 import { registerPushToken } from '../src/services/pushNotifications';
 
@@ -177,6 +177,54 @@ describe('buddy updates', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('catches up when the chosen hour’s check never ran, once and only for a short while', async () => {
+    await runBuddyCron(db, { config: null, now: now + hour });
+    await runBuddyCron(db, { config: null, now: now + 2 * hour });
+    expect(await kinds(now + 2 * hour)).toEqual(['missed_upcoming']);
+    await db.prepare('DELETE FROM buddy_events').run();
+    for (let late = 3; late < 16; late++) await runBuddyCron(db, { config: null, now: now + late * hour });
+    expect(await kinds(now + 3 * hour)).toEqual([]);
+  });
+
+  it('sends at the next hour when daylight saving removes the chosen one', async () => {
+    await db.batch([
+      db.prepare('UPDATE buddy_pairs SET hour=2 WHERE id=?1').bind(pair_id),
+      db.prepare("UPDATE plans SET meta=?1 WHERE id='plan'").bind(JSON.stringify({ schedule: { week: { sat: 'w' } } })),
+    ]);
+    // 2 AM on March 14, 2027 does not exist in Los Angeles.
+    const one = Date.parse('2027-03-14T09:00:00Z');
+    await runBuddyCron(db, { config: null, now: one });
+    expect(await kinds(one)).toEqual([]);
+    await runBuddyCron(db, { config: null, now: one + hour });
+    expect(await kinds(one + hour)).toEqual(['missed']);
+  });
+
+  it('reaches a buddy in the same time zone from the latest hour on offer, but not from the next one', async () => {
+    expect(buddyHours(8).at(-1)).toBe(20);
+    expect(buddyHours(22).slice(-2)).toEqual([20, 22]);
+    await db.prepare("UPDATE users SET timezone='America/Los_Angeles' WHERE id='buddy'").run();
+    for (const [chosen, pushes] of [[20, 1], [21, 0]] as const) {
+      calls.length = 0;
+      await db.batch([
+        db.prepare('DELETE FROM buddy_events'),
+        db.prepare('DELETE FROM notification_log'),
+        db.prepare('UPDATE buddy_pairs SET hour=?2 WHERE id=?1').bind(pair_id, chosen),
+      ]);
+      for (let at = 0; at <= 24; at++) await runBuddyCron(db, deps(now + at * hour));
+      expect(calls).toHaveLength(pushes);
+    }
+  });
+
+  it('does not report an earlier miss after alerts are turned on past the chosen hour', async () => {
+    const off = { ...settings, missed: false, upcoming: false };
+    await write('member', { id: id(), action: 'settings', pair_id, expected: settings, settings: off }, now - hour);
+    await runBuddyCron(db, { config: null, now });
+    await write('member', { id: id(), action: 'settings', pair_id, expected: off, settings }, now + hour / 2);
+    await runBuddyCron(db, { config: null, now: now + hour });
+    await runBuddyCron(db, { config: null, now: now + 2 * hour });
+    expect(await kinds(now + 2 * hour)).toEqual([]);
+  });
+
   it('withdraws an outdated miss after a private import while delivery was quiet', async () => {
     await runBuddyCron(db, deps());
     await db.prepare(`INSERT INTO external_activities
@@ -204,7 +252,8 @@ describe('buddy updates', () => {
     await write('buddy', { id: id(), action: 'nudge', pair_id, day, message: 'Go do it today' }, now + (before ? -1 : 1));
     await db.prepare(`INSERT INTO activities(id,user_id,date,type,title,logged_at,source)
       VALUES ('a','member',?1,'yoga','Secret class',?2,'ios')`).bind(day, now).run();
-    await runBuddyCron(db, deps(now + hour));
+    // Past the morning check and its catch-up, so only the finish can send.
+    await runBuddyCron(db, deps(now + 3 * hour));
     await runBuddyCron(db, deps(now + 6 * hour));
     expect(await kinds(now + 6 * hour)).toEqual(before ? ['finished'] : []);
     expect(calls).toHaveLength(before ? 1 : 0);
@@ -245,10 +294,11 @@ describe('buddy updates', () => {
     await db.prepare(`INSERT INTO activities(id,user_id,date,type,title,logged_at,source)
       VALUES ('a','member',?1,'yoga','Secret class',?2,'ios')`).bind(day, now).run();
     await write('buddy', { id: id(), action: 'nudge', pair_id, day, message: 'You got this' }, now + 1);
-    await runBuddyCron(db, deps(now + hour));
-    expect(await kinds(now + hour)).toEqual(['finished']);
-    await write('member', { id: id(), action: 'settings', pair_id, expected: enabled, settings }, now + hour + 1);
-    expect(await kinds(now + 2 * hour)).toEqual([]);
+    // Past the morning check and its catch-up.
+    await runBuddyCron(db, deps(now + 3 * hour));
+    expect(await kinds(now + 3 * hour)).toEqual(['finished']);
+    await write('member', { id: id(), action: 'settings', pair_id, expected: enabled, settings }, now + 3 * hour + 1);
+    expect(await kinds(now + 4 * hour)).toEqual([]);
     await deliverBuddyUpdates(db, deps(now + 6 * hour));
     expect(calls).toHaveLength(0);
   });
