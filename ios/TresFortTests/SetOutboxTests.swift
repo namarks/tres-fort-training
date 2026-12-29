@@ -1086,22 +1086,24 @@ final class SetOutboxTests: XCTestCase {
         token: String? = nil
     ) -> AuthModel {
         defaults.set(userID, forKey: AuthModel.userIDKey)
-        return AuthModel(
+        let model = AuthModel(
             api: api ?? SetAuthAPIStub(),
             tokenStore: SetMemoryTokenStore(token ?? jwt(subject: userID)),
             defaults: defaults,
             now: { self.fixedDate })
+        retainedAuthModels.append(model)
+        return model
     }
 
-    /// SyncModel intentionally holds AuthModel unowned. Tests that need only
-    /// the default auth fixture retain it here for the lifetime of this test
-    /// case instead of passing a temporary that deallocates after init.
+    /// SyncModel holds AuthModel unowned, as in the app, where AuthModel lives
+    /// as long as the process. A SyncModel's own send can still be finishing
+    /// when a test returns, so every auth fixture stays here for the lifetime
+    /// of the test case. A local one would be gone when that send reads it,
+    /// which crashes the test process.
     private var retainedAuthModels: [AuthModel] = []
 
     private func retainedAuth(defaults: LocalPersistence) -> AuthModel {
-        let model = auth(defaults: defaults)
-        retainedAuthModels.append(model)
-        return model
+        auth(defaults: defaults)
     }
 
     private func exercise(
