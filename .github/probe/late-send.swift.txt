@@ -1,0 +1,25 @@
+
+extension SetOutboxTests {
+    private func probeStartSendAndDropAuth(entered: SetAsyncLatch, release: SetAsyncLatch) async {
+        let defaults = defaults(), api = SetWriteAPIStub(), ex = exercise()
+        let auth = auth(defaults: defaults)
+        api.logHandler = { _, _, _ in
+            await entered.open()
+            await release.wait()
+            throw URLError(.notConnectedToInternet)
+        }
+        let model = SyncModel(auth: auth, setWriteAPI: api, defaults: defaults, now: { self.fixedDate })
+        prepare(model, exercise: ex, session: session(), running: true)
+        await model.logCurrentSet(expected: ex, expectedSetNumber: 1)
+        await entered.wait()
+    }
+
+    func testProbeSendFinishingAfterTheTestDroppedItsAuth() async throws {
+        let entered = SetAsyncLatch(), release = SetAsyncLatch()
+        await probeStartSendAndDropAuth(entered: entered, release: release)
+        print("PROBE send still waiting, helper returned")
+        await release.open()
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        print("PROBE send finished")
+    }
+}

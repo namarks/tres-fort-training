@@ -109,23 +109,16 @@ jobs:
         with:
           path: .artifacts/mediapipe-downloads
           key: mediapipe-${{ hashFiles('ios/Dependencies/mediapipe.lock.json') }}
-      - name: Repeat the sign-out tests
+      - name: Let a send finish after its test dropped the sign-in model
         env:
           FIX: ${{ matrix.fix }}
         run: |
           if [ "$FIX" = with-fix ]; then cp .github/probe/SetOutboxTests.swift.fixed ios/TresFortTests/SetOutboxTests.swift; fi
-          sed -i '' 's/-retry-tests-on-failure -test-iterations 2/-run-tests-until-failure -test-iterations 400/' scripts/verify-ios.sh
-          grep -n 'test-iterations' scripts/verify-ios.sh
+          cat .github/probe/late-send.swift.txt >> ios/TresFortTests/SetOutboxTests.swift
+          sed -i '' 's/-retry-tests-on-failure -test-iterations 2/-test-iterations 1/' scripts/verify-ios.sh
           npm run ios:verify -- --runtime com.apple.CoreSimulator.SimRuntime.iOS-26-2 --device com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
-            --only-testing TresFortTests/SetOutboxTests/testSignOutBeforeResumeRemovesTimedAlertsFromPreviousProcess \
-            --only-testing TresFortTests/SetOutboxTests/testSignOutCancelsActiveAndPendingTimedAlerts \
-            --only-testing TresFortTests/SetOutboxTests/testSignOutEndsOwnedRestArtifactsAndPreservesRunnerCheckpoint \
-            --only-testing TresFortTests/SetOutboxTests/testSkippedOverrideFailureLeavesRestStateRetryable
+            --only-testing TresFortTests/SetOutboxTests/testProbeSendFinishingAfterTheTestDroppedItsAuth
       - name: Show what happened
         if: always()
         run: |
-          for f in $(find .artifacts/ios -name xcodebuild.log); do
-            grep -c "passed (" "$f" || true
-            grep -nE "Fatal error|Restarting|crash|Executed [0-9]+ tests" "$f" | cut -c1-300 | head -40
-            n=$(grep -n "Fatal error" "$f" | head -1 | cut -d: -f1); if [ -n "$n" ]; then sed -n "$((n>8?n-8:1)),$((n+12))p" "$f" | cut -c1-300; fi
-          done
+          for f in $(find .artifacts/ios -name xcodebuild.log); do grep -nE "Test Case|Fatal error|Restarting|error:|PROBE|Executed [0-9]+ test|TEST EXEC" "$f" | cut -c1-300 | head -40; done
