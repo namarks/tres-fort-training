@@ -1,11 +1,15 @@
-name: Badge probe
+name: Set queue test probe
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   probe:
-    name: badge probe
+    name: repeat sign-out tests (${{ matrix.fix }})
+    strategy:
+      fail-fast: false
+      matrix:
+        fix: [without-fix, with-fix]
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -105,14 +109,23 @@ jobs:
         with:
           path: .artifacts/mediapipe-downloads
           key: mediapipe-${{ hashFiles('ios/Dependencies/mediapipe.lock.json') }}
-      - name: Badge journey
-        run: npm run ios:verify -- --runtime com.apple.CoreSimulator.SimRuntime.iOS-26-2 --device com.apple.CoreSimulator.SimDeviceType.iPhone-17 --only-testing TresFortUITests/BuddyJourneyTests/testAcceptAndEncourageEvenWithNotificationsDenied
-      - name: Show the picture
+      - name: Repeat the sign-out tests
+        env:
+          FIX: ${{ matrix.fix }}
+        run: |
+          if [ "$FIX" = with-fix ]; then cp .github/probe/SetOutboxTests.swift.fixed ios/TresFortTests/SetOutboxTests.swift; fi
+          sed -i '' 's/-retry-tests-on-failure -test-iterations 2/-run-tests-until-failure -test-iterations 400/' scripts/verify-ios.sh
+          grep -n 'test-iterations' scripts/verify-ios.sh
+          npm run ios:verify -- --runtime com.apple.CoreSimulator.SimRuntime.iOS-26-2 --device com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
+            --only-testing TresFortTests/SetOutboxTests/testSignOutBeforeResumeRemovesTimedAlertsFromPreviousProcess \
+            --only-testing TresFortTests/SetOutboxTests/testSignOutCancelsActiveAndPendingTimedAlerts \
+            --only-testing TresFortTests/SetOutboxTests/testSignOutEndsOwnedRestArtifactsAndPreservesRunnerCheckpoint \
+            --only-testing TresFortTests/SetOutboxTests/testSkippedOverrideFailureLeavesRestStateRetryable
+      - name: Show what happened
         if: always()
         run: |
-          for f in /tmp/badge-*.png; do
-            sips -Z 1400 "$f" --out "$f" >/dev/null; h=$(sips -g pixelHeight "$f" | awk 'END{print $2}')
-            sips --cropOffset $((h-220)) 0 -c 220 700 "$f" --out "$f" >/dev/null || true
-            sips -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null
-            echo "BEGIN $(basename "$f")"; base64 -b 200 -i "${f%.png}.jpg"; echo "END $(basename "$f")"
+          for f in $(find .artifacts/ios -name xcodebuild.log); do
+            grep -c "passed (" "$f" || true
+            grep -nE "Fatal error|Restarting|crash|Executed [0-9]+ tests" "$f" | cut -c1-300 | head -40
+            n=$(grep -n "Fatal error" "$f" | head -1 | cut -d: -f1); if [ -n "$n" ]; then sed -n "$((n>8?n-8:1)),$((n+12))p" "$f" | cut -c1-300; fi
           done
