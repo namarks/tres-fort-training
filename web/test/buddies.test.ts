@@ -88,14 +88,14 @@ describe('Accountability in the signed-in web app', () => {
     expect(normalizedBuddyCode('  abcd-0123 4567-89ef\n')).toBe(code);
     expect(normalizedBuddyCode(buddyInviteLink(code))).toBe(code);
     expect(normalizedBuddyCode(`Be my workout buddy? ${buddyInviteLink(code)} x`)).toBe(code);
-    for (const invalid of ['https://tresfort.app/buddy#ABCD', '0001', 'GBCD0123456789EF', 'ＡBCD0123456789EF', code + '0', 'ABCD/0123456789EF']) {
+    for (const invalid of ['https://app.tresfort.app/buddy#ABCD', '0001', 'GBCD0123456789EF', 'ＡBCD0123456789EF', code + '0', 'ABCD/0123456789EF']) {
       expect(normalizedBuddyCode(invalid)).toBeNull();
     }
     const invite = { id: 'private', code, expires_at: Date.now() + 86_400_000 };
     const buddies = { ...model([]), data: { ...empty, invite } };
     expect(page(buddies)).not.toMatch(/ABCD|Turn off link/);
     const html = renderToStaticMarkup(createElement(BuddiesPage, { buddies, ask: true }));
-    expect(html).toContain('https://tresfort.app/buddy#ABCD-0123-4567-89EF');
+    expect(html).toContain('https://app.tresfort.app/buddy#ABCD-0123-4567-89EF');
     expect(html).toContain('Anyone with the link can see your name and send a request.');
     expect(html).toContain('Workout updates start when you both agree.');
     expect(html).toContain('Copy invite link');

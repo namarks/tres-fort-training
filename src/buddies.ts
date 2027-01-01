@@ -97,9 +97,11 @@ const uuid = (value: unknown) => typeof value === 'string'
 export const formatBuddyInviteCode = (code: string) => code.match(/.{1,4}/g)?.join('-') ?? '';
 
 /** The link a member shares. The code follows the `#`, which browsers and link
- * previews never send, so it stays out of every server's logs. The website's
- * /buddy page, the web app and BuddyInvite in Swift read the same form. */
-export const buddyInviteLink = (code: string) => 'https://tresfort.app/buddy#' + formatBuddyInviteCode(code);
+ * previews never send, so it stays out of every server's logs. App Store
+ * versions before 1.2 claim tresfort.app links but can't open an invite, so the
+ * link uses the web app's host, where they open web/public/buddy.html instead.
+ * That page, the web app and BuddyInvite in Swift read the same form. */
+export const buddyInviteLink = (code: string) => 'https://app.tresfort.app/buddy#' + formatBuddyInviteCode(code);
 
 export const isBuddyInviteCode = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9A-F]{16}$/.test(value);

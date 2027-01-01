@@ -11,7 +11,7 @@ function showInvite() {
   document.body.classList.toggle('other', !apple);
   document.getElementById('code').textContent = code.match(/.{4}/g).join('-');
   document.getElementById('open-app').href = 'tresfort://buddy?code=' + code;
-  document.getElementById('open-web').href = 'https://app.tresfort.app/#buddies/invite/' + code;
+  document.getElementById('open-web').href = '/#buddies/invite/' + code;
 }
 showInvite();
 addEventListener('hashchange', showInvite);

@@ -2558,7 +2558,7 @@ extension AuthModelTests {
         let api = AuthAPIStub()
         let auth = AuthModel(api: api, tokenStore: MemoryTokenStore(), defaults: local)
         XCTAssertFalse(auth.hasPendingBuddyInvite)
-        auth.handleDeepLink(URL(string: "https://tresfort.app/buddy#1234-5678-90AB-CDEF")!)
+        auth.handleDeepLink(URL(string: "https://app.tresfort.app/buddy#1234-5678-90AB-CDEF")!)
         auth.handleDeepLink(URL(string: "tresfort://buddy?code=1234567890ABCDEF")!)
         XCTAssertEqual(auth.pendingEntryIntents.map(\.destination), [.buddyInvite("1234567890ABCDEF")])
         XCTAssertTrue(auth.hasPendingBuddyInvite)

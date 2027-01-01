@@ -117,7 +117,7 @@ final class BuddyJourneyTests: XCTestCase {
     /// with no code to type and nothing sent until Send request.
     func testInviteLinkOpensOnTheReviewAndSendsOnlyWhenConfirmed() {
         let app = launch("buddy-invite", permission: "granted",
-                         link: "https://tresfort.app/buddy#1234-5678-90AB-CDEF")
+                         link: "https://app.tresfort.app/buddy#1234-5678-90AB-CDEF")
         XCTAssertTrue(app.staticTexts["Sam"].waitForExistence(timeout: UITestWait.screen))
         XCTAssertFalse(app.textFields["buddies.code"].exists)
         assertSharingSummary(in: app)
@@ -133,7 +133,7 @@ final class BuddyJourneyTests: XCTestCase {
 
     func testUnavailableInviteLinkExplainsItselfAndCloses() {
         let app = launch("buddy-invite", permission: "granted",
-                         link: "https://tresfort.app/buddy#0000-0000-0000-0000")
+                         link: "https://app.tresfort.app/buddy#0000-0000-0000-0000")
         XCTAssertTrue(app.staticTexts["buddies.inviteProblem"].waitForExistence(timeout: UITestWait.screen))
         capture("buddy-link-unavailable")
         app.buttons["Close"].tapWhenReady()

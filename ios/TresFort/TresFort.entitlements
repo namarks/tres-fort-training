@@ -19,6 +19,7 @@
   <array>
     <string>applinks:tres-fort.nmarkspdx.workers.dev</string>
     <string>applinks:tresfort.app</string>
+    <string>applinks:app.tresfort.app</string>
   </array>
   <!-- HealthKit: on-device read of HKWorkouts (+ HR / distance / energy),
        pushed to the backend so the coach sees cardio (docs/MULTISOURCE-

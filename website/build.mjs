@@ -1,7 +1,6 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { androidAssetLinks } from './assetLinks.mjs';
-import { buddyPage } from './buddy.mjs';
 import { connectPage } from './connect.mjs';
 import { homePage } from './home.mjs';
 import { PRIVACY_HTML } from './privacy.mjs';
@@ -20,8 +19,6 @@ export async function buildWebsite(dist, androidCertificates) {
   await writeFile(new URL('connect/index.html', dist), connectPage());
   await mkdir(new URL('terms/', dist), { recursive: true });
   await writeFile(new URL('terms/index.html', dist), termsPage());
-  await mkdir(new URL('buddy/', dist), { recursive: true });
-  await writeFile(new URL('buddy/index.html', dist), buddyPage());
   const association = androidAssetLinks(androidCertificates);
   if (association) await writeFile(new URL('.well-known/assetlinks.json', dist), association);
 }
