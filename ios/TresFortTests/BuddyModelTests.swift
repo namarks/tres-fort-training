@@ -136,17 +136,17 @@ final class BuddyModelTests: XCTestCase {
     func testInviteLinkCarriesTheCodeWhereNoServerSeesIt() throws {
         let code = "ABCD0123456789EF"
         let link = BuddyInvite(id: "i", code: code, expiresAt: 1).link
-        XCTAssertEqual(link.absoluteString, "https://tresfort.app/buddy#ABCD-0123-4567-89EF")
+        XCTAssertEqual(link.absoluteString, "https://app.tresfort.app/buddy#ABCD-0123-4567-89EF")
         XCTAssertEqual(link.path, "/buddy")
         XCTAssertNil(link.query)
         XCTAssertEqual(BuddyInvite.code(from: link), code)
         XCTAssertEqual(BuddyInvite.normalized(link.absoluteString), code)
         XCTAssertEqual(BuddyInvite.normalized("Be my workout buddy? \(link.absoluteString)\nSam"), code)
-        // The website's page opens the installed app this way.
+        // The /buddy page opens the installed app this way.
         XCTAssertEqual(BuddyInvite.code(from: URL(string: "tresfort://buddy?code=" + code)!), code)
-        for bad in ["https://tresfort.app/buddy", "https://tresfort.app/buddy#ABCD", "https://tresfort.app/buddy?code=" + code,
-                    "https://tresfort.app/join/ABC234#" + code, "https://example.com/buddy#" + code,
-                    "http://tresfort.app/buddy#" + code, "https://tresfort.app.example.com/buddy#" + code,
+        for bad in ["https://app.tresfort.app/buddy", "https://app.tresfort.app/buddy#ABCD", "https://app.tresfort.app/buddy?code=" + code,
+                    "https://app.tresfort.app/join/ABC234#" + code, "https://example.com/buddy#" + code, "https://tresfort.app/buddy#" + code,
+                    "http://app.tresfort.app/buddy#" + code, "https://app.tresfort.app.example.com/buddy#" + code,
                     "tresfort://buddy?code=ABCD", "tresfort://buddy?code=\(code)&x=1", "tresfort://station?code=" + code] {
             XCTAssertNil(BuddyInvite.code(from: URL(string: bad)!), bad)
         }

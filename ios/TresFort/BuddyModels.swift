@@ -38,9 +38,11 @@ struct BuddyInvite: Decodable, Identifiable, Equatable {
 
     /// The link to send a friend. The code follows the `#`, which browsers
     /// and link previews never send, so no server's log holds it. Without the
-    /// app it opens the website's /buddy page. Matches `buddyInviteLink` in
+    /// app it opens the web app's /buddy page. App Store versions before 1.2
+    /// claim `tresfort.app` links but can't open an invite, so this uses a
+    /// host only later builds claim. Matches `buddyInviteLink` in
     /// src/buddies.ts.
-    var link: URL { URL(string: "https://tresfort.app/buddy#\(formattedCode)")! }
+    var link: URL { URL(string: "https://app.tresfort.app/buddy#\(formattedCode)")! }
 
     /// The code in an invite link, or in `tresfort://buddy?code=`, which the
     /// /buddy page's own button uses because a link to the site a page is on
@@ -49,7 +51,7 @@ struct BuddyInvite: Decodable, Identifiable, Equatable {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.port == nil, parts.user == nil, parts.password == nil else { return nil }
         switch (parts.scheme, parts.host) {
-        case ("https", "tresfort.app"):
+        case ("https", "app.tresfort.app"):
             guard ["/buddy", "/buddy/"].contains(parts.percentEncodedPath) else { return nil }
             return parts.fragment.flatMap(normalized)
         case ("tresfort", "buddy"):

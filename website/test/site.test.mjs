@@ -5,9 +5,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runInNewContext } from 'node:vm';
 import { buildWebsite } from '../build.mjs';
-import { APP_STORE_URL, WEB_APP_URL } from '../home.mjs';
 import { PRIVACY_HTML } from '../privacy.mjs';
 import { MCP_URL, SHARED_DATA } from '../connect.mjs';
 
@@ -48,49 +46,12 @@ test('every local navigation target, image, and font exists in the public build'
 test('mobile approval uses a narrowly claimed, verified app link with a non-authorizing fallback', async () => {
   const aasa = JSON.parse(await readFile(new URL('dist/.well-known/apple-app-site-association', root), 'utf8'));
   assert.deepEqual(aasa.applinks.details[0].appIDs, ['8BA2RY6RCA.com.nmarkspdx.tresfort']);
-  assert.deepEqual(aasa.applinks.details[0].components.map(component => component['/']), ['/coach/authorize', '/buddy']);
+  assert.deepEqual(aasa.applinks.details[0].components.map(component => component['/']), ['/coach/authorize']);
   const fallback = await readFile(new URL('dist/coach/authorize/index.html', root), 'utf8');
   assert.match(fallback, /No access has been granted/);
   assert.doesNotMatch(fallback, /<script|access_token|refresh_token|passphrase/);
   const headers = await readFile(new URL('dist/_headers', root), 'utf8');
   assert.match(headers, /Referrer-Policy: no-referrer/);
-});
-
-test('a buddy link explains the invite without the site ever seeing its code', async () => {
-  const page = await readFile(new URL('dist/buddy/index.html', root), 'utf8');
-  assert.match(page, /doesn’t send or share anything/);
-  assert.match(page, /App Store can’t carry it over/);
-  assert.ok(page.includes(APP_STORE_URL) && page.includes(WEB_APP_URL));
-  assert.deepEqual(page.match(/<script[^>]*>/g), ['<script src="/assets/buddy.js" defer>']);
-  const headers = await readFile(new URL('dist/_headers', root), 'utf8');
-  assert.match(headers, /\/buddy\n  Referrer-Policy: no-referrer\n/);
-  assert.match(headers, /script-src 'self'/);
-
-  const script = await readFile(new URL('dist/assets/buddy.js', root), 'utf8');
-  assert.doesNotMatch(script, /fetch|XMLHttpRequest|sendBeacon|cookie|Storage/);
-  const open = (hash, userAgent) => {
-    const nodes = {};
-    const other = new Set();
-    runInNewContext(script, {
-      location: { hash }, navigator: { userAgent, maxTouchPoints: 0 }, addEventListener() {},
-      document: { getElementById: id => nodes[id] ??= {},
-        body: { classList: { toggle: (name, on) => on ? other.add(name) : other.delete(name) } } },
-    });
-    return { nodes, other: other.has('other') };
-  };
-  const phone = open('#1234-5678-90ab-cdef', 'iPhone');
-  assert.equal(phone.nodes.missing.hidden, true);
-  assert.equal(phone.nodes.ways.hidden, false);
-  assert.equal(phone.nodes.code.textContent, '1234-5678-90AB-CDEF');
-  assert.equal(phone.nodes['open-app'].href, 'tresfort://buddy?code=1234567890ABCDEF');
-  assert.equal(phone.nodes['open-web'].href, 'https://app.tresfort.app/#buddies/invite/1234567890ABCDEF');
-  assert.equal(phone.other, false);
-  assert.equal(open('#1234567890ABCDEF', 'Android').other, true);
-  for (const hash of ['', '#1234', '#javascript:alert(1)', '#1234567890ABCDEF0']) {
-    const broken = open(hash, 'iPhone');
-    assert.equal(broken.nodes.ways.hidden, true);
-    assert.equal(broken.nodes['open-app'], undefined);
-  }
 });
 
 test('the AI setup guide matches the app and the connector it documents', async () => {

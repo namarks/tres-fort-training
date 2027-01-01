@@ -466,9 +466,9 @@ account, including for `POST /api/buddies/preview`, which accepts a code
 in the body and returns only a display name. These responses use no-store.
 
 Migration 0085 adds `buddy_invites` and a nullable `buddy_pairs.connection_id`.
-`invite` creates a one-use code valid for 24 hours. Members share it as
-`https://tresfort.app/buddy#<code>` (`buddyInviteLink`), whose fragment never
-reaches a server. The owner can replace
+`invite` creates a one-use code valid for 7 days. Members share it as
+`https://app.tresfort.app/buddy#<code>` (`buddyInviteLink`), whose fragment never
+reaches a server. `web/public/buddy.html` is what it opens without the app. The owner can replace
 or revoke it. `connect` consumes it and records the requester's settings.
 The owner reviews the request and chooses their own settings with `confirm`.
 Only then do both directions become active, with the same connection ID

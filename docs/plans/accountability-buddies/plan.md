@@ -41,7 +41,7 @@ never connects them to one another or opens a shared activity feed.
     the Android app has no Buddies screen yet, so until then an Android
     buddy uses the web.
 - [ ] **P1 — Pair with a buddy**
-  - A member sends one friend a one-use link, `https://tresfort.app/buddy#<code>`.
+  - A member sends one friend a one-use link, `https://app.tresfort.app/buddy#<code>`.
     With the app it opens on the review step. Without it, a page offers the
     App Store and the web app. The friend checks the
     name and asks to connect. The inviter reviews the request and accepts
@@ -133,18 +133,20 @@ and a cold-launch action on two consenting devices.
 ## Notes / open questions
 
 - The invite link (2027-01-01) carries the code after the `#`, so the
-  website, its logs and link previews never receive it, and loading the page
+  web app's server, its logs and link previews never receive it, and loading the page
   cannot use a code up. The page therefore can't name the inviter; only a
   signed-in preview does. An install can't carry the invite over: the friend
   returns to the page (its button uses `tresfort://buddy?code=`) or taps the
   link again. Sign-in and the welcome keep it. Android has no Buddies screen,
   so its link opens the page and then the web app.
-- Release order for the link: the app build that understands it, then the
-  web app and website. TestFlight builds up to 93 open on a claimed link and
-  do nothing. The App Store version needs Buddies (1.2) for the iPhone path.
-  The API Worker doesn't change.
+- The link uses `app.tresfort.app`, not `tresfort.app`: App Store versions
+  before 1.2 and TestFlight builds up to 93 claim `tresfort.app`, so they could
+  open on the link and do nothing. Builds from 1.2's next one claim
+  `app.tresfort.app/buddy`; older ones open the page. Until 1.2 is in the App
+  Store, the version there has no Buddies, so the page's browser path is the
+  one that works for a friend who installs.
 - The iPhone and desktop clients use the same private buddy codes. Codes
-  expire after 24 hours, and preview reveals just the inviter's name.
+  expire after 7 days, and preview reveals just the inviter's name.
   Confirmation activates two rows with a common connection ID. Older
   one-way requests stay separate. Profile → Shared activity preserves
   existing feeds on iPhone. Today handles asking and

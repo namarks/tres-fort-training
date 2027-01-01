@@ -26,7 +26,7 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   await button(buddy, 'Create invite link').click();
   const sent = await link.innerText();
   assert.notEqual(first, sent);
-  assert.match(sent, /^https:\/\/tresfort\.app\/buddy#[0-9A-F]{4}(-[0-9A-F]{4}){3}$/);
+  assert.match(sent, /^https:\/\/app\.tresfort\.app\/buddy#[0-9A-F]{4}(-[0-9A-F]{4}){3}$/);
   const second = sent.split('#')[1];
   const { plan } = await apiCall('PUT', '/api/plan/active', { name: 'Winter training' });
   const workout = await apiCall('POST', '/api/workouts', { name: 'Morning strength', exercise_ids: ['ex_bench'],
@@ -47,9 +47,12 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   await button(page, 'Review invite').click();
   await button(page, 'Send request').waitFor();
   await page.getByRole('link', { name: 'Plan', exact: true }).click();
-  // The same invite as the link's page hands it over: it opens on the review,
-  // and the code leaves the address.
-  await page.goto(origin + '/#buddies/invite/' + second.replaceAll('-', ''));
+  // The link's own page, as a friend without the app meets it. Its browser
+  // button opens the review, and the code leaves the address.
+  await page.goto(origin + '/buddy#' + second);
+  await page.getByText(second, { exact: true }).waitFor();
+  await capture(page, 'buddies-link-page');
+  await page.getByRole('link', { name: 'Continue in the browser' }).click();
   await page.waitForURL('**/#buddies/ask');
   await button(page, 'Send request').waitFor();
   await page.getByText(/imports from Apple Health and Health Connect/).waitFor();
