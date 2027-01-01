@@ -83,7 +83,7 @@ final class BuddyModel: ObservableObject {
         clearPreview()
         guard hasCurrentSession, let jwt, !Task.isCancelled else { return nil }
         guard let code = BuddyInvite.normalized(input) else {
-            previewError = "Enter all 16 characters of the buddy code."
+            previewError = "Enter all 16 characters of the code, or paste the whole link."
             return nil
         }
         let ticket = previewGeneration
@@ -96,9 +96,9 @@ final class BuddyModel: ObservableObject {
         } catch {
             guard previewGeneration == ticket, hasCurrentSession, !Task.isCancelled else { return nil }
             switch (error as? APIError)?.httpStatus {
-            case 400, 404: previewError = "That code is unavailable. Ask for a new one."
+            case 400, 404: previewError = "This invite has expired or was already used. Ask your friend for a new one."
             case 429: previewError = "Too many attempts. Try again later."
-            default: previewError = "Couldn’t check the buddy code. Try again."
+            default: previewError = "Couldn’t check the invite. Try again."
             }
             return nil
         }
@@ -207,8 +207,8 @@ final class BuddyModel: ObservableObject {
 private extension BuddyAction {
     var confirmation: String {
         switch self {
-        case .invite: "Buddy code created."
-        case .revokeInvite: "Buddy code revoked."
+        case .invite: "Invite link created."
+        case .revokeInvite: "Invite link turned off."
         case .request, .connect: "Request sent."
         case .accept, .confirm: "Request accepted."
         case .decline: "Request declined."
@@ -235,7 +235,7 @@ private extension BuddyAction {
             }
         case "conflict": return "This pairing or message has changed. Review the latest update."
         case "unavailable":
-            if case .connect = self { return "That code is unavailable. Ask for a new one." }
+            if case .connect = self { return "This invite has expired or was already used. Ask your friend for a new one." }
             return "That person or request is no longer available."
         default: return "That change wasn’t accepted. Check your buddies before trying again."
         }

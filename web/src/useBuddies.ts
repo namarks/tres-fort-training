@@ -19,7 +19,9 @@ export type Buddies = Snapshot & {
   retry: () => void;
 };
 
-export function normalizedBuddyCode(input: string): string | null {
+/** A typed code, or a pasted invite link or message that holds one. */
+export function normalizedBuddyCode(text: string): string | null {
+  const input = /tresfort\.app\/buddy\/?#([0-9A-Fa-f-]+)/.exec(text)?.[1] ?? text;
   if (/[^A-Fa-f0-9\s-]/.test(input)) return null;
   const code = input.replace(/[\s-]/g, '').toUpperCase();
   return isBuddyInviteCode(code) ? code : null;
@@ -66,7 +68,7 @@ export function attentionCount(data: BuddyState) {
 }
 
 const saved: Record<Intent['action'], string> = {
-  invite: 'Buddy code created.', revoke_invite: 'Buddy code revoked.', connect: 'Request sent.', confirm: 'Request accepted.',
+  invite: 'Invite link created.', revoke_invite: 'Invite link turned off.', connect: 'Request sent.', confirm: 'Request accepted.',
   request: 'Request sent.', accept: 'Request accepted.', decline: 'Request declined.', cancel: 'Request canceled.',
   end: 'Pairing ended.', settings: 'Sharing saved.', ask: 'You asked for a push.', nudge: 'Push sent.', reply: 'Reply sent.',
 };
@@ -80,7 +82,7 @@ function rejection(error: ApiError, action: Intent['action']) {
     case 'daily_limit': return action === 'connect' || action === 'request'
       ? 'Wait 24 hours between requests to the same person.' : 'You’ve reached today’s limit. Try again tomorrow.';
     case 'conflict': return 'This pairing or message has changed. Review the latest update.';
-    case 'unavailable': return action === 'connect' ? 'That code is unavailable. Ask for a new one.' : 'That person or request is no longer available.';
+    case 'unavailable': return action === 'connect' ? 'This invite has expired or was already used. Ask your friend for a new one.' : 'That person or request is no longer available.';
     default: return 'That change wasn’t accepted. Check your buddies before trying again.';
   }
 }

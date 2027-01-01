@@ -233,6 +233,11 @@ private struct SignedOutView: View {
                 Text("Your group invite is saved. Sign in to review it.")
                     .font(.footnote).multilineTextAlignment(.center)
             }
+            if model.hasPendingBuddyInvite {
+                Text("Your buddy invite is saved. Sign in to see who it’s from.")
+                    .font(.footnote).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("signIn.buddyInvite")
+            }
 
             signInControl
                 .frame(height: 50)

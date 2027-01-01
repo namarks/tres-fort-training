@@ -436,6 +436,8 @@ struct MainTabView: View {
         .modifier(MemberEntryPresentation(auth: auth, sync: sync, groupModel: groupModel,
                                           health: health,
                                           stationLink: models.stationLink,
+                                          buddies: models.buddies,
+                                          onBuddyInvite: { selectedTab = .buddies },
                                           onJoined: {
                                               selectedTab = .buddies
                                               showJoinedFeed = true

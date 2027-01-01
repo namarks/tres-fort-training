@@ -107,12 +107,12 @@ struct BuddyListView: View {
     }
 
     private var addButton: some View {
-        let hasCode = buddies.state.invite != nil
+        let hasInvite = buddies.state.invite != nil
         return Button {
             editor = .invite
         } label: {
-            Label(hasCode ? "View buddy code" : "Add a buddy",
-                  systemImage: hasCode ? "ticket" : "person.badge.plus")
+            Label(hasInvite ? "View invite link" : "Add a buddy",
+                  systemImage: hasInvite ? "link" : "person.badge.plus")
                 .frame(maxWidth: .infinity)
         }
         .disabled(!buddies.canSend)

@@ -2553,6 +2553,31 @@ extension AuthModelTests {
         XCTAssertTrue(restored.pendingEntryIntents.isEmpty)
     }
 
+    func testBuddyInviteSurvivesInstallSignInAndOnboardingAheadOfSetup() async {
+        let local = defaults()
+        let api = AuthAPIStub()
+        let auth = AuthModel(api: api, tokenStore: MemoryTokenStore(), defaults: local)
+        XCTAssertFalse(auth.hasPendingBuddyInvite)
+        auth.handleDeepLink(URL(string: "https://tresfort.app/buddy#1234-5678-90AB-CDEF")!)
+        auth.handleDeepLink(URL(string: "tresfort://buddy?code=1234567890ABCDEF")!)
+        XCTAssertEqual(auth.pendingEntryIntents.map(\.destination), [.buddyInvite("1234567890ABCDEF")])
+        XCTAssertTrue(auth.hasPendingBuddyInvite)
+        XCTAssertNil(auth.pendingInviteCode)
+        XCTAssertNil(auth.nextEntryIntent)
+        let restored = AuthModel(api: api, tokenStore: MemoryTokenStore(), defaults: local)
+        api.authResult = .success(AuthResponse(jwt: sessionToken(for: "user-a"),
+            user: UserDTO(id: "user-a", display_name: nil, email: nil)))
+        await restored.exchange(identityToken: "synthetic", fullName: nil)
+        XCTAssertNil(restored.nextEntryIntent)
+        let flow = OnboardingFlow(auth: restored)
+        XCTAssertTrue(flow.start(from: flow.checkpoint))
+        XCTAssertEqual(restored.pendingEntryIntents.map(\.destination), [.buddyInvite("1234567890ABCDEF"), .setup])
+        XCTAssertEqual(restored.nextEntryIntent?.destination, .buddyInvite("1234567890ABCDEF"))
+        XCTAssertEqual(restored.nextEntryIntent?.destination.requiresPersonalAccount, true)
+        restored.signOut()
+        XCTAssertFalse(restored.hasPendingBuddyInvite)
+    }
+
     func testInvalidWorkoutRecordLinkDoesNotQueueNavigation() {
         let auth = AuthModel(api: AuthAPIStub(), tokenStore: MemoryTokenStore(sessionToken(for: "user-a")), defaults: defaults())
         auth.handleDeepLink(URL(string: "tresfort://workout-record?account=user-a&session=session-b")!)

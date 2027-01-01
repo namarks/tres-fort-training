@@ -124,6 +124,13 @@ final class AuthModel: ObservableObject {
         }.first
     }
 
+    var hasPendingBuddyInvite: Bool {
+        pendingEntryIntents.contains {
+            if case .buddyInvite = $0.destination { return true }
+            return false
+        }
+    }
+
     var nextEntryIntent: MemberEntryIntent? {
         guard featureJWT != nil, onboardingComplete else { return nil }
         return pendingEntryIntents.first { $0.accountID == userID }
@@ -1075,6 +1082,10 @@ final class AuthModel: ObservableObject {
         }
         if let request = Self.coachApprovalID(from: url) {
             requestEntry(.coachApproval(request))
+            return
+        }
+        if let code = BuddyInvite.code(from: url) {
+            requestEntry(.buddyInvite(code))
             return
         }
         guard let code = Self.inviteCode(from: url) else { return }

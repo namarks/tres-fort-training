@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { androidAssetLinks } from './assetLinks.mjs';
+import { buddyPage } from './buddy.mjs';
 import { homePage } from './home.mjs';
 import { PRIVACY_HTML } from './privacy.mjs';
 
 const assetRoot = new URL('./public/assets/', import.meta.url);
-const types = { '.png': 'image/png', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
+const types = { '.png': 'image/png', '.ttf': 'font/ttf', '.js': 'text/javascript; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   if (path === '/') {
@@ -14,6 +15,9 @@ const server = createServer(async (req, res) => {
   } else if (path === '/privacy' || path === '/privacy/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(PRIVACY_HTML);
+  } else if (path === '/buddy') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer' });
+    res.end(buddyPage());
   } else if (path === '/.well-known/assetlinks.json') {
     const body = androidAssetLinks(process.env.ANDROID_CERT_SHA256);
     res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/json' });

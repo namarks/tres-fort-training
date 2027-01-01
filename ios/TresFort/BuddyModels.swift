@@ -36,7 +36,37 @@ struct BuddyInvite: Decodable, Identifiable, Equatable {
             .map { String(code.dropFirst($0).prefix(4)) }.joined(separator: "-")
     }
 
+    /// The link to send a friend. The code follows the `#`, which browsers
+    /// and link previews never send, so no server's log holds it. Without the
+    /// app it opens the website's /buddy page. Matches `buddyInviteLink` in
+    /// src/buddies.ts.
+    var link: URL { URL(string: "https://tresfort.app/buddy#\(formattedCode)")! }
+
+    /// The code in an invite link, or in `tresfort://buddy?code=`, which the
+    /// /buddy page's own button uses because a link to the site a page is on
+    /// never leaves the browser.
+    static func code(from url: URL) -> String? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.port == nil, parts.user == nil, parts.password == nil else { return nil }
+        switch (parts.scheme, parts.host) {
+        case ("https", "tresfort.app"):
+            guard ["/buddy", "/buddy/"].contains(parts.percentEncodedPath) else { return nil }
+            return parts.fragment.flatMap(normalized)
+        case ("tresfort", "buddy"):
+            guard ["", "/"].contains(parts.percentEncodedPath), let items = parts.queryItems,
+                  items.count == 1, items[0].name == "code" else { return nil }
+            return items[0].value.flatMap(normalized)
+        default:
+            return nil
+        }
+    }
+
+    /// A typed code, or a pasted invite link or message that holds one.
     static func normalized(_ input: String) -> String? {
+        var input = input
+        if let link = input.range(of: "tresfort\\.app/buddy/?#[0-9A-Fa-f-]+", options: .regularExpression) {
+            input = String(input[link].drop { $0 != "#" }.dropFirst())
+        }
         let code = input.filter { !$0.isWhitespace && $0 != "-" }
         guard code.count == 16, code.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
         return code.uppercased()

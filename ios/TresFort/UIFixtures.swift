@@ -171,6 +171,9 @@ enum UIFixtureModel {
             || ProcessInfo.processInfo.environment["TRESFORT_UI_PENDING_INVITE"] == "1" {
             auth.handleDeepLink(Config.apiBaseURL.appendingPathComponent("join/ABC234"))
         }
+        if let link = ProcessInfo.processInfo.environment["TRESFORT_UI_BUDDY_LINK"], let url = URL(string: link) {
+            auth.handleDeepLink(url)
+        }
         if let scenario = UIFixtureScenario.selected, [.cachedEmpty, .cachedPlan].contains(scenario) {
             let plan = scenario == .cachedEmpty ? nil : PlanTree(id: "cached-plan", name: "Saved training", version: 1, workouts: [], meta: nil)
             StateSnapshotStore.save(StateResponse(plan: plan, plan_version: plan == nil ? 0 : 1,

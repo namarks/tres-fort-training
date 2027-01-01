@@ -25,6 +25,9 @@ struct BuddySharingView: View {
     @EnvironmentObject private var buddies: BuddyModel
     @Environment(\.dismiss) private var dismiss
     let editor: BuddyEditor
+    /// The code from a friend's link. It's looked up as the screen opens, and
+    /// nothing is sent until the member reviews it and sends a request.
+    let invited: String?
     @State private var settings = BuddySettings()
     @State private var code = ""
     @State private var preview: Preview?
@@ -35,8 +38,10 @@ struct BuddySharingView: View {
         let name: String
     }
 
-    init(editor: BuddyEditor) {
+    init(editor: BuddyEditor, invited: String? = nil) {
         self.editor = editor
+        self.invited = invited
+        _code = State(initialValue: invited ?? "")
         // A direct request carries the other person's settings. Never use
         // them to choose what the recipient will share in return.
         if case .edit(let pair) = editor { _settings = State(initialValue: pair.settings) }
@@ -59,10 +64,12 @@ struct BuddySharingView: View {
                         if let preview, preview.code == BuddyInvite.normalized(code), buddies.state.hasRoomForBuddy {
                             Section {
                                 BuddyPerson(name: preview.name, detail: "Your friend will review your request.")
-                                Button("Use a different code") { code = "" }
+                                Button("Use a different invite") { code = "" }
                             }
                             choices(name: preview.name, action: .connect(code: preview.code, settings: settings),
                                     label: "Send request", identifier: "buddies.sendRequest")
+                        } else if let invited, code == invited {
+                            opening(invited)
                         } else {
                             addBuddy
                         }
@@ -107,11 +114,13 @@ struct BuddySharingView: View {
             }
             .onChange(of: buddies.isStale) { _, stale in
                 if stale {
-                    code = ""
+                    // A friend's invite is looked up again after the reload.
+                    code = invited ?? ""
                     preview = nil
                     buddies.clearPreview()
                 }
             }
+            .task(id: buddies.canSend) { await openInvite() }
             .onDisappear { buddies.clearPreview() }
         }
     }
@@ -129,6 +138,35 @@ struct BuddySharingView: View {
         Text("This connection has changed. Close and reopen it to review the latest details.")
     }
 
+    private func isOwn(_ code: String) -> Bool { buddies.state.invite?.code == code }
+
+    /// A friend's link, before its name is known or when it can't be used.
+    @ViewBuilder private func opening(_ invited: String) -> some View {
+        Section {
+            if isOwn(invited) {
+                Text("This is your own invite. Send the link to a friend.")
+                    .accessibilityIdentifier("buddies.ownInvite")
+                Button("View invite link") { code = "" }
+            } else if !buddies.state.hasRoomForBuddy {
+                Text("You can have up to three buddies, including pending requests.")
+            } else if let error = buddies.previewError {
+                Text(error).accessibilityIdentifier("buddies.inviteProblem")
+                Button("Try again", action: checkCode).disabled(!buddies.canSend)
+                Button("Use a different invite") { code = "" }
+            } else {
+                ProgressView("Opening your invite…")
+            }
+        }
+    }
+
+    private func openInvite() async {
+        guard let invited, code == invited, preview == nil else { return }
+        // A cold launch can show this before the tabs have read buddies.
+        if buddies.isStale, !buddies.isLoading, !buddies.refreshFailed { await buddies.refresh() }
+        guard !Task.isCancelled, !isOwn(invited), buddies.state.hasRoomForBuddy, buddies.previewError == nil else { return }
+        checkCode()
+    }
+
     @ViewBuilder private var addBuddy: some View {
         Section {
             if let invite = buddies.state.invite {
@@ -136,21 +174,22 @@ struct BuddySharingView: View {
                 TimelineView(.explicit([Date.now, expiry].sorted())) { context in
                     if context.date < expiry {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(invite.formattedCode)
-                                .font(.headline.monospaced()).foregroundStyle(Theme.text)
-                                .textSelection(.enabled)
-                            Text("Expires \(expiry.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.footnote).foregroundStyle(Theme.muted)
-                            ShareLink(item: invite.formattedCode, subject: Text("Très Fort buddy code")) {
-                                Label("Share code", systemImage: "square.and.arrow.up").frame(minHeight: 44)
+                            ShareLink(item: invite.link, subject: Text("Be my buddy on Très Fort"),
+                                      message: Text("Be my workout buddy on Très Fort?")) {
+                                Label("Send invite link", systemImage: "square.and.arrow.up").frame(minHeight: 44)
                             }
-                            .accessibilityIdentifier("buddies.shareCode")
+                            .accessibilityIdentifier("buddies.shareInvite")
+                            Text("Expires \(expiry.formatted(date: .abbreviated, time: .shortened)). If the link won’t open, your friend can enter this code:")
+                                .font(.footnote).foregroundStyle(Theme.muted)
+                            Text(invite.formattedCode)
+                                .font(.footnote.monospaced()).foregroundStyle(Theme.muted)
+                                .textSelection(.enabled)
                         }
                     } else {
-                        Text("This code has expired.")
+                        Text("This link has expired.")
                     }
                 }
-                Button("Revoke code", role: .destructive) {
+                Button("Turn off link", role: .destructive) {
                     Task { await buddies.send(.revokeInvite(inviteID: invite.id)) }
                 }
                 .disabled(!buddies.canSend || buddies.isPreviewing)
@@ -159,7 +198,7 @@ struct BuddySharingView: View {
                 Button {
                     Task { await buddies.send(.invite) }
                 } label: {
-                    Label("Create a private code", systemImage: "ticket").frame(minHeight: 44)
+                    Label("Create invite link", systemImage: "link").frame(minHeight: 44)
                 }
                 .disabled(!buddies.canSend || buddies.isPreviewing)
                 .accessibilityIdentifier("buddies.createCode")
@@ -167,13 +206,13 @@ struct BuddySharingView: View {
         } header: {
             Text("Invite a friend")
         } footer: {
-            Text("Share this one-use code with one friend. It lasts 24 hours. They can see your name and send a request. You decide whether to accept.")
+            Text("Send the link to one friend. They don’t need Très Fort yet. It works once and lasts 24 hours. They can see your name and send a request. You decide whether to accept.")
         }
 
         if buddies.state.hasRoomForBuddy {
             Section {
                 HStack {
-                    TextField("XXXX-XXXX-XXXX-XXXX", text: $code)
+                    TextField("Paste a link or code", text: $code)
                         .font(.body.monospaced())
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
@@ -181,7 +220,7 @@ struct BuddySharingView: View {
                         .focused($enteringCode)
                         .submitLabel(.continue)
                         .onSubmit { checkCode() }
-                        .accessibilityLabel("Buddy code")
+                        .accessibilityLabel("Invite link or code")
                         .accessibilityIdentifier("buddies.code")
                     PasteButton(payloadType: String.self) { strings in
                         if let value = strings.first { code = value }
@@ -189,18 +228,18 @@ struct BuddySharingView: View {
                     .labelStyle(.iconOnly)
                 }
                 Button(action: checkCode) {
-                    Label(buddies.isPreviewing ? "Checking…" : "Preview buddy", systemImage: "person.crop.circle")
+                    Label(buddies.isPreviewing ? "Checking…" : "Preview invite", systemImage: "person.crop.circle")
                         .frame(minHeight: 44)
                 }
                 .disabled(!buddies.canSend || buddies.isPreviewing || BuddyInvite.normalized(code) == nil)
                 .accessibilityIdentifier("buddies.preview")
             } header: {
-                Text("Have a code?")
+                Text("Got an invite?")
             } footer: {
                 if let error = buddies.previewError {
                     Text(error).foregroundStyle(Theme.danger)
                 } else {
-                    Text("Enter the 16 characters (0–9 and A–F) to check the name before sending a request.")
+                    Text("Check who it’s from before sending a request.")
                 }
             }
         }
