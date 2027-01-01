@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BUDDY_NUDGES, BUDDY_REPLIES, DEFAULT_BUDDY_SETTINGS, buddyHours,
+  BUDDY_NUDGES, BUDDY_REPLIES, DEFAULT_BUDDY_SETTINGS, buddyHours, buddyInviteLink,
   type BuddyPair, type BuddyUpdate,
 } from '../../src/buddies';
 import { formatScheduleTime } from './model';
@@ -117,37 +117,43 @@ function MyCode({ buddies, room }: { buddies: Buddies; room: boolean }) {
     return () => window.clearTimeout(timeout);
   }, [invite]);
   const busy = buddies.status !== 'ready';
-  const disclosure = <p className="buddy-note">Anyone with the code can see your name and send a request.
+  const disclosure = <p className="buddy-note">Anyone with the link can see your name and send a request.
     {' '}Workout updates start when you both agree.</p>;
   if (!invite || expired) return room ? <div className="buddy-stack">
-    <h3>Share a private code</h3>
-    <p className="buddy-note">{expired && 'Your code expired. '}Send a friend a one-use code valid for 24 hours.</p>
+    <h3>Invite a friend</h3>
+    <p className="buddy-note">{expired && 'Your link expired. '}Send one friend a private link. It works once and lasts 24 hours. They don’t need Très Fort yet.</p>
     {disclosure}
-    <button className="ghost" type="button" disabled={busy} onClick={() => buddies.act({ action: 'invite' })}>Create code</button>
+    <button className="ghost" type="button" disabled={busy} onClick={() => buddies.act({ action: 'invite' })}>Create invite link</button>
   </div> : null;
-  const formatted = invite.code.match(/.{4}/g)!.join('-');
-  async function copyCode() {
-    try { await navigator.clipboard.writeText(formatted); setCopy('copied'); }
+  const link = buddyInviteLink(invite.code);
+  async function copyLink() {
+    try { await navigator.clipboard.writeText(link); setCopy('copied'); }
     catch { setCopy('failed'); }
   }
   return <div className="buddy-stack">
-    <h3>Your buddy code</h3>
+    <h3>Your invite link</h3>
     {disclosure}
     {room && <>
-      <code className="buddy-code">{formatted}</code>
-      <p className="buddy-note">Share privately with one person. Expires {new Date(invite.expires_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
+      <code className="buddy-code">{link}</code>
+      <p className="buddy-note">Send it to one person. If the link won’t open, they can enter the code after the # in Buddies. Expires {new Date(invite.expires_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
     </>}
     <div className="buddy-row">
-      {room && <button type="button" className="ghost" disabled={busy} onClick={copyCode}>Copy code</button>}
+      {room && <button type="button" className="ghost" disabled={busy} onClick={copyLink}>Copy invite link</button>}
       <button type="button" className="buddy-link" disabled={busy}
-        onClick={() => buddies.act({ action: 'revoke_invite', invite_id: invite.id })}>Revoke code</button>
+        onClick={() => buddies.act({ action: 'revoke_invite', invite_id: invite.id })}>Turn off link</button>
     </div>
-    {copy && <p role="status" className="buddy-note">{copy === 'copied' ? 'Copied.' : 'Select the code above to copy it.'}</p>}
+    {copy && <p role="status" className="buddy-note">{copy === 'copied' ? 'Copied.' : 'Select the link above to copy it.'}</p>}
   </div>;
 }
 
-function Invite({ buddies, close, room }: { buddies: Buddies; close: () => void; room: boolean }) {
-  const [input, setInput] = useState('');
+/** `linked` came from a friend's link, so it's looked up without typing.
+ * Nothing is sent until the member sees who it's from and sends a request. */
+function Invite({ buddies, close, room, linked }: {
+  buddies: Buddies; close: () => void; room: boolean; linked: string | null;
+}) {
+  const own = linked !== null && buddies.data!.invite?.code === linked;
+  const opening = useRef(linked !== null && !own && room);
+  const [input, setInput] = useState(opening.current ? linked! : '');
   const [review, setReview] = useState<{ name: string; code: string }>();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string>();
@@ -161,9 +167,14 @@ function Invite({ buddies, close, room }: { buddies: Buddies; close: () => void;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: 'nearest' });
   }, [review]);
+  useEffect(() => {
+    if (!opening.current || buddies.status !== 'ready') return;
+    opening.current = false;
+    void check();
+  });
   async function check() {
     const code = normalizedBuddyCode(input);
-    if (!code) { setError('Enter all 16 characters of the buddy code.'); return; }
+    if (!code) { setError('Enter all 16 characters of the code, or paste the whole link.'); return; }
     preview.current?.abort();
     const request = new AbortController();
     preview.current = request;
@@ -174,26 +185,27 @@ function Invite({ buddies, close, room }: { buddies: Buddies; close: () => void;
       if (!request.signal.aborted) setReview({ code, name });
     } catch (failure) {
       if (!request.signal.aborted) setError(failure instanceof ApiError && [400, 404].includes(failure.status)
-        ? 'That code is unavailable. Ask for a new one.' : 'Couldn’t check the buddy code. Try again.');
+        ? 'This invite has expired or was already used. Ask your friend for a new one.' : 'Couldn’t check the invite. Try again.');
     } finally {
       if (!request.signal.aborted) setChecking(false);
     }
   }
   return <section ref={picker} className="buddy-pane buddy-stack">
     {review && room ? <Sharing buddies={buddies} person={review} close={close} /> : <>
+      {own && <p role="status">This is your own invite. Send the link to a friend.</p>}
       <div className="buddy-invite">
         <MyCode buddies={buddies} room={room} key={buddies.data!.invite?.id ?? 'none'} />
         {room && <form className="buddy-stack" onSubmit={event => { event.preventDefault(); void check(); }}>
-          <h3><label htmlFor="buddy-code">Enter a buddy code</label></h3>
+          <h3><label htmlFor="buddy-code">Got an invite?</label></h3>
           <input id="buddy-code" autoComplete="off" autoCapitalize="characters" spellCheck={false}
-            placeholder="XXXX-XXXX-XXXX-XXXX" value={input} onChange={event => {
+            placeholder="Paste a link or code" value={input} onChange={event => {
               preview.current?.abort();
               setChecking(false);
               setError(undefined);
               setInput(event.target.value);
             }} />
           <button type="submit" disabled={buddies.status !== 'ready' || checking || !input.trim()}>
-            {checking ? 'Checking…' : 'Review buddy'}
+            {checking ? 'Checking…' : 'Review invite'}
           </button>
           {error && <p role="alert" className="buddy-note">{error}</p>}
         </form>}
@@ -341,10 +353,14 @@ function Support({ buddies, pair }: PairProps) {
   </>;
 }
 
-function BuddyList({ buddies, ask }: { buddies: Buddies; ask: boolean }) {
+function BuddyList({ buddies, ask, invite, onInviteDone }: Required<PageProps>) {
   const [adding, setAdding] = useState(ask);
   const data = buddies.data!;
   const { pairs, updates } = data;
+  const before = useRef(pairs.length);
+  // Sending the request spends the invite, even when only a retry confirmed it.
+  const linked = pairs.length === before.current ? invite : null;
+  useEffect(() => { if (invite && !linked) onInviteDone(); });
   const room = hasRoomForBuddy(data);
   const canInvite = data.invite !== undefined && (room || !!data.invite);
   const requests = pairs.filter(pair => pair.status === 'pending');
@@ -358,11 +374,12 @@ function BuddyList({ buddies, ask }: { buddies: Buddies; ask: boolean }) {
       <div className="buddy-row">
         <h2 className="buddy-grow">{pairs.length ? 'Your buddies' : 'Keep each other going'}</h2>
         {canInvite && <button type="button" className="ghost" aria-expanded={adding}
-          onClick={() => setAdding(!adding)}>{data.invite ? 'View buddy code' : 'Add a buddy'}</button>}
+          onClick={() => setAdding(!adding)}>{data.invite ? 'View invite link' : 'Add a buddy'}</button>}
       </div>
       {!pairs.length && <p>Pair up privately with a friend. Check in after a missed workout or ask for encouragement from Plan.</p>}
       {!room && <p className="buddy-note">You can have up to three buddies, including pending requests.</p>}
-      {adding && canInvite && <Invite key={pairs.length} buddies={buddies} room={room} close={() => setAdding(false)} />}
+      {adding && canInvite && <Invite key={pairs.length} buddies={buddies} room={room} linked={linked}
+        close={() => { if (invite) onInviteDone(); else setAdding(false); }} />}
       {contacts.map(contact => <BuddyCard {...contact} key={contact.id} buddies={buddies} />)}
       <p className="buddy-note">You each choose what to share.{!adding && ' Workout updates begin when you both agree.'}
         {' '}Routes, heart rate, weights and load stay private.</p>
@@ -379,7 +396,9 @@ function BuddyList({ buddies, ask }: { buddies: Buddies; ask: boolean }) {
   </>;
 }
 
-export function BuddiesPage({ buddies, ask = false }: { buddies: Buddies; ask?: boolean }) {
+type PageProps = { buddies: Buddies; ask?: boolean; invite?: string | null; onInviteDone?: () => void };
+
+export function BuddiesPage({ buddies, ask = false, invite = null, onInviteDone = () => {} }: PageProps) {
   const { status } = buddies;
   return <main className="training-frame buddies-page">
     <div className="buddies-content">
@@ -389,7 +408,8 @@ export function BuddiesPage({ buddies, ask = false }: { buddies: Buddies; ask?: 
           onClick={buddies.refresh}>Refresh buddies</button>
       </div>
       <BuddyStatus buddies={buddies} />
-      {buddies.data && <BuddyList key={String(ask)} buddies={buddies} ask={ask} />}
+      {buddies.data && <BuddyList key={String(ask) + (invite ?? '')} buddies={buddies} ask={ask}
+        invite={invite} onInviteDone={onInviteDone} />}
     </div>
   </main>;
 }

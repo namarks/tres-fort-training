@@ -8,6 +8,9 @@ struct MemberEntryPresentation: ViewModifier {
     @ObservedObject var groupModel: GroupModel
     @ObservedObject var health: HealthKitSyncModel
     @ObservedObject var stationLink: StationLinkController
+    /// Sheets here sit outside the tabs' environment, so this one is handed on.
+    let buddies: BuddyModel
+    var onBuddyInvite: () -> Void
     var onJoined: () -> Void
     var onCoach: () -> Void
     var onWorkout: () -> Void
@@ -42,6 +45,9 @@ struct MemberEntryPresentation: ViewModifier {
                                 accountID: presentation.intent.accountID, epoch: presentation.epoch) else { return }
                             onJoined()
                         }
+                    case let .buddyInvite(code):
+                        BuddySharingView(editor: .invite, invited: code)
+                            .environmentObject(buddies)
                     case .coach:
                         NavigationStack {
                             CoachConnectView(groupModel: groupModel, onHandoff: { sheet = nil })
@@ -121,6 +127,7 @@ struct MemberEntryPresentation: ViewModifier {
             return
         }
         presented = Presentation(intent: intent, epoch: auth.featureSessionEpoch)
+        if case .buddyInvite = intent.destination { onBuddyInvite() }
         if intent.destination == .coach { onCoach() }
         if intent.destination == .ipadDisplay { onWorkout() }
         sheet = presented

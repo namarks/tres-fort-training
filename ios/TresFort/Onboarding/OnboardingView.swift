@@ -35,9 +35,19 @@ struct OnboardingView: View {
         }
     }
 
+    private var setupNote: String {
+        if auth.pendingInviteCode != nil {
+            return "Your group invite is saved. Join first, then two quick steps: your usual week and your apps."
+        }
+        if auth.hasPendingBuddyInvite {
+            return "Your buddy invite is saved. See who it’s from first, then two quick steps: your usual week and your apps."
+        }
+        return "Two quick steps, both optional: your usual week, then the apps you already use."
+    }
+
     private var welcome: some View {
         let checkpoint = flow.checkpoint
-        return WelcomeStep(invitePending: auth.pendingInviteCode != nil,
+        return WelcomeStep(setupNote: setupNote,
                            onContinue: { _ = flow.start(from: checkpoint) },
                            onEnter: auth.canContinueWithoutSetup ? {
                                guard flow.isCurrent(checkpoint) else { return }
@@ -49,7 +59,7 @@ struct OnboardingView: View {
 // MARK: - Welcome
 
 private struct WelcomeStep: View {
-    let invitePending: Bool
+    let setupNote: String
     let onContinue: () -> Void
     let onEnter: (() -> Void)?
 
@@ -72,9 +82,7 @@ private struct WelcomeStep: View {
             }
             .padding(.vertical, 8)
 
-            Text(invitePending
-                 ? "Your group invite is saved. Join first, then two quick steps: your usual week and your apps."
-                 : "Two quick steps, both optional: your usual week, then the apps you already use.")
+            Text(setupNote)
                 .font(.footnote).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

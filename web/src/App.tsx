@@ -21,6 +21,7 @@ import { RouteRecordsPage } from './RouteRecordsPage';
 import { BlockPage } from './BlockPage';
 import { PlanPage } from './PlanPage';
 import { BuddiesLink, BuddiesPage, BuddiesToday, useBuddies } from './Buddies';
+import { forgetBuddyInvite, takeBuddyInvite } from './buddyInviteLink';
 import { PlanTabs } from './PlanTabs';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { MembersPage } from './MembersPage';
@@ -63,6 +64,13 @@ export function App() {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [loadAttempt, setLoadAttempt] = useState(0);
   const readOrder = useRef(new StateReadOrder());
+  const [buddyInvite, setBuddyInvite] = useState(takeBuddyInvite);
+  useEffect(() => {
+    const onHash = () => setBuddyInvite(takeBuddyInvite());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const onBuddyInviteDone = useCallback(() => { forgetBuddyInvite(); setBuddyInvite(null); }, []);
 
   useEffect(() => {
     let live = true;
@@ -118,7 +126,7 @@ export function App() {
   }, [accountId]);
 
   if (load.kind === 'loading') return <main className="centered" aria-busy="true"><p className="muted">Loading your plan…</p></main>;
-  if (load.kind === 'signed_out') return <SignIn />;
+  if (load.kind === 'signed_out') return <SignIn buddyInvite={buddyInvite !== null} />;
   if (load.kind === 'account_changed') return <main className="centered">
     <h1>Your account changed in another tab</h1>
     <p>Load the current account to continue. Any retained drafts stay with their original account.</p>
@@ -127,7 +135,8 @@ export function App() {
     }}>Load current account</button>
   </main>;
   if (load.kind === 'error') return <main className="centered"><p role="alert">{load.message}</p></main>;
-  return <Planner key={load.me.id} me={load.me} state={load.state} reload={reload} onFeedbackSaved={onFeedbackSaved} onSignedOut={onSignedOut} />;
+  return <Planner key={load.me.id} me={load.me} state={load.state} reload={reload} onFeedbackSaved={onFeedbackSaved} onSignedOut={onSignedOut}
+    buddyInvite={buddyInvite} onBuddyInviteDone={onBuddyInviteDone} />;
 }
 
 type View =
@@ -151,14 +160,14 @@ type View =
  * overview, `#analysis/load` training load, `#analysis/event` its Event page and
  * `#analysis/methodology[/<section>]` its Methodology page, `#diagnostics`
  * the owner's Diagnostics page, `#members` the owner's Members page,
- * `#buddies` accountability buddies, `#buddies/ask` private buddy codes, `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
+ * `#buddies` accountability buddies, `#buddies/ask` inviting a buddy, `#buddies/invite/<code>` a friend's invite, `#setup` the first-run setup, `#settings[/connections|/coach|/sign-in]` Settings
  * (a provider's return query after it is ignored), `#block/start` program
  * setup; anything else the Plan page. */
 export function viewFromHash(hash: string): View {
   const schedule = /^#(?:plan|calendar)\/schedule\/([^/]+)$/.exec(hash);
   if (schedule) return { kind: 'plan', scheduleWorkoutId: safeDecode(schedule[1]!) };
   if (hash === '#diagnostics') return { kind: 'diagnostics' };
-  if (hash === '#buddies/ask') return { kind: 'buddies', ask: true };
+  if (hash === '#buddies/ask' || hash.startsWith('#buddies/invite/')) return { kind: 'buddies', ask: true };
   if (hash === '#buddies') return { kind: 'buddies' };
   if (hash === '#members') return { kind: 'members' };
   if (hash === '#block') return { kind: 'block' };
@@ -244,7 +253,7 @@ export function useGoogleSignIn(): boolean {
   return google;
 }
 
-function SignIn() {
+function SignIn({ buddyInvite }: { buddyInvite: boolean }) {
   const problem = new URLSearchParams(window.location.search).get('signin');
   const opensBlock = window.location.hash === '#block';
   const returnQuery = opensBlock ? `?return=${encodeURIComponent('/#block')}` : '';
@@ -257,6 +266,7 @@ function SignIn() {
         <h1 className="wordmark">Très Fort</h1>
         <p className="lede">Everything you train. One plan.</p>
         <p className="muted">Plan your week here. Follow workouts and record runs in the iPhone app.</p>
+        {buddyInvite && <p><strong>You have a buddy invite.</strong> Sign in or create an account to see who it’s from.</p>}
         {opensBlock && <p className="muted">Continue to open or create a training program.</p>}
         {problem && SIGNIN_PROBLEMS[problem] && <p role="alert" className="problem">{SIGNIN_PROBLEMS[problem]}</p>}
         {problem === 'no_account' && google && (
@@ -377,7 +387,9 @@ function TrainingHeader({ me, current, attention, onSignOut }: {
   );
 }
 
-function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
+function Planner({ me, state, reload, onSignedOut, onFeedbackSaved, buddyInvite, onBuddyInviteDone }: {
+  buddyInvite: string | null;
+  onBuddyInviteDone: () => void;
   me: Me;
   state: StateResponse;
   reload: () => Promise<void>;
@@ -386,6 +398,12 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
 }) {
   const [arrival] = useState(() => takeConnectReturn(me.id));
   const [requestedView, setView] = useState<View>(() => {
+    // Signing in returns to the bare address, where a new account would start
+    // setup. An invite that led here comes first.
+    if (buddyInvite && ['', '#', '#buddies/ask'].includes(window.location.hash)) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#buddies/ask`);
+      return { kind: 'buddies', ask: true };
+    }
     const opening = opensSetup({ hash: window.location.hash, hasPlan: !!state.plan, local: safeStore('local'), session: safeStore('session'), accountId: me.id });
     if (opening && window.location.hash !== '#setup') {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#setup`);
@@ -529,7 +547,8 @@ function Planner({ me, state, reload, onSignedOut, onFeedbackSaved }: {
         <SetupFlow accountId={me.id} state={state} write={write} busy={busy} catalog={catalog ?? { kind: 'loading' }}
           miles={prefersMiles()} refresh={connections} onSignedOut={onSignedOut} onExit={leaveSetup} />
       ) : view.kind === 'buddies' ? (
-        <BuddiesPage buddies={buddies} ask={view.ask} />
+        <BuddiesPage buddies={buddies} ask={view.ask} invite={view.ask ? buddyInvite : null}
+          onInviteDone={() => { onBuddyInviteDone(); go({ kind: 'buddies' }); }} />
       ) : view.kind === 'settings' ? (
         <SettingsPage accountId={me.id} section={view.section} refresh={connections} onSignedOut={onSignedOut} />
       ) : view.kind === 'diagnostics' ? (

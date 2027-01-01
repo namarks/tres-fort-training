@@ -94,6 +94,13 @@ export type BuddyAction = { id: string } & (
 const uuid = (value: unknown) => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 
+export const formatBuddyInviteCode = (code: string) => code.match(/.{1,4}/g)?.join('-') ?? '';
+
+/** The link a member shares. The code follows the `#`, which browsers and link
+ * previews never send, so it stays out of every server's logs. The website's
+ * /buddy page, the web app and BuddyInvite in Swift read the same form. */
+export const buddyInviteLink = (code: string) => 'https://tresfort.app/buddy#' + formatBuddyInviteCode(code);
+
 export const isBuddyInviteCode = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9A-F]{16}$/.test(value);
 

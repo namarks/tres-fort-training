@@ -133,6 +133,25 @@ final class BuddyModelTests: XCTestCase {
         XCTAssertTrue(state.hasRoomForBuddy)
     }
 
+    func testInviteLinkCarriesTheCodeWhereNoServerSeesIt() throws {
+        let code = "ABCD0123456789EF"
+        let link = BuddyInvite(id: "i", code: code, expiresAt: 1).link
+        XCTAssertEqual(link.absoluteString, "https://tresfort.app/buddy#ABCD-0123-4567-89EF")
+        XCTAssertEqual(link.path, "/buddy")
+        XCTAssertNil(link.query)
+        XCTAssertEqual(BuddyInvite.code(from: link), code)
+        XCTAssertEqual(BuddyInvite.normalized(link.absoluteString), code)
+        XCTAssertEqual(BuddyInvite.normalized("Be my workout buddy? \(link.absoluteString)\nSam"), code)
+        // The website's page opens the installed app this way.
+        XCTAssertEqual(BuddyInvite.code(from: URL(string: "tresfort://buddy?code=" + code)!), code)
+        for bad in ["https://tresfort.app/buddy", "https://tresfort.app/buddy#ABCD", "https://tresfort.app/buddy?code=" + code,
+                    "https://tresfort.app/join/ABC234#" + code, "https://example.com/buddy#" + code,
+                    "http://tresfort.app/buddy#" + code, "https://tresfort.app.example.com/buddy#" + code,
+                    "tresfort://buddy?code=ABCD", "tresfort://buddy?code=\(code)&x=1", "tresfort://station?code=" + code] {
+            XCTAssertNil(BuddyInvite.code(from: URL(string: bad)!), bad)
+        }
+    }
+
     func testOnlyDirectConnectionsCombineAndPendingDirectRequestsReserveSpace() {
         func pair(_ id: String, _ role: BuddyPair.Role, _ connection: String? = nil,
                   pending: Bool = false) -> BuddyPair {
@@ -265,7 +284,7 @@ final class BuddyModelTests: XCTestCase {
         api.onPreview = { throw APIError.http(404, "private input ABCD0123456789EF") }
         let name = await model.preview(code: "ABCD0123456789EF")
         XCTAssertNil(name)
-        XCTAssertEqual(model.previewError, "That code is unavailable. Ask for a new one.")
+        XCTAssertEqual(model.previewError, "This invite has expired or was already used. Ask your friend for a new one.")
         XCTAssertTrue(model.canSend)
         XCTAssertEqual(model.state, api.snapshot)
         XCTAssertFalse(model.canRetry)

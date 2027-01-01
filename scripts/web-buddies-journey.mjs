@@ -19,14 +19,15 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   // Neither account needs a shared group. A code allows a private request,
   // and each member chooses their own sharing before either can see a day.
   await buddy.goto(origin + '/#buddies/ask');
-  await button(buddy, 'Create code').click();
-  const code = buddy.locator('.buddy-code');
-  const first = await code.innerText();
-  await button(buddy, 'Revoke code').click();
-  await button(buddy, 'Create code').click();
-  const second = await code.innerText();
-  assert.notEqual(first, second);
-  assert.match(second, /^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/);
+  await button(buddy, 'Create invite link').click();
+  const link = buddy.locator('.buddy-code');
+  const first = await link.innerText();
+  await button(buddy, 'Turn off link').click();
+  await button(buddy, 'Create invite link').click();
+  const sent = await link.innerText();
+  assert.notEqual(first, sent);
+  assert.match(sent, /^https:\/\/tresfort\.app\/buddy#[0-9A-F]{4}(-[0-9A-F]{4}){3}$/);
+  const second = sent.split('#')[1];
   const { plan } = await apiCall('PUT', '/api/plan/active', { name: 'Winter training' });
   const workout = await apiCall('POST', '/api/workouts', { name: 'Morning strength', exercise_ids: ['ex_bench'],
     expected_plan_id: plan.id, expected_version: plan.version });
@@ -41,9 +42,15 @@ export async function buddiesJourney({ page, buddy, origin, apiCall, asBuddy }) 
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Plan', 'Activity', 'Progress']);
   await page.getByRole('link', { name: 'Ask a buddy', exact: true }).click();
   await page.waitForURL('**/#buddies/ask');
-  const field = page.getByLabel('Enter a buddy code');
+  const field = page.getByLabel('Got an invite?');
   await field.fill(second.toLowerCase().replaceAll('-', ' '));
-  await button(page, 'Review buddy').click();
+  await button(page, 'Review invite').click();
+  await button(page, 'Send request').waitFor();
+  await page.getByRole('link', { name: 'Plan', exact: true }).click();
+  // The same invite as the link's page hands it over: it opens on the review,
+  // and the code leaves the address.
+  await page.goto(origin + '/#buddies/invite/' + second.replaceAll('-', ''));
+  await page.waitForURL('**/#buddies/ask');
   await button(page, 'Send request').waitFor();
   await page.getByText(/imports from Apple Health and Health Connect/).waitFor();
   assert.deepEqual((await apiCall('GET', '/api/buddies')).pairs, []);

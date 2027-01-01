@@ -5,7 +5,7 @@ final class BuddyJourneyTests: XCTestCase {
     private let nudge = "00000000-0000-4000-8000-000000000002"
 
     private func launch(_ scenario: String, permission: String, notificationReply: Bool = false,
-                        inbox: Bool = false, largeText: Bool = false) -> XCUIApplication {
+                        inbox: Bool = false, largeText: Bool = false, link: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["TRESFORT_UI_FIXTURE"] = scenario
@@ -13,6 +13,7 @@ final class BuddyJourneyTests: XCTestCase {
         if notificationReply { app.launchEnvironment["TRESFORT_UI_BUDDY_REPLY"] = "1" }
         if inbox { app.launchEnvironment["TRESFORT_UI_BUDDY_INBOX"] = "1" }
         if largeText { app.launchEnvironment["TRESFORT_UI_LARGE_TEXT"] = "1" }
+        if let link { app.launchEnvironment["TRESFORT_UI_BUDDY_LINK"] = link }
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.staticTexts["fixture.scenario"].waitForExistence(timeout: UITestWait.screen))
@@ -88,6 +89,7 @@ final class BuddyJourneyTests: XCTestCase {
         reveal(create, in: app)
         create.tap()
         let revoke = app.buttons["buddies.revokeCode"]
+        XCTAssertTrue(app.buttons["buddies.shareInvite"].waitForExistence(timeout: UITestWait.screen))
         reveal(revoke, in: app)
         capture("buddy-code")
         revoke.tap()
@@ -109,6 +111,33 @@ final class BuddyJourneyTests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(cancel.waitForNonExistence(timeout: UITestWait.screen))
         XCTAssertTrue(invite.waitForExistence(timeout: UITestWait.screen))
+    }
+
+    /// The link a friend taps opens on their name and the sharing choices,
+    /// with no code to type and nothing sent until Send request.
+    func testInviteLinkOpensOnTheReviewAndSendsOnlyWhenConfirmed() {
+        let app = launch("buddy-invite", permission: "granted",
+                         link: "https://tresfort.app/buddy#1234-5678-90AB-CDEF")
+        XCTAssertTrue(app.staticTexts["Sam"].waitForExistence(timeout: UITestWait.screen))
+        XCTAssertFalse(app.textFields["buddies.code"].exists)
+        assertSharingSummary(in: app)
+        let send = app.buttons["buddies.sendRequest"]
+        reveal(send, in: app)
+        capture("buddy-link-review")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "buddies.cancel.")).firstMatch.exists)
+        send.tap()
+        // The sheet closes on Buddies, where the request now waits.
+        XCTAssertTrue(send.waitForNonExistence(timeout: UITestWait.screen))
+        reveal(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "buddies.cancel.")).firstMatch, in: app)
+    }
+
+    func testUnavailableInviteLinkExplainsItselfAndCloses() {
+        let app = launch("buddy-invite", permission: "granted",
+                         link: "https://tresfort.app/buddy#0000-0000-0000-0000")
+        XCTAssertTrue(app.staticTexts["buddies.inviteProblem"].waitForExistence(timeout: UITestWait.screen))
+        capture("buddy-link-unavailable")
+        app.buttons["Close"].tapWhenReady()
+        XCTAssertTrue(app.buttons["buddies.invite"].waitForExistence(timeout: UITestWait.screen))
     }
 
     func testEndingAMutualPairingRemovesTheCardAndTodayReply() {

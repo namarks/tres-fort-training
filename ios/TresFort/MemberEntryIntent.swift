@@ -7,6 +7,8 @@ import Combine
 struct MemberEntryIntent: Codable, Equatable, Identifiable {
     enum Destination: Codable, Equatable {
         case invite(String)
+        /// A friend's buddy invite. Opens their name and the sharing choices.
+        case buddyInvite(String)
         case coach
         case coachApproval(String)
         case ipadDisplay
@@ -19,7 +21,7 @@ struct MemberEntryIntent: Codable, Equatable, Identifiable {
         var requiresPersonalAccount: Bool {
             switch self {
             case .workouts, .workout, .workoutRecord, .setup: return false
-            case .invite, .coach, .coachApproval, .ipadDisplay: return true
+            case .invite, .buddyInvite, .coach, .coachApproval, .ipadDisplay: return true
             }
         }
     }

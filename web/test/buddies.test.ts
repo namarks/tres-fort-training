@@ -1,10 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_BUDDY_SETTINGS, type BuddyAction, type BuddyPair, type BuddyState, type BuddyUpdate } from '../../src/buddies';
+import { DEFAULT_BUDDY_SETTINGS, buddyInviteLink, type BuddyAction, type BuddyPair, type BuddyState, type BuddyUpdate } from '../../src/buddies';
 import { hashFor, viewFromHash } from '../src/App';
 import { BuddiesLink, BuddiesPage, BuddiesToday } from '../src/Buddies';
 import { AccountChangedError, fetchBuddies, fetchState, previewBuddy, saveBuddyAction } from '../src/api';
+import { forgetBuddyInvite, takeBuddyInvite } from '../src/buddyInviteLink';
 import { attentionCount, buddyContacts, canReply, hasRoomForBuddy, normalizedBuddyCode, type Buddies } from '../src/useBuddies';
 
 const today = '2026-12-14';
@@ -75,9 +76,9 @@ describe('Accountability in the signed-in web app', () => {
     expect(render({ ...buddy, data: { ...empty, pairs: [{ ...mine, status: 'pending' }], candidates } })).toBe('');
     expect(hashFor(viewFromHash('#buddies/ask'))).toBe('#buddies/ask');
     const html = renderToStaticMarkup(createElement(BuddiesPage, { buddies: buddy, ask: true }));
-    expect(html).toContain('Create code');
-    expect(html).toContain('Enter a buddy code');
-    expect(html).toContain('Anyone with the code can see your name and send a request.');
+    expect(html).toContain('Create invite link');
+    expect(html).toContain('Got an invite?');
+    expect(html).toContain('Anyone with the link can see your name and send a request.');
     expect(html).toContain('Workout updates start when you both agree.');
     expect(html).not.toMatch(/Taylor Fisher|Gym|group member/);
   });
@@ -85,22 +86,63 @@ describe('Accountability in the signed-in web app', () => {
   it('normalizes only complete codes and shows the member’s own code only on request', () => {
     const code = 'ABCD0123456789EF';
     expect(normalizedBuddyCode('  abcd-0123 4567-89ef\n')).toBe(code);
-    for (const invalid of ['0001', 'GBCD0123456789EF', 'ＡBCD0123456789EF', code + '0', 'ABCD/0123456789EF']) {
+    expect(normalizedBuddyCode(buddyInviteLink(code))).toBe(code);
+    expect(normalizedBuddyCode(`Be my workout buddy? ${buddyInviteLink(code)} x`)).toBe(code);
+    for (const invalid of ['https://tresfort.app/buddy#ABCD', '0001', 'GBCD0123456789EF', 'ＡBCD0123456789EF', code + '0', 'ABCD/0123456789EF']) {
       expect(normalizedBuddyCode(invalid)).toBeNull();
     }
     const invite = { id: 'private', code, expires_at: Date.now() + 86_400_000 };
     const buddies = { ...model([]), data: { ...empty, invite } };
-    expect(page(buddies)).not.toMatch(/ABCD|Revoke code/);
+    expect(page(buddies)).not.toMatch(/ABCD|Turn off link/);
     const html = renderToStaticMarkup(createElement(BuddiesPage, { buddies, ask: true }));
-    expect(html).toContain('ABCD-0123-4567-89EF');
-    expect(html).toContain('Anyone with the code can see your name and send a request.');
+    expect(html).toContain('https://tresfort.app/buddy#ABCD-0123-4567-89EF');
+    expect(html).toContain('Anyone with the link can see your name and send a request.');
     expect(html).toContain('Workout updates start when you both agree.');
-    expect(html).toContain('Copy code');
-    expect(html).toContain('Revoke code');
+    expect(html).toContain('Copy invite link');
+    expect(html).toContain('Turn off link');
     invite.expires_at = Date.now() - 1;
     const expired = renderToStaticMarkup(createElement(BuddiesPage, { buddies, ask: true }));
     expect(expired).not.toContain('ABCD');
-    expect(expired).toContain('Create code');
+    expect(expired).toContain('Create invite link');
+  });
+
+  it('takes a friend’s invite out of the address and keeps it through sign-in until it is answered', () => {
+    const code = 'ABCD0123456789EF';
+    const store = new Map<string, string>();
+    const location = { hash: '#buddies/invite/abcd-0123-4567-89ef', pathname: '/', search: '' };
+    vi.stubGlobal('window', {
+      location,
+      history: { replaceState: (_: unknown, __: string, url: string) => { location.hash = new URL(url, 'https://app.test').hash; } },
+      sessionStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    expect(viewFromHash(location.hash)).toEqual({ kind: 'buddies', ask: true });
+    expect(takeBuddyInvite()).toBe(code);
+    expect(location.hash).toBe('#buddies/ask');
+    location.hash = '';
+    expect(takeBuddyInvite()).toBe(code);
+    forgetBuddyInvite();
+    expect(takeBuddyInvite()).toBeNull();
+    expect(store.size).toBe(0);
+    location.hash = '#buddies/invite/nonsense';
+    expect(takeBuddyInvite()).toBeNull();
+    expect(location.hash).toBe('#buddies/ask');
+  });
+
+  it('opens an invite without sending, and never offers a member their own', () => {
+    const code = 'ABCD0123456789EF';
+    const buddies = model([]);
+    const html = renderToStaticMarkup(createElement(BuddiesPage, { buddies, ask: true, invite: code }));
+    expect(html).toContain(`value="${code}"`);
+    expect(html).not.toContain('Send request');
+    expect(buddies.act).not.toHaveBeenCalled();
+    const own = { ...model([]), data: { ...empty, invite: { id: 'mine', code, expires_at: Date.now() + 86_400_000 } } };
+    const mine = renderToStaticMarkup(createElement(BuddiesPage, { buddies: own, ask: true, invite: code }));
+    expect(mine).toContain('This is your own invite');
+    expect(mine).not.toContain(`value="${code}"`);
   });
 
   it('shows one mutual card with both actions without joining unrelated one-way agreements', () => {

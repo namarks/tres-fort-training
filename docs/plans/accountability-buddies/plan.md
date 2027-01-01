@@ -1,6 +1,6 @@
 # Accountability Buddies
 
-Slug: accountability-buddies · Status: active · Updated: 2026-12-28 · Theme: connected-training
+Slug: accountability-buddies · Status: active · Updated: 2027-01-01 · Theme: connected-training
 
 ## Goal
 
@@ -41,7 +41,9 @@ never connects them to one another or opens a shared activity feed.
     the Android app has no Buddies screen yet, so until then an Android
     buddy uses the web.
 - [ ] **P1 — Pair with a buddy**
-  - A member shares a one-use code with one friend. The friend checks the
+  - A member sends one friend a one-use link, `https://tresfort.app/buddy#<code>`.
+    With the app it opens on the review step. Without it, a page offers the
+    App Store and the web app. The friend checks the
     name and asks to connect. The inviter reviews the request and accepts
     or declines. Each person chooses their own settings before any workouts
     are shared. Up to three buddies, including pending direct requests.
@@ -102,7 +104,7 @@ encouragement between members.)
 
 **Now (@owner):** On a physical iPhone using TestFlight, open Profile →
 Notifications → Send a test notification and confirm receipt. With a second
-consenting member, exchange a one-use code, review each member's sharing,
+consenting member, exchange an invite link, review each member's sharing,
 accept, request encouragement from Today, send a fixed message, reply and
 end the pairing. Verify the updates disappear on both phones. Check
 denied notification permission separately from delivery.
@@ -130,6 +132,17 @@ and a cold-launch action on two consenting devices.
 
 ## Notes / open questions
 
+- The invite link (2027-01-01) carries the code after the `#`, so the
+  website, its logs and link previews never receive it, and loading the page
+  cannot use a code up. The page therefore can't name the inviter; only a
+  signed-in preview does. An install can't carry the invite over: the friend
+  returns to the page (its button uses `tresfort://buddy?code=`) or taps the
+  link again. Sign-in and the welcome keep it. Android has no Buddies screen,
+  so its link opens the page and then the web app.
+- Release order for the link: the app build that understands it, then the
+  web app and website. TestFlight builds up to 93 open on a claimed link and
+  do nothing. The App Store version needs Buddies (1.2) for the iPhone path.
+  The API Worker doesn't change.
 - The iPhone and desktop clients use the same private buddy codes. Codes
   expire after 24 hours, and preview reveals just the inviter's name.
   Confirmation activates two rows with a common connection ID. Older

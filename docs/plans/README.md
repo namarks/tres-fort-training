@@ -196,7 +196,7 @@ integration or social breadth.
   and immediate connect/reconnect activity sync with recovery actions. P2
   corrections/deletions is the next candidate; rollout remains deferred.
 - [Accountability buddies](accountability-buddies/plan.md) — **active**;
-  two members pair by private code and choose what to share. Two-phone
+  two members pair by invite link and choose what to share. Two-phone
   acceptance and test notification receipt remain open. Production buddy
   pushes require separate authorization.
 - [Classes on the plan](classes-on-the-plan/plan.md) — **active**;
