@@ -144,7 +144,7 @@ and a cold-launch action on two consenting devices.
   do nothing. The App Store version needs Buddies (1.2) for the iPhone path.
   The API Worker doesn't change.
 - The iPhone and desktop clients use the same private buddy codes. Codes
-  expire after 24 hours, and preview reveals just the inviter's name.
+  expire after 7 days, and preview reveals just the inviter's name.
   Confirmation activates two rows with a common connection ID. Older
   one-way requests stay separate. Profile → Shared activity preserves
   existing feeds on iPhone. Today handles asking and

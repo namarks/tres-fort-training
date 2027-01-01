@@ -206,7 +206,7 @@ struct BuddySharingView: View {
         } header: {
             Text("Invite a friend")
         } footer: {
-            Text("Send the link to one friend. They don’t need Très Fort yet. It works once and lasts 24 hours. They can see your name and send a request. You decide whether to accept.")
+            Text("Send the link to one friend. They don’t need Très Fort yet. It works once and lasts 7 days. They can see your name and send a request. You decide whether to accept.")
         }
 
         if buddies.state.hasRoomForBuddy {

@@ -5,6 +5,7 @@ import { previewBuddyInvite, readBuddies, writeBuddy } from '../src/services/bud
 
 const now = Date.parse('2026-12-16T16:00Z');
 const day = 86_400_000;
+const life = 7 * day;
 const uuid = () => crypto.randomUUID();
 const ok = { ok: true };
 const unavailable = { error: 'unavailable', status: 404 };
@@ -33,7 +34,7 @@ async function invite(owner = 'b', at = now) {
   const id = uuid();
   expect(await write(owner, { id, action: 'invite' }, at)).toEqual(ok);
   const result = (await read(owner, at)).invite!;
-  expect(result).toEqual({ id, code: expect.stringMatching(/^[0-9A-F]{16}$/), expires_at: at + day });
+  expect(result).toEqual({ id, code: expect.stringMatching(/^[0-9A-F]{16}$/), expires_at: at + life });
   return result;
 }
 
@@ -81,17 +82,17 @@ describe('one-use buddy invitations', () => {
     }
   });
 
-  it('limits preview to a filtered display name, exposes the live code only to its owner and expires at 24 hours', async () => {
+  it('limits preview to a filtered display name, exposes the live code only to its owner and expires after 7 days', async () => {
     const { code } = await invite();
     expect(await preview('b', code)).toBeNull();
     expect(await preview('a', code)).toEqual({ name: 'Name b' });
     expect(await write('b', connect(code))).toEqual(unavailable);
     expect(await read('a')).toEqual({ invite: null, candidates: [], pairs: [], updates: [] });
     await env.DB.prepare("UPDATE users SET display_name='fuck' WHERE id='b'").run();
-    expect(await preview('c', code, now + day - 1)).toEqual({ name: 'Member' });
-    expect(await preview('a', code, now + day)).toBeNull();
-    expect((await read('b', now + day)).invite).toBeNull();
-    expect(await write('a', connect(code), now + day)).toEqual(unavailable);
+    expect(await preview('c', code, now + life - 1)).toEqual({ name: 'Member' });
+    expect(await preview('a', code, now + life)).toBeNull();
+    expect((await read('b', now + life)).invite).toBeNull();
+    expect(await write('a', connect(code), now + life)).toEqual(unavailable);
   });
 
   it('rotates and revokes without reviving a previous code on an exact retry', async () => {

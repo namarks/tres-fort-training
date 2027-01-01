@@ -25,6 +25,6 @@ export function buddyPage() {
 <li><p>Open the invite. The App Store can’t carry it over for you. Tapping your friend’s link again works too.</p><a class="button quiet" id="open-app" href="/buddy">Open my invite</a></li>
 </ol></section>
 <section id="browser"><h2>On Android or a computer</h2><p>Use Buddies in your browser. Sign in or create an account, and the invite opens. This also works on an iPhone where the App Store doesn’t offer the app.</p><p><a class="button" id="open-web" href="${WEB_APP_URL}">Continue in the browser</a></p></section>
-<section id="by-hand"><h2>If the invite doesn’t open</h2><p>Update Très Fort, then go to <strong>Buddies → Add a buddy</strong> and enter this code: <code id="code"></code></p><p class="meta">An invite works once and lasts 24 hours. If it has run out, ask your friend for a new one.</p></section>
+<section id="by-hand"><h2>If the invite doesn’t open</h2><p>Update Très Fort, then go to <strong>Buddies → Add a buddy</strong> and enter this code: <code id="code"></code></p><p class="meta">An invite works once and lasts 7 days. If it has run out, ask your friend for a new one.</p></section>
 </div></main><footer><p>© 2026 Nicholas Marks · Très Fort · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms</a></p></footer></body></html>`;
 }

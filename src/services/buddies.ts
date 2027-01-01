@@ -54,6 +54,8 @@ const receipts = `SELECT actor_id, intent_sha256 AS intent FROM buddy_actions WH
     FROM buddy_invites WHERE id=?1 OR revoke_id=?1`;
 const fresh = `NOT EXISTS (${receipts})`;
 const oneDay = 86_400_000;
+// A friend may have to install the app before they can answer.
+const inviteLife = 7 * oneDay;
 
 // Mutual requests reserve one slot on each side. Once confirmed, the two
 // directions each count only for their own member. Legacy support is unchanged.
@@ -133,7 +135,7 @@ export async function writeBuddy(
       .join('').toUpperCase();
     const result = await db.prepare(`INSERT INTO buddy_invites(id,owner_id,code,created_at,expires_at)
       SELECT ?1,?2,?3,?4,?5 FROM users WHERE id=?2 AND ${sharingAllowed('?2')} AND ${fresh} AND ${slots('?2')}<3`)
-      .bind(action.id, userId, code, now, now + oneDay).run();
+      .bind(action.id, userId, code, now, now + inviteLife).run();
     if (result.meta.changes) return { ok: true };
     const used = await db.prepare(`SELECT ${slots('?1')} AS used FROM users WHERE id=?1 AND ${sharingAllowed('?1')}`)
       .bind(userId).first<number>('used');

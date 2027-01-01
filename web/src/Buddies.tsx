@@ -121,7 +121,7 @@ function MyCode({ buddies, room }: { buddies: Buddies; room: boolean }) {
     {' '}Workout updates start when you both agree.</p>;
   if (!invite || expired) return room ? <div className="buddy-stack">
     <h3>Invite a friend</h3>
-    <p className="buddy-note">{expired && 'Your link expired. '}Send one friend a private link. It works once and lasts 24 hours. They don’t need Très Fort yet.</p>
+    <p className="buddy-note">{expired && 'Your link expired. '}Send one friend a private link. It works once and lasts 7 days. They don’t need Très Fort yet.</p>
     {disclosure}
     <button className="ghost" type="button" disabled={busy} onClick={() => buddies.act({ action: 'invite' })}>Create invite link</button>
   </div> : null;
