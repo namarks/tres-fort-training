@@ -168,9 +168,9 @@ function Invite({ buddies, close, room, linked }: {
     heading.scrollIntoView({ block: 'nearest' });
   }, [review]);
   useEffect(() => {
-    if (!opening.current || buddies.status !== 'ready') return;
-    opening.current = false;
-    void check();
+    // An aborted lookup (React replays effects in development) starts again.
+    const busy = preview.current && !preview.current.signal.aborted;
+    if (opening.current && !busy && buddies.status === 'ready') void check();
   });
   async function check() {
     const code = normalizedBuddyCode(input);
@@ -187,7 +187,10 @@ function Invite({ buddies, close, room, linked }: {
       if (!request.signal.aborted) setError(failure instanceof ApiError && [400, 404].includes(failure.status)
         ? 'This invite has expired or was already used. Ask your friend for a new one.' : 'Couldn’t check the invite. Try again.');
     } finally {
-      if (!request.signal.aborted) setChecking(false);
+      if (!request.signal.aborted) {
+        opening.current = false;
+        setChecking(false);
+      }
     }
   }
   return <section ref={picker} className="buddy-pane buddy-stack">
@@ -200,6 +203,7 @@ function Invite({ buddies, close, room, linked }: {
           <input id="buddy-code" autoComplete="off" autoCapitalize="characters" spellCheck={false}
             placeholder="Paste a link or code" value={input} onChange={event => {
               preview.current?.abort();
+              opening.current = false;
               setChecking(false);
               setError(undefined);
               setInput(event.target.value);
